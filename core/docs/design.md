@@ -1,0 +1,324 @@
+# nerdr-core design
+
+nerdr-core runs terminals for coding agents and keeps them alive while no client
+is connected. It draws nothing. Clients connect over a Unix socket: first the
+nerdr TUI, later a GPUI desktop app in its own repo. It replaces tmux as nerdr's
+backend.
+
+This document is the agreed design for the first version. Change it when a
+decision changes, and say why in the commit.
+
+## Principles
+
+- **A runtime, not a multiplexer.** The core knows terminals with labels. It has
+  no sessions, windows, tabs, splits or layout. Clients own all of that and
+  every view that is not a terminal (chat, diff, PR lists).
+- **The core takes what is hard and what must outlive clients:** processes,
+  PTYs, terminal emulation, status, events. Clients control the rest.
+- **Start with what we know we need.** Something moves into the core only when
+  one of these holds: it must run while no client is connected; two clients
+  must agree on it and computing it twice diverges or costs twice; a remote
+  client needs it. Domain logic (git, diff, GitHub, conversations) stays in
+  client-side crates until then.
+- **One terminal emulator, in the core.** Clients never parse VT. They get
+  screen state as cells and send input as events.
+- **Standalone.** Nothing here depends on nerdr. English everywhere in this
+  repo. All crates `publish = false`; distribution is GitHub releases and git
+  dependencies, never crates.io.
+- **Lean.** Fewer lines, files and dependencies. No abstraction before a second
+  real caller. No configuration nobody asked for.
+- **The API only grows.** Fields and methods are added, never changed or removed
+  without a new protocol version.
+
+## Architecture
+
+```
+terminal thread (one per terminal)    hub (one thread)               client thread (one per connection)
+ · owns the PTY and its libghostty     · terminals, labels, status     · reads JSON lines → hub
+   terminal                            · routes requests               · writes replies and events
+ · poll() on the PTY fd and a          · fans events out to            · holds a "latest screen" slot per
+   command channel                       subscribers                     attached terminal, not a queue
+ · parses output, answers queries
+ · produces changed rows per tick
+```
+
+- Plain threads and channels, no async runtime. `libc` gives `openpty`, `poll`,
+  `waitpid`.
+- Each libghostty terminal has exactly one owner thread, so it needs no locks.
+- The terminal thread is the bounded unit of PTY ownership. It is written so it
+  can later become a separate holder process (see Later), with the
+  thread/hub boundary becoming the process boundary.
+- One terminal flooding output does not delay the others.
+
+## Process kinds
+
+Every process has a kind. Version 1 has only `terminal`. Version 2 adds
+`stream`: a process on plain pipes speaking JSON lines, for a chat client on top
+of `claude -p --input-format stream-json --output-format stream-json`. The API is
+split from the start: general methods for all processes (list, get, labels,
+status, stop, events) and `terminal.*` for terminal-only ones.
+
+## Terminals
+
+### Starting
+
+`terminal.start` takes command, cwd, cols, rows and labels. The PTY is created
+with `openpty`; the child gets `setsid`, the PTY as controlling terminal
+(`TIOCSCTTY`) and stdin/stdout/stderr on it, through `Command::pre_exec`. The
+start size comes from the client, so the program does not redraw at once. A
+terminal started without a client (CLI, agents) uses the last size any terminal
+had, else 80×24.
+
+### Environment
+
+The core inherits the environment of whoever started it, and every terminal
+inherits the core's. So on start the core removes variables that describe the
+place it was started from:
+
+- `CLAUDECODE`, `CLAUDE_CODE_*`. Inherited `CLAUDE_CODE_CHILD_SESSION` makes
+  every later Claude a sub-session that saves no transcript, so `--continue`
+  finds nothing (observed by nerdr-app with herdr-core).
+- `TMUX`, `TMUX_PANE`
+- `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `KITTY_*`, `ITERM_*`, `WEZTERM_*`,
+  `GHOSTTY_*`
+- `NERDR_CORE_*`
+
+Everything else is kept, `PATH` above all. It is a deny list on purpose: an
+allow list drops things people need without telling them.
+
+Each terminal gets `TERM=xterm-256color`, `COLORTERM=truecolor`,
+`NERDR_CORE_TERMINAL=<id>` and `NERDR_CORE_SOCKET=<path>`, so a program inside
+knows which terminal it is and reaches its own core.
+
+### Emulation: libghostty-vt
+
+Ghostty's terminal core as a C library (`include/ghostty/vt/`, C ABI stable from
+1.0; the snapshot format is outside that promise). What we use:
+
+| Need | libghostty-vt |
+|---|---|
+| Parse output into grid, scrollback, cursor, styles, modes, title, cwd (OSC 7) | terminal |
+| Answer the program's queries (DA, DSR, DECRQM, OSC 10/11/4, size reports) | effects callback writing PTY replies |
+| Bell, title change, OSC 52 clipboard, unknown sequences | effects callbacks |
+| Encode keys (legacy and Kitty), mouse, focus, paste (bracketed, safety) | `key/encoder.h`, `mouse.h`, `focus.h`, `paste.h` |
+| Changed rows, cells, cursor for screen updates | `render.h` |
+| Text for `terminal.read` | `formatter.h` |
+| Later: save and restore whole terminals | `snapshot.h` |
+
+Query replies come only from the core, also when no client is connected, so a
+program waiting for DA never hangs.
+
+### Status
+
+From OSC 7501 (`state=idle|working|done|blocked|error|clear`, `kind=permission|
+question|auth`, base64 `msg` and `title`; spec in Rex's docs,
+`build/program-status.md`). nerdr-app reports that Claude Code sends it with no
+setup. **Verify** whether Claude Code only sends it after the terminal answers the
+feature query `OSC 7501 ; ? ST`; if so, the core must answer it. No screen
+scraping, no per-agent logic in version 1.
+
+### Exit
+
+EOF or EIO on the PTY, then `waitpid` for the exit code and signal. The terminal
+stays in the list as exited until stopped or cleaned up, with an `exited` event.
+
+## Screen model
+
+The core sends screen state, not bytes.
+
+- **Cells carry content and style, never resolved colors.** A color is the
+  default foreground/background, a palette index, or RGB the program chose
+  itself. Program overrides of the palette and defaults (OSC 4/10/11) are sent as
+  overrides. So the client owns the theme.
+- **Rows as style runs**, not per-cell objects: a row is a list of
+  `(text, style)` runs plus wide-character and wrap information. Hyperlinks
+  (OSC 8) are part of the style, so they survive reconnects (herdr-core's attach
+  paint loses them).
+- **Attach** sends the full visible screen, cursor and the modes a client needs
+  (alternate screen, mouse reporting on/off, bracketed paste, cursor shape and
+  blink, focus reporting). Then `screen` events with changed rows only.
+- **Ticks.** Changes are collected and sent at most once per frame (~16 ms).
+- **Backpressure without credits.** Each client connection keeps the latest
+  screen state per attached terminal. A slow client skips intermediate states
+  and gets the newest one. A client too far behind gets a full screen.
+- **Scrollback** is fetched on demand with `terminal.scrollback {id, from,
+  count}` when the user scrolls.
+- **Reflow happens only in the core**, so client and core never disagree on
+  wrapped lines (nerdr-app's main rendering bug with two emulators).
+- **Display facts.** A client sends `display.set {colors, cell_px}` on connect
+  and whenever they change. The core uses them to answer OSC 10/11/4 and size
+  reports. Claude Code asks for the background color to pick light or dark, so a
+  wrong answer gives the wrong theme.
+
+## Input
+
+Clients send events; the core encodes them with libghostty, which knows the
+modes the program asked for.
+
+- `key {key, mods}` for keys that are not plain text
+- `text` for typed or IME-committed text
+- `paste` (bracketed when the program asked, newlines as the terminal does it)
+- `mouse` (press, release, drag, motion, wheel, with cell position)
+- `focus` (gained, lost)
+
+Images reach Claude Code without anything new: Ctrl+V makes Claude read the
+clipboard itself, and a dropped or pasted file path is a `paste`. That requires
+the core, and so its children, to run in the user's login session on macOS.
+
+## Size
+
+A PTY has one size. Viewers attach with a role:
+
+- `control`: may type and resize. The control viewer that most recently typed or
+  got focus leads the size.
+- `observe`: never affects the size (previews on agent cards, thumbnails).
+
+With no viewer, a terminal keeps its last size (herdr-core jumps to 200×120,
+which makes programs redraw). A viewer whose pane differs from the terminal size
+shows it at the terminal's size: padding if larger, the part around the cursor
+if smaller.
+
+## Protocol
+
+JSON-RPC 2.0, one message per line, over a Unix socket. The same shape as
+herdr-core's line mode; no binary frames, because screen state needs no byte
+streams or credit-based flow control.
+
+- `hello {version}` first; the reply has the protocol version and the core's
+  version. A mismatch is a clear error.
+- Errors: JSON-RPC error with `data.kind` (stable string, such as `not_found`,
+  `invalid`, `exited`) and `data.hint`.
+- An OpenRPC document is generated from the Rust types in
+  `nerdr-core-protocol`, served by `rpc.discover`, and checked in under
+  `schema/`. `schema/released.openrpc.json` is the last release; a test fails on
+  any change that would break a client of it.
+- Later, `hello` can negotiate binary encoding for screen updates or frames for
+  byte streams, if measurement shows JSON is too slow. Then the wire format gets
+  documented next to the schema (nerdr-app had to reverse-engineer herdr-core's).
+- Later, `nerdr-core connect` speaks the protocol over stdin/stdout, so
+  `ssh host nerdr-core connect` is a remote core.
+
+### Version 1 methods
+
+| Method | Purpose |
+|---|---|
+| `hello {version}` | handshake |
+| `display.set {colors, cell_px}` | theme and cell size for this connection |
+| `terminal.start {command, cwd, cols, rows, labels}` → `Terminal` | start |
+| `terminal.list`, `terminal.get {id}` | `Terminal`: id, title, cwd, pid, foreground process, status, labels, size, started, exit |
+| `terminal.stop {id}` | stop |
+| `terminal.label {id, set, remove}` | labels |
+| `terminal.attach {id, role}`, `terminal.detach {id}` | full screen, then `screen` events |
+| `terminal.input {id, events}` | key, text, paste, mouse, focus |
+| `terminal.resize {id, cols, rows}` | control role only |
+| `terminal.scrollback {id, from, count}` | history rows |
+| `terminal.read {id, lines}` | screen and history as text, for CLI and agents |
+| `terminal.wait {id, status, timeout}` | wait for a status, so agents stop polling |
+| `events.subscribe` | `started`, `exited`, `title`, `cwd`, `bell`, `status`, `labels`, `size` |
+
+### CLI
+
+`nerdr-core server | ls | start | read | send | stop | label | wait`. `send`
+is text and optionally Enter through `terminal.input`. Every command is one API
+call, and `--json` prints the result.
+
+## Paths
+
+- Socket: `NERDR_CORE_SOCKET` if set; else `$XDG_RUNTIME_DIR/nerdr-core/<session>.sock`;
+  else `/tmp/nerdr-core-<uid>/<session>.sock` in a `0700` directory.
+- Session: `NERDR_CORE_SESSION`, default `default`.
+- State and logs: `~/.local/state/nerdr-core/<session>/`.
+- Keep socket paths short: macOS allows 104 bytes.
+- `socket_path()` lives in `nerdr-core-protocol`, so every client finds the
+  socket by the same rule (nerdr-app's copy of herdr-core's rule drifted).
+
+## Lifecycle
+
+- Version 1: a client (nerdr, or any `nerdr-core` CLI command) starts the core in
+  the background when it is not running, with the cleaned environment.
+- Later: a LaunchAgent, once terminals live in the core day to day.
+- Restarting the core ends its terminals in version 1. While this is an
+  experiment, real work runs in tmux beside it.
+
+## Repository
+
+```
+nerdr-core/
+├── Cargo.toml              workspace
+├── CLAUDE.md
+├── crates/
+│   ├── nerdr-core/         binary: server and CLI
+│   ├── protocol/           nerdr-core-protocol: types, socket_path(), Connection
+│   └── ghostty-sys/        thin bindings to libghostty-vt, generated and checked in
+├── schema/                 OpenRPC: current and last released
+├── scripts/fetch-ghostty.sh
+└── docs/design.md
+```
+
+- Clients depend on `nerdr-core-protocol` as a git dependency with a
+  `core-v…` tag, and during development through a local `[patch]` in an
+  untracked `.cargo/config.toml`. The protocol crate depends only on `serde`
+  and `serde_json`, so clients need no Zig.
+- **Ghostty without a submodule.** Cargo fetches submodules of git dependencies,
+  which would pull Ghostty into every client build. `fetch-ghostty.sh` fetches a
+  pinned commit instead.
+- **Build libghostty once per Ghostty commit on the machine, not per worktree**,
+  because the Zig build is heavy and several worktrees build at once.
+- **Zig:** Ghostty pins a minimum Zig version (0.17.0 on master as of
+  2026-11-26). `build.rs` checks it and says what to install. Pass an explicit
+  Zig target: without one Zig builds for the build machine's newest CPU
+  instructions, which crash older CPUs (herdr-app maps Rust targets to Zig
+  targets).
+- **Bindings** are generated with bindgen by a script and checked in, so normal
+  builds need neither bindgen nor libclang.
+
+## Testing
+
+- Test first for every documented behavior. One good test per behavior. A few
+  end-to-end tests with real PTYs beat many mocks. Keep the suite fast.
+- Deciding code stays separate from IO, so it tests without processes.
+- Tests always run in their own session with a socket and state under a short
+  temp directory. Never touch the user's real core, nerdr, tmux sessions or
+  running agents.
+- Never kill a process found by matching a name or path; only PIDs you started.
+- No stress tests, floods or long loops without the user's approval: the
+  machine is in use. Small floods (a few thousand lines) are fine.
+
+## Steps
+
+| Step | What | Done when |
+|---|---|---|
+| 0 | Repo, workspace, `fetch-ghostty.sh`, `ghostty-sys`, protocol crate foundation | A test creates a libghostty terminal, writes colored text and reads it back; `hello` round-trips through the protocol types |
+| 1 | `hello`, `terminal.start/list/get/stop/read`; CLI `server/ls/start/read/stop`; env cleaning; autostart | `nerdr-core start zsh` then `nerdr-core read` shows the prompt, in a real PTY test |
+| 2 | `input`, `send`, `resize`, query replies, `display.set` | `nerdr-core send` to a real Claude works and Claude picks the right theme |
+| 3 | `attach` with screen state and changed rows, `scrollback`, roles and the size rule | A small test client shows a terminal correctly while it gets a lot of output |
+| 4 | `events.subscribe`, labels, OSC 7501 status, `wait`, title and cwd | `nerdr-core wait <id> --status idle` waits correctly on a real Claude |
+| 5 | In the nerdr repo, on its own branch: the TUI on the core; `liste`, `ny` and the nerdr skill rewritten | The user can work a day without tmux |
+
+## Later
+
+- `stream` processes for the chat client: `claude -p` with stream-json both
+  ways, `--include-partial-messages`, `--permission-prompts host`, `--resume`.
+  The core keeps the event log and open permission requests, so a request
+  waits while no client is connected and the first answer wins. A Claude module
+  in the core derives status from the stream. The agent is the conversation
+  (`sessionId`): the same one can run as a terminal now and as a chat later, not
+  both at once.
+- Holder process per terminal, or handing PTY fds to a new core with
+  `snapshot.h`, so terminals survive core restarts.
+- `exec` and `files` for remote clients; uploads for images.
+- An opaque document store with change events, if clients need to share layout.
+- `connect` over stdio for SSH. LaunchAgent. Kitty graphics. OSC 133 selections.
+  `nerdr-core attach` from a plain terminal.
+
+## References
+
+- herdr-core: https://github.com/herdrdev/herdr-core (`schema/README.md` for the
+  protocol, `AGENTS.md` for its rules)
+- herdr-app: https://github.com/herdrdev/herdr-app (`crates/ghostty-sys/build.rs`)
+- nerdr-app, a GPUI client of herdr-core: https://github.com/akemkers/nerdr-app
+  (`docs/spike.md`, `docs/wiki/hc.md`, `agent.md`, `input.md`, `kitty.md`)
+- Ghostty: https://github.com/ghostty-org/ghostty (`include/ghostty/vt.h` and
+  `include/ghostty/vt/`)
+- Rex program status protocol:
+  https://www.superlogical.com/rex/docs/build/program-status.md
