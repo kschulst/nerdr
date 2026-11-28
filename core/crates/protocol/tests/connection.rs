@@ -109,3 +109,44 @@ fn request_returns_fields_the_client_does_not_know() {
     let value = conn.request("x.y", serde_json::json!({})).unwrap();
     assert_eq!(value, serde_json::json!({"a":1,"from_the_future":[true]}));
 }
+
+const SCREEN: &str = r#"{"jsonrpc":"2.0","method":"terminal.screen","params":{"id":"t1"}}"#;
+
+#[test]
+fn a_notification_before_the_reply_is_kept_for_later() {
+    let (_dir, mut conn) = serve("notify", |_| {
+        Some(format!(
+            r#"{SCREEN}
+{{"jsonrpc":"2.0","id":1,"result":{{"version":{PROTOCOL_VERSION},"core_version":"0.1.0"}}}}"#
+        ))
+    });
+    conn.hello().unwrap();
+    let n = conn.notification().unwrap();
+    assert_eq!(n.method, "terminal.screen");
+    assert_eq!(n.params["id"], "t1");
+}
+
+#[test]
+fn notifications_come_in_the_order_they_were_sent() {
+    let (_dir, mut conn) = serve("order", |_| {
+        Some(
+            r#"{"jsonrpc":"2.0","method":"a"}
+{"jsonrpc":"2.0","method":"b"}
+{"jsonrpc":"2.0","id":1,"result":{}}
+{"jsonrpc":"2.0","method":"c"}"#
+                .to_string(),
+        )
+    });
+    conn.request("x", serde_json::json!({})).unwrap();
+    let methods: Vec<_> = (0..3)
+        .map(|_| conn.notification().unwrap().method)
+        .collect();
+    assert_eq!(methods, ["a", "b", "c"]);
+}
+
+#[test]
+fn waiting_for_a_notification_reports_a_closed_connection() {
+    let (_dir, mut conn) = serve("notify-closed", |_| None);
+    conn.request("x", serde_json::json!({})).ok();
+    assert!(matches!(conn.notification(), Err(Error::Closed)));
+}

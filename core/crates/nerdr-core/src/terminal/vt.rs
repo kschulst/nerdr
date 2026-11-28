@@ -1,5 +1,6 @@
 use super::display::Display;
 use super::input::Encoders;
+use super::render::{render_hold, Renderer};
 use ghostty_sys::*;
 use std::ptr;
 
@@ -10,6 +11,7 @@ pub(super) struct Effects {
     pub(super) replies: Vec<u8>,
     size: GhosttySizeReportSize,
     scheme: Option<GhosttyColorScheme>,
+    pub(super) renderer: Renderer,
 }
 
 /// Below this perceived luminance a background counts as dark.
@@ -69,6 +71,7 @@ impl Vt {
             replies: Vec::new(),
             size: GhosttySizeReportSize::default(),
             scheme: None,
+            renderer: Renderer::new(),
         });
         unsafe {
             let r = ghostty_terminal_new(ptr::null(), &mut term, cols, rows);
@@ -86,6 +89,7 @@ impl Vt {
                 *mut std::ffi::c_void,
                 *mut GhosttyColorScheme,
             ) -> bool = report_scheme;
+            let hold: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, bool) = render_hold;
             let limit = SCROLLBACK_MAX_BYTES;
             for (option, value) in [
                 (GHOSTTY_TERMINAL_OPT_USERDATA, userdata),
@@ -97,6 +101,10 @@ impl Vt {
                 (
                     GHOSTTY_TERMINAL_OPT_COLOR_SCHEME,
                     scheme as *const std::ffi::c_void,
+                ),
+                (
+                    GHOSTTY_TERMINAL_OPT_RENDER_HOLD,
+                    hold as *const std::ffi::c_void,
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,

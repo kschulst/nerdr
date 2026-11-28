@@ -20,7 +20,7 @@ pub struct StartParams {
     pub command: Vec<String>,
     /// Absolute path of an existing directory. Required: the core runs in `/`.
     pub cwd: String,
-    /// Both or neither. Without them the terminal gets the size the last one had, else 80x24.
+    /// Both or neither. Without them the terminal gets the size the last terminal was given (at start or by a resize), else 80x24.
     #[serde(default)]
     pub cols: Option<u16>,
     #[serde(default)]
@@ -81,4 +81,22 @@ pub struct Terminal {
     /// Absent while the program runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<Exit>,
+}
+
+/// How a connection takes part in a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// May resize. The control viewer that most recently typed or got focus decides the size.
+    Control,
+    /// Sees the screen and never affects the size.
+    Observe,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct AttachParams {
+    pub id: String,
+    pub role: Role,
 }

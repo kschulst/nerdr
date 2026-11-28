@@ -33,6 +33,15 @@ pub struct Request {
     pub params: Value,
 }
 
+/// A message from the core that no request is waiting for: it has a method and no id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Notification {
+    pub jsonrpc: JsonRpc,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Response {
     pub jsonrpc: JsonRpc,
@@ -75,6 +84,8 @@ pub enum ErrorKind {
     Exited,
     /// A paste that could run commands, refused until the client sets `allow_unsafe`.
     UnsafePaste,
+    /// The call needs the `control` role on the terminal.
+    NotControl,
     Version,
     Internal,
     /// A kind from a newer core.
@@ -172,6 +183,19 @@ mod tests {
             serde_json::from_str::<Response>(&line).unwrap().outcome,
             Outcome::Result(_)
         ));
+    }
+
+    #[test]
+    fn a_notification_has_no_id() {
+        let n = Notification {
+            jsonrpc: JsonRpc,
+            method: "terminal.screen".into(),
+            params: json!({"id": "t1"}),
+        };
+        assert_eq!(
+            serde_json::to_string(&n).unwrap(),
+            r#"{"jsonrpc":"2.0","method":"terminal.screen","params":{"id":"t1"}}"#
+        );
     }
 
     #[test]

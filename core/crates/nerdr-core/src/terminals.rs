@@ -1,16 +1,19 @@
-use crate::hub::{HubMsg, Responder};
+use crate::hub::{ConnId, HubMsg, Responder};
+use crate::outlet::Outlet;
+use crate::screen::Frame;
 use crate::terminal::display::Display;
 use crate::terminal::pty::{self, Spec};
 use crate::terminal::{self, Command, Event, Handle, InputError};
+use crate::viewers::{takes_the_lead, Change, Viewers};
 use ghostty_sys::GhosttyColorRgb;
 use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
 use nerdr_core_protocol::input::InputParams;
 use nerdr_core_protocol::methods::Empty;
 use nerdr_core_protocol::terminal::{
-    IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
+    AttachParams, IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
 };
 use nerdr_core_protocol::{ErrorKind, RpcError};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -26,13 +29,20 @@ struct Entry {
     info: Terminal,
     handle: Handle,
     stopping: Vec<Responder>,
+    viewers: Viewers,
+    outlets: HashMap<ConnId, Outlet>,
+    /// The newest frame, for a viewer that attaches while the terminal is quiet.
+    latest: Option<Arc<Frame>>,
+    display: Arc<Display>,
 }
 
 pub struct Terminals {
     entries: BTreeMap<u64, Entry>,
     next_id: u64,
     last_size: (u16, u16),
+    /// The latest `display.set` from any connection, for terminals nobody leads.
     display: Arc<Display>,
+    displays: HashMap<ConnId, Arc<Display>>,
     shutting_down: bool,
     socket: PathBuf,
     hub: Sender<HubMsg>,
@@ -47,6 +57,7 @@ impl Terminals {
             next_id: 0,
             last_size: DEFAULT_SIZE,
             display: Arc::new(Display::default()),
+            displays: HashMap::new(),
             shutting_down: false,
             socket,
             hub,
@@ -111,12 +122,17 @@ impl Terminals {
                 info: info.clone(),
                 handle,
                 stopping: Vec::new(),
+                viewers: Viewers::default(),
+                outlets: HashMap::new(),
+                latest: None,
+                display: self.display.clone(),
             },
         );
         Ok(info)
     }
 
-    pub fn set_display(&mut self, params: DisplaySetParams) -> Result<(), RpcError> {
+    /// Applies to the terminals the connection leads and to those nobody leads.
+    pub fn set_display(&mut self, conn: ConnId, params: DisplaySetParams) -> Result<(), RpcError> {
         if params.colors.palette.len() > MAX_PALETTE_ENTRIES {
             return Err(invalid(format!(
                 "palette has {} entries; the most is {MAX_PALETTE_ENTRIES}",
@@ -128,21 +144,26 @@ impl Terminals {
             g: c.g,
             b: c.b,
         };
-        self.display = Arc::new(Display {
+        let display = Arc::new(Display {
             foreground: params.colors.foreground.map(color),
             background: params.colors.background.map(color),
             cursor: params.colors.cursor.map(color),
             palette: params.colors.palette.into_iter().map(color).collect(),
             cell_px: params.cell_px.map_or((0, 0), |c| (c.width, c.height)),
         });
-        for entry in self.entries.values() {
-            entry.handle.send(Command::Display(self.display.clone()));
+        self.display = display.clone();
+        self.displays.insert(conn, display.clone());
+        for entry in self.entries.values_mut() {
+            if entry.viewers.leader().is_none_or(|l| l == conn) {
+                entry.display = display.clone();
+                entry.handle.send(Command::Display(display.clone()));
+            }
         }
         Ok(())
     }
 
     /// Does not wait for the terminal thread: the PTY is open and an exited terminal is refused here.
-    pub fn resize(&mut self, params: ResizeParams) -> Result<Terminal, RpcError> {
+    pub fn resize(&mut self, conn: ConnId, params: ResizeParams) -> Result<Terminal, RpcError> {
         check_size(params.cols, params.rows)?;
         let number = self.entry(&params.id)?.0;
         let entry = self.entries.get_mut(&number).expect("just found");
@@ -152,15 +173,97 @@ impl Terminals {
                     .hint(format!("it exited with {exit:?}; terminal.stop removes it")),
             );
         }
-        entry.info.cols = params.cols;
-        entry.info.rows = params.rows;
-        entry.handle.send(Command::Resize {
-            cols: params.cols,
-            rows: params.rows,
-        });
-        let info = entry.info.clone();
-        self.last_size = (params.cols, params.rows);
-        Ok(info)
+        let size = (params.cols, params.rows);
+        let mut change = entry.viewers.resize(conn, size).map_err(|_| {
+            RpcError::new(
+                ErrorKind::NotControl,
+                format!("this connection does not control {}", params.id),
+            )
+            .hint("terminal.attach with role control first")
+        })?;
+        if entry.viewers.leader() == Some(conn) {
+            change.size = Some(size);
+        }
+        self.apply(number, change);
+        Ok(self.entries[&number].info.clone())
+    }
+
+    pub fn attach(&mut self, conn: ConnId, outlet: Outlet, params: AttachParams, reply: Responder) {
+        let number = match self.entry(&params.id) {
+            Ok((number, _)) => number,
+            Err(e) => return reply.send::<()>(Err(e)),
+        };
+        let entry = self.entries.get_mut(&number).expect("just found");
+        let was_empty = entry.viewers.is_empty();
+        let change = entry.viewers.attach(conn, params.role);
+        entry.outlets.insert(conn, outlet.clone());
+        if was_empty {
+            entry.handle.send(Command::Watch(true));
+        }
+        let latest = entry.latest.clone();
+        self.apply(number, change);
+        // The reply is queued before the screen, and the writer sends them in that order.
+        reply.send(Ok(self.entries[&number].info.clone()));
+        if let Some(frame) = latest {
+            outlet.put(number, frame, true);
+        }
+    }
+
+    pub fn detach(&mut self, conn: ConnId, params: IdParams) -> Result<(), RpcError> {
+        let number = self.entry(&params.id)?.0;
+        self.remove_viewer(number, conn);
+        Ok(())
+    }
+
+    pub fn disconnect(&mut self, conn: ConnId) {
+        self.displays.remove(&conn);
+        let attached: Vec<u64> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| e.outlets.contains_key(&conn))
+            .map(|(n, _)| *n)
+            .collect();
+        for number in attached {
+            self.remove_viewer(number, conn);
+        }
+    }
+
+    fn remove_viewer(&mut self, number: u64, conn: ConnId) {
+        let Some(entry) = self.entries.get_mut(&number) else {
+            return;
+        };
+        let Some(outlet) = entry.outlets.remove(&conn) else {
+            return;
+        };
+        outlet.forget(number);
+        let change = entry.viewers.detach(conn);
+        if entry.viewers.is_empty() {
+            entry.handle.send(Command::Watch(false));
+            entry.latest = None;
+        }
+        self.apply(number, change);
+    }
+
+    /// With no leader left the terminal keeps the size and the display it has.
+    fn apply(&mut self, number: u64, change: Change) {
+        let Some(entry) = self.entries.get_mut(&number) else {
+            return;
+        };
+        if let Some((cols, rows)) = change.size {
+            if entry.info.exit.is_none() {
+                entry.info.cols = cols;
+                entry.info.rows = rows;
+                entry.handle.send(Command::Resize { cols, rows });
+                self.last_size = (cols, rows);
+            }
+        }
+        if change.leader_changed {
+            let display = entry.viewers.leader().and_then(|l| self.displays.get(&l));
+            if let Some(display) = display.filter(|d| !Arc::ptr_eq(d, &entry.display)) {
+                entry.display = display.clone();
+                entry.handle.send(Command::Display(display.clone()));
+            }
+        }
     }
 
     pub fn shut_down(&mut self) {
@@ -198,11 +301,12 @@ impl Terminals {
         }
     }
 
-    pub fn input(&self, params: InputParams, reply: Responder) {
-        let entry = match self.entry(&params.id) {
-            Ok((_, entry)) => entry,
+    pub fn input(&mut self, conn: ConnId, params: InputParams, reply: Responder) {
+        let number = match self.entry(&params.id) {
+            Ok((number, _)) => number,
             Err(e) => return reply.send::<()>(Err(e)),
         };
+        let entry = self.entries.get_mut(&number).expect("just found");
         if entry.info.exit.is_some() {
             return reply.send::<()>(Err(RpcError::new(
                 ErrorKind::Exited,
@@ -210,10 +314,18 @@ impl Terminals {
             )
             .hint("terminal.stop removes it")));
         }
+        let change = params
+            .events
+            .iter()
+            .any(takes_the_lead)
+            .then(|| entry.viewers.activity(conn));
         entry.handle.send(Command::Input {
             events: params.events,
             reply: Box::new(move |result| reply.send(result.map(|()| Empty {}).map_err(rpc_error))),
         });
+        if let Some(change) = change {
+            self.apply(number, change);
+        }
     }
 
     pub fn stop(&mut self, params: IdParams, reply: Responder) {
@@ -233,8 +345,19 @@ impl Terminals {
                     entry.info.exit = Some(exit);
                 }
             }
+            Event::Screen(frame) => {
+                if let Some(entry) = self.entries.get_mut(&number) {
+                    for outlet in entry.outlets.values() {
+                        outlet.put(number, frame.clone(), false);
+                    }
+                    entry.latest = Some(frame);
+                }
+            }
             Event::Gone => {
                 if let Some(entry) = self.entries.remove(&number) {
+                    for outlet in entry.outlets.values() {
+                        outlet.forget(number);
+                    }
                     for reply in entry.stopping {
                         reply.send(Ok(entry.info.clone()));
                     }

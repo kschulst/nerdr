@@ -1,4 +1,4 @@
-use crate::methods::{describe, PROTOCOL_VERSION};
+use crate::methods::{describe, describe_notifications, PROTOCOL_VERSION};
 use schemars::generate::SchemaSettings;
 use serde_json::{json, Value};
 
@@ -9,6 +9,7 @@ fn openrpc() -> Value {
     });
     let mut generator = settings.into_generator();
     let described = describe(&mut generator);
+    let notifications = describe_notifications(&mut generator);
     let definitions = generator.take_definitions(true);
 
     let methods: Vec<Value> = described
@@ -44,6 +45,7 @@ fn openrpc() -> Value {
         "openrpc": "1.3.2",
         "info": {"title": "nerdr-core", "version": PROTOCOL_VERSION.to_string()},
         "methods": methods,
+        "x-notifications": notifications,
         "components": {"schemas": definitions},
     })
 }

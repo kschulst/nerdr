@@ -84,6 +84,10 @@ fn flatten(doc: &Value) -> (Nodes, Nodes) {
             0,
         );
     }
+    for n in doc["x-notifications"].as_array().into_iter().flatten() {
+        let name = n["name"].as_str().unwrap_or_default();
+        visit(doc, &n["params"], &format!("{name} ->"), &mut outputs, 0);
+    }
     (inputs, outputs)
 }
 
@@ -220,4 +224,18 @@ fn breaking_is_caught() {
     let gone = json!({"methods": [], "components": {"schemas": {}}});
     assert!(breaks(&base, &gone).contains(&"m ->: removed".to_string()));
     assert!(breaks(&base, &gone).contains(&"m(t): removed".to_string()));
+}
+
+#[test]
+fn a_notification_is_checked_like_an_answer() {
+    let with = |props: Value| {
+        json!({"methods": [], "components": {"schemas": {}},
+               "x-notifications": [{"name": "n", "params": object(props, json!(["x"]))}]})
+    };
+    let base = with(json!({"x": {"type": "string"}, "y": {"type": "string"}}));
+    let grown =
+        with(json!({"x": {"type": "string"}, "y": {"type": "string"}, "z": {"type": "string"}}));
+    let shrunk = with(json!({"x": {"type": "string"}}));
+    assert_eq!(breaks(&base, &grown), Vec::<String>::new());
+    assert_eq!(breaks(&base, &shrunk), vec!["n ->.y: removed".to_string()]);
 }

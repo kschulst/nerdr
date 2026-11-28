@@ -1,7 +1,8 @@
 use crate::display::DisplaySetParams;
 use crate::input::InputParams;
+use crate::screen::ScreenParams;
 use crate::terminal::{
-    IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
+    AttachParams, IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -63,6 +64,44 @@ methods! {
     TerminalResize "terminal.resize": ResizeParams => Terminal;
     /// Keys, text, paste, mouse and focus, encoded for the modes the program asked for.
     TerminalInput "terminal.input": InputParams => Empty;
+    /// Start watching a terminal with a role. Attaching again changes the role.
+    TerminalAttach "terminal.attach": AttachParams => Terminal;
+    /// Stop watching a terminal. Not an error when the connection was not attached.
+    TerminalDetach "terminal.detach": IdParams => Empty;
+}
+
+/// Messages the core sends without being asked. Like `methods!`, one line each.
+macro_rules! notifications {
+    ($($(#[doc = $doc:literal])+ $ty:ident $name:literal : $params:ty;)*) => {
+        $(
+            pub enum $ty {}
+            impl NotificationType for $ty {
+                const NAME: &'static str = $name;
+                type Params = $params;
+            }
+        )*
+
+        pub const NOTIFICATIONS: &[&str] = &[$($name),*];
+
+        #[cfg(test)]
+        pub(crate) fn describe_notifications(g: &mut schemars::SchemaGenerator) -> Vec<serde_json::Value> {
+            vec![$(serde_json::json!({
+                "name": $name,
+                "description": concat!($($doc),+).trim(),
+                "params": g.subschema_for::<$params>(),
+            })),*]
+        }
+    };
+}
+
+pub trait NotificationType {
+    const NAME: &'static str;
+    type Params: Serialize + DeserializeOwned;
+}
+
+notifications! {
+    /// The screen of an attached terminal: all of it, or the rows that changed since the last one.
+    TerminalScreen "terminal.screen": ScreenParams;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

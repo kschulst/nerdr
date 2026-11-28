@@ -1,6 +1,7 @@
 use crate::methods::{Hello, HelloParams, HelloResult, Method, PROTOCOL_VERSION};
-use crate::rpc::{JsonRpc, Outcome, Request, Response, RpcError};
+use crate::rpc::{JsonRpc, Notification, Outcome, Request, Response, RpcError};
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -42,11 +43,18 @@ impl From<serde_json::Error> for Error {
     }
 }
 
-/// Blocking, one request at a time. Notifications are not handled yet.
+enum Message {
+    Notification(Notification),
+    Response(Response),
+}
+
+/// Blocking, one request at a time. Notifications that arrive while a call waits
+/// for its reply are kept for `notification`.
 pub struct Connection {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
     next_id: u64,
+    notifications: VecDeque<Notification>,
 }
 
 impl Connection {
@@ -60,6 +68,7 @@ impl Connection {
             reader: BufReader::new(stream.try_clone()?),
             writer: stream,
             next_id: 1,
+            notifications: VecDeque::new(),
         })
     }
 
@@ -82,20 +91,50 @@ impl Connection {
         line.push('\n');
         self.writer.write_all(line.as_bytes())?;
 
-        line.clear();
+        loop {
+            match self.read_message()? {
+                Message::Notification(n) => self.notifications.push_back(n),
+                Message::Response(response) => {
+                    if response.id != id {
+                        return Err(Error::Protocol(format!(
+                            "expected a reply to {id}, got {}",
+                            response.id
+                        )));
+                    }
+                    return match response.outcome {
+                        Outcome::Result(value) => Ok(value),
+                        Outcome::Error(e) => Err(Error::Rpc(e)),
+                    };
+                }
+            }
+        }
+    }
+
+    /// The next notification, in the order the core sent them. Blocks until one
+    /// arrives; a read timeout on the stream makes it return `Error::Io`.
+    pub fn notification(&mut self) -> Result<Notification, Error> {
+        if let Some(n) = self.notifications.pop_front() {
+            return Ok(n);
+        }
+        match self.read_message()? {
+            Message::Notification(n) => Ok(n),
+            Message::Response(r) => Err(Error::Protocol(format!(
+                "got a reply to {} while waiting for a notification",
+                r.id
+            ))),
+        }
+    }
+
+    fn read_message(&mut self) -> Result<Message, Error> {
+        let mut line = String::new();
         if self.reader.read_line(&mut line)? == 0 {
             return Err(Error::Closed);
         }
-        let response: Response = serde_json::from_str(&line)?;
-        if response.id != id {
-            return Err(Error::Protocol(format!(
-                "expected a reply to {id}, got {}",
-                response.id
-            )));
-        }
-        match response.outcome {
-            Outcome::Result(value) => Ok(value),
-            Outcome::Error(e) => Err(Error::Rpc(e)),
+        let value: Value = serde_json::from_str(&line)?;
+        if value.get("method").is_some() && value.get("id").is_none() {
+            Ok(Message::Notification(serde_json::from_value(value)?))
+        } else {
+            Ok(Message::Response(serde_json::from_value(value)?))
         }
     }
 
