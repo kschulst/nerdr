@@ -65,6 +65,7 @@ pub fn run(
             };
             match command {
                 Command::Read { lines, reply } => reply(t.vt.text(lines)),
+                Command::Scrollback { from, count, reply } => reply(t.vt.scrollback(from, count)),
                 Command::Resize { cols, rows } => t.resize(cols, rows),
                 Command::Watch(on) => {
                     t.watching = on;

@@ -9,6 +9,7 @@ use ghostty_sys::GhosttyColorRgb;
 use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
 use nerdr_core_protocol::input::InputParams;
 use nerdr_core_protocol::methods::Empty;
+use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
 use nerdr_core_protocol::terminal::{
     AttachParams, IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
 };
@@ -296,6 +297,26 @@ impl Terminals {
             Ok((_, entry)) => entry.handle.send(Command::Read {
                 lines: params.lines,
                 reply: Box::new(move |text| reply.send(Ok(ReadResult { text }))),
+            }),
+            Err(e) => reply.send::<()>(Err(e)),
+        }
+    }
+
+    pub fn scrollback(&self, params: ScrollbackParams, reply: Responder) {
+        if params.count > MAX_SCROLLBACK_ROWS {
+            return reply.send::<()>(Err(RpcError::new(
+                ErrorKind::Invalid,
+                format!("count {} is above {MAX_SCROLLBACK_ROWS}", params.count),
+            )
+            .hint(format!(
+                "ask for at most {MAX_SCROLLBACK_ROWS} rows per call"
+            ))));
+        }
+        match self.entry(&params.id) {
+            Ok((_, entry)) => entry.handle.send(Command::Scrollback {
+                from: params.from,
+                count: params.count,
+                reply: Box::new(move |result| reply.send(Ok(result))),
             }),
             Err(e) => reply.send::<()>(Err(e)),
         }

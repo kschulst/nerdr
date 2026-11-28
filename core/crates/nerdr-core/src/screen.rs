@@ -8,6 +8,8 @@ use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub cols: u16,
+    /// Number of screen row 0 when it enters history.
+    pub top: u64,
     pub lines: Vec<Arc<Row>>,
     pub cursor: Cursor,
     pub modes: Modes,
@@ -32,11 +34,17 @@ pub fn diff(id: &str, old: Option<&Frame>, new: &Frame) -> Option<ScreenParams> 
             row: (**row).clone(),
         })
         .collect();
+    let top_changed = old.is_some_and(|o| o.top != new.top);
     let part = |same: bool| old.is_none() || !same;
     let cursor = part(old.is_some_and(|o| o.cursor == new.cursor)).then_some(new.cursor);
     let modes = part(old.is_some_and(|o| o.modes == new.modes)).then_some(new.modes);
     let colors = part(old.is_some_and(|o| o.colors == new.colors)).then(|| new.colors.clone());
-    if old.is_some() && lines.is_empty() && cursor.is_none() && modes.is_none() && colors.is_none()
+    if old.is_some()
+        && !top_changed
+        && lines.is_empty()
+        && cursor.is_none()
+        && modes.is_none()
+        && colors.is_none()
     {
         return None;
     }
@@ -45,6 +53,7 @@ pub fn diff(id: &str, old: Option<&Frame>, new: &Frame) -> Option<ScreenParams> 
         full: old.is_none(),
         cols: new.cols,
         rows: new.lines.len() as u16,
+        top: new.top,
         lines,
         cursor,
         modes,
@@ -201,6 +210,7 @@ mod tests {
     fn frame(rows: &[&str]) -> Frame {
         Frame {
             cols: 10,
+            top: 0,
             lines: rows
                 .iter()
                 .map(|t| Arc::new(row([plain(t)].into_iter(), false)))

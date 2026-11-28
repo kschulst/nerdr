@@ -184,7 +184,16 @@ The core sends screen state, not bytes.
   Clients never measure text. Colors a program sets with OSC 4/10/11/12 are
   `colors`; the client's own theme is not repeated.
 - **Scrollback** is fetched on demand with `terminal.scrollback {id, from,
-  count}` when the user scrolls.
+  count}` when the user scrolls. Rows are in the screen's format, links included.
+  A row's number is the order it entered history, from 0, and never changes or is
+  reused, so a client can stay on a number while output scrolls and old rows are
+  dropped. A `terminal.screen` carries `top`, the number screen row 0 gets when it
+  scrolls off, so history and screen join without a gap or overlap. The reply has
+  `start` (oldest kept) and `end` (one past the newest); a `from` below `start` begins
+  at `start`. At most 1000 rows per call, `count` 0 gives only the range. A resize
+  reflows the history and gives it new numbers, after the old `end`. `CSI 3J` empties
+  it, and numbering goes on. The alternate screen has none: the range stands still and
+  `rows` is empty. The viewport is never moved, because the render state reads it.
 - **Reflow happens only in the core**, so client and core never disagree on
   wrapped lines (nerdr-app's main rendering bug with two emulators).
 - **Display facts.** A client sends `display.set {colors, cell_px}` on connect
@@ -283,7 +292,7 @@ streams or credit-based flow control.
 | `terminal.attach {id, role}`, `terminal.detach {id}` | the `Terminal`, then a full `terminal.screen`, then changes. Attaching again changes the role |
 | `terminal.input {id, events}` | key, text, paste, mouse, focus |
 | `terminal.resize {id, cols, rows}` | `control` role only (`not_control`); 1 to 1000 each; `exited` for an exited terminal |
-| `terminal.scrollback {id, from, count}` | history rows |
+| `terminal.scrollback {id, from, count}` → `{from, rows, start, end}` | history rows by number |
 | `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
 | `terminal.wait {id, status, timeout}` | wait for a status, so agents stop polling |
 | `events.subscribe` | `started`, `exited`, `title`, `cwd`, `bell`, `status`, `labels`, `size` |

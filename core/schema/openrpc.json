@@ -818,6 +818,22 @@
           }
         ]
       },
+      "Row": {
+        "description": "What follows the last run, up to the right edge, is empty with the default style.",
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            },
+            "type": "array"
+          },
+          "wrapped": {
+            "description": "The line continues on the next row (soft wrap).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "Run": {
         "description": "Cells with the same style next to each other. Every cell is `width` columns wide\nand one character, unless `cluster` is set: then `text` is the characters of one cell.\nThe core decides what a cell is, so clients never measure text.",
         "properties": {
@@ -971,12 +987,79 @@
             "maximum": 65535,
             "minimum": 0,
             "type": "integer"
+          },
+          "top": {
+            "description": "The number screen row 0 gets when it enters history, so row `y` is `top + y`. History\nrows below it are the ones `terminal.scrollback` returns.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "cols",
           "rows"
+        ],
+        "type": "object"
+      },
+      "ScrollbackParams": {
+        "properties": {
+          "count": {
+            "description": "0 to 1000. 0 returns only `start` and `end`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "description": "Number of the first row wanted. The first row that entered history is 0, and the next one\n1, so a number keeps meaning the same row while output scrolls and old rows are dropped.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "count"
+        ],
+        "type": "object"
+      },
+      "ScrollbackResult": {
+        "properties": {
+          "end": {
+            "description": "One past the newest history row. `top` of a screen taken at the same moment.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "description": "Number of `rows[0]`: `from` raised to `start` and cut to `end`.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Oldest first, in the same format as the screen's rows. Wrapped rows are not joined.",
+            "items": {
+              "$ref": "#/components/schemas/Row"
+            },
+            "type": "array"
+          },
+          "start": {
+            "description": "The oldest row still kept. Older ones were dropped, or erased by the program.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "rows",
+          "start",
+          "end"
         ],
         "type": "object"
       },
@@ -1410,6 +1493,46 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/Empty"
+        }
+      }
+    },
+    {
+      "description": "History rows above the screen, in the screen's row format. Numbers stay with their row; a resize gives the history new ones.",
+      "name": "terminal.scrollback",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "count",
+          "required": true,
+          "schema": {
+            "description": "0 to 1000. 0 returns only `start` and `end`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "name": "from",
+          "required": true,
+          "schema": {
+            "description": "Number of the first row wanted. The first row that entered history is 0, and the next one\n1, so a number keeps meaning the same row while output scrolls and old rows are dropped.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScrollbackResult"
         }
       }
     },

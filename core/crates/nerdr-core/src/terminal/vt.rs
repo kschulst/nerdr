@@ -1,4 +1,5 @@
 use super::display::Display;
+use super::history::History;
 use super::input::Encoders;
 use super::render::{render_hold, Renderer};
 use ghostty_sys::*;
@@ -12,6 +13,7 @@ pub(super) struct Effects {
     size: GhosttySizeReportSize,
     scheme: Option<GhosttyColorScheme>,
     pub(super) renderer: Renderer,
+    pub(super) history: History,
 }
 
 /// Below this perceived luminance a background counts as dark.
@@ -72,6 +74,7 @@ impl Vt {
             size: GhosttySizeReportSize::default(),
             scheme: None,
             renderer: Renderer::new(),
+            history: History::new(),
         });
         unsafe {
             let r = ghostty_terminal_new(ptr::null(), &mut term, cols, rows);
@@ -130,11 +133,14 @@ impl Vt {
     /// Replies are for the PTY, as with `feed`.
     pub fn resize(&mut self, cols: u16, rows: u16) -> &mut Vec<u8> {
         if (cols, rows) != (self.cols, self.rows) {
+            self.effects.history.update(self.term);
+            self.effects.history.renumber_on_next_update();
             self.cols = cols;
             self.rows = rows;
             self.effects.size.columns = cols;
             self.effects.size.rows = rows;
             self.resize_term();
+            self.effects.history.update(self.term);
         }
         &mut self.effects.replies
     }
@@ -240,8 +246,21 @@ impl Vt {
         assert_eq!(r, GHOSTTY_SUCCESS, "ghostty_terminal_resize");
     }
 
+    #[cfg(test)]
+    pub(super) fn set_scrollback_limit(&mut self, bytes: usize) {
+        let r = unsafe {
+            ghostty_terminal_set(
+                self.term,
+                GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
+                &bytes as *const usize as *const std::ffi::c_void,
+            )
+        };
+        assert_eq!(r, GHOSTTY_SUCCESS);
+    }
+
     pub fn feed(&mut self, bytes: &[u8]) -> &mut Vec<u8> {
         unsafe { ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len()) };
+        self.effects.history.update(self.term);
         &mut self.effects.replies
     }
 

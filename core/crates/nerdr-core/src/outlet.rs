@@ -141,6 +141,7 @@ mod tests {
             wrapped: false,
         };
         Arc::new(Frame {
+            top: 0,
             cols: 10,
             lines: vec![Arc::new(row), Arc::new(Row::default())],
             cursor: Default::default(),

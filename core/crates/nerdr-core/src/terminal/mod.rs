@@ -1,4 +1,5 @@
 pub mod display;
+mod history;
 mod input;
 mod keys;
 pub mod pty;
@@ -11,6 +12,7 @@ pub mod vt;
 use crate::screen::Frame;
 use display::Display;
 use nerdr_core_protocol::input::InputEvent;
+use nerdr_core_protocol::screen::ScrollbackResult;
 use nerdr_core_protocol::terminal::Exit;
 use pty::{Group, Spawned};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -27,6 +29,11 @@ pub enum Command {
     Read {
         lines: Option<u32>,
         reply: Box<dyn FnOnce(String) + Send>,
+    },
+    Scrollback {
+        from: u64,
+        count: u32,
+        reply: Box<dyn FnOnce(ScrollbackResult) + Send>,
     },
     Resize {
         cols: u16,

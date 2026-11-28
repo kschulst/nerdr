@@ -61,7 +61,7 @@ impl Renderer {
     }
 
     /// Reads what changed since the last capture, and consumes the terminal's dirty state.
-    fn capture(&mut self, term: GhosttyTerminal) -> Arc<Frame> {
+    fn capture(&mut self, term: GhosttyTerminal, top: u64) -> Arc<Frame> {
         unsafe {
             let r = ghostty_render_state_update(self.state, term);
             assert_eq!(r, GHOSTTY_SUCCESS, "render state update");
@@ -107,13 +107,18 @@ impl Renderer {
             let modes = read_modes(term);
             let colors = read_colors(term);
             if let Some(last) = &self.last {
-                if !changed && last.cursor == cursor && last.modes == modes && last.colors == colors
+                if !changed
+                    && last.top == top
+                    && last.cursor == cursor
+                    && last.modes == modes
+                    && last.colors == colors
                 {
                     return last.clone();
                 }
             }
             let frame = Arc::new(Frame {
                 cols,
+                top,
                 lines: self.lines.clone(),
                 cursor,
                 modes,
@@ -161,30 +166,23 @@ impl Renderer {
 
     unsafe fn read_cell(&mut self, term: GhosttyTerminal, x: u16, y: u16) -> (Wide, Style) {
         let raw: GhosttyCell = get_cell(self.cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW);
-        let wide = match cell_data::<u32>(raw, GHOSTTY_CELL_DATA_WIDE) {
-            GHOSTTY_CELL_WIDE_WIDE => Wide::Wide,
-            GHOSTTY_CELL_WIDE_SPACER_TAIL | GHOSTTY_CELL_WIDE_SPACER_HEAD => Wide::Spacer,
-            _ => Wide::Narrow,
-        };
-        let mut style = style_of(&get_cell::<GhosttyStyle>(
-            self.cells,
-            GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
-        ));
-        // Erasing with a color leaves a cell whose only content is the background.
-        match cell_data::<u32>(raw, GHOSTTY_CELL_DATA_CONTENT_TAG) {
-            GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE => {
-                style.bg = Some(Color::Palette(cell_data(
-                    raw,
-                    GHOSTTY_CELL_DATA_COLOR_PALETTE,
-                )));
-            }
-            GHOSTTY_CELL_CONTENT_BG_COLOR_RGB => {
-                style.bg = Some(Color::Rgb(rgb(cell_data(raw, GHOSTTY_CELL_DATA_COLOR_RGB))));
-            }
-            _ => self.push_text(),
+        let gstyle =
+            get_cell::<GhosttyStyle>(self.cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE);
+        let (wide, mut style, has_text) = cell_parts(raw, &gstyle);
+        if has_text {
+            self.push_text();
         }
-        if cell_data::<bool>(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK) {
-            style.link = hyperlink(term, x, y);
+        if has_hyperlink(raw) {
+            let mut at = GhosttyGridRef::default();
+            let point = GhosttyPoint {
+                tag: GHOSTTY_POINT_TAG_VIEWPORT,
+                value: GhosttyPointValue {
+                    coordinate: GhosttyPointCoordinate { x, y: y as u32 },
+                },
+            };
+            if ghostty_terminal_grid_ref(term, point, &mut at) == GHOSTTY_SUCCESS {
+                style.link = hyperlink(&at);
+            }
         }
         (wide, style)
     }
@@ -306,26 +304,46 @@ fn style_of(s: &GhosttyStyle) -> Style {
     }
 }
 
-/// The render state has no link text, only the terminal does.
-unsafe fn hyperlink(term: GhosttyTerminal, x: u16, y: u16) -> Option<String> {
-    let point = GhosttyPoint {
-        tag: GHOSTTY_POINT_TAG_VIEWPORT,
-        value: GhosttyPointValue {
-            coordinate: GhosttyPointCoordinate { x, y: y as u32 },
-        },
+/// Width, style and whether the cell has text. Erasing with a color leaves a cell whose only
+/// content is the background, so that color goes into the style. The render state and a grid
+/// reference both hand out the same raw cell and style, so the screen and history read alike.
+pub(super) unsafe fn cell_parts(raw: GhosttyCell, gstyle: &GhosttyStyle) -> (Wide, Style, bool) {
+    let wide = match cell_data::<u32>(raw, GHOSTTY_CELL_DATA_WIDE) {
+        GHOSTTY_CELL_WIDE_WIDE => Wide::Wide,
+        GHOSTTY_CELL_WIDE_SPACER_TAIL | GHOSTTY_CELL_WIDE_SPACER_HEAD => Wide::Spacer,
+        _ => Wide::Narrow,
     };
-    let mut at = GhosttyGridRef::default();
-    if ghostty_terminal_grid_ref(term, point, &mut at) != GHOSTTY_SUCCESS {
-        return None;
+    let mut style = style_of(gstyle);
+    let mut has_text = false;
+    match cell_data::<u32>(raw, GHOSTTY_CELL_DATA_CONTENT_TAG) {
+        GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE => {
+            style.bg = Some(Color::Palette(cell_data(
+                raw,
+                GHOSTTY_CELL_DATA_COLOR_PALETTE,
+            )));
+        }
+        GHOSTTY_CELL_CONTENT_BG_COLOR_RGB => {
+            style.bg = Some(Color::Rgb(rgb(cell_data(raw, GHOSTTY_CELL_DATA_COLOR_RGB))));
+        }
+        _ => has_text = true,
     }
+    (wide, style, has_text)
+}
+
+pub(super) unsafe fn has_hyperlink(raw: GhosttyCell) -> bool {
+    cell_data::<bool>(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK)
+}
+
+/// The render state has no link text, only a reference into the terminal does.
+pub(super) unsafe fn hyperlink(at: &GhosttyGridRef) -> Option<String> {
     let mut needed = 0usize;
-    ghostty_grid_ref_hyperlink_uri(&at, ptr::null_mut(), 0, &mut needed);
+    ghostty_grid_ref_hyperlink_uri(at, ptr::null_mut(), 0, &mut needed);
     if needed == 0 {
         return None;
     }
     let mut uri = vec![0u8; needed];
     let mut written = 0usize;
-    let r = ghostty_grid_ref_hyperlink_uri(&at, uri.as_mut_ptr(), uri.len(), &mut written);
+    let r = ghostty_grid_ref_hyperlink_uri(at, uri.as_mut_ptr(), uri.len(), &mut written);
     (r == GHOSTTY_SUCCESS).then(|| String::from_utf8_lossy(&uri[..written]).into_owned())
 }
 
@@ -444,9 +462,11 @@ unsafe fn read_colors(term: GhosttyTerminal) -> ColorOverrides {
 pub(super) extern "C" fn render_hold(term: GhosttyTerminal, userdata: *mut c_void, held: bool) {
     let effects = unsafe { &mut *(userdata as *mut Effects) };
     let renderer = &mut effects.renderer;
+    effects.history.update(term);
+    let top = effects.history.top();
     renderer.held = held.then(|| Held {
         since: Instant::now(),
-        frame: renderer.armed.then(|| renderer.capture(term)),
+        frame: renderer.armed.then(|| renderer.capture(term, top)),
     });
 }
 
@@ -484,7 +504,8 @@ impl Vt {
         {
             return frame.clone();
         }
-        renderer.capture(term)
+        let top = self.effects.history.top();
+        self.effects.renderer.capture(term, top)
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::display::DisplaySetParams;
 use crate::input::InputParams;
-use crate::screen::ScreenParams;
+use crate::screen::{ScreenParams, ScrollbackParams, ScrollbackResult};
 use crate::terminal::{
     AttachParams, IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
 };
@@ -64,6 +64,8 @@ methods! {
     TerminalResize "terminal.resize": ResizeParams => Terminal;
     /// Keys, text, paste, mouse and focus, encoded for the modes the program asked for.
     TerminalInput "terminal.input": InputParams => Empty;
+    /// History rows above the screen, in the screen's row format. Numbers stay with their row; a resize gives the history new ones.
+    TerminalScrollback "terminal.scrollback": ScrollbackParams => ScrollbackResult;
     /// Start watching a terminal with a role. Attaching again changes the role.
     TerminalAttach "terminal.attach": AttachParams => Terminal;
     /// Stop watching a terminal. Not an error when the connection was not attached.
