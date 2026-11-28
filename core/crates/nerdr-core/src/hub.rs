@@ -22,7 +22,6 @@ pub enum HubMsg {
     Terminal { id: u64, event: Event },
 }
 
-/// Everything a connection's writer thread can be asked to send.
 pub enum Outgoing {
     Response(Response),
 }
