@@ -1,4 +1,5 @@
 use serde::de::DeserializeOwned;
+use crate::terminal::{IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal};
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -42,6 +43,16 @@ methods! {
     Hello "hello": HelloParams => HelloResult;
     /// The OpenRPC document describing this API.
     Discover "rpc.discover": Empty => serde_json::Value;
+    /// Start a program in a new terminal.
+    TerminalStart "terminal.start": StartParams => Terminal;
+    /// All terminals, running and exited.
+    TerminalList "terminal.list": Empty => ListResult;
+    /// One terminal.
+    TerminalGet "terminal.get": IdParams => Terminal;
+    /// End the program and remove the terminal. Replies when the process is gone.
+    TerminalStop "terminal.stop": IdParams => Terminal;
+    /// Screen and history as plain text.
+    TerminalRead "terminal.read": ReadParams => ReadResult;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

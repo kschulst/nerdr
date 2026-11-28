@@ -2,6 +2,7 @@ pub mod connection;
 pub mod methods;
 pub mod paths;
 pub mod rpc;
+pub mod terminal;
 
 #[cfg(test)]
 mod schema;
