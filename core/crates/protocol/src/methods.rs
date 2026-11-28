@@ -1,0 +1,65 @@
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+
+pub trait Method {
+    const NAME: &'static str;
+    type Params: Serialize + DeserializeOwned;
+    type Result: Serialize + DeserializeOwned;
+}
+
+/// One line per method: the marker type, the `Method` impl, `METHODS` and the
+/// schema entry all come from it, so none of them can be forgotten.
+macro_rules! methods {
+    ($($(#[doc = $doc:literal])+ $ty:ident $name:literal : $params:ty => $result:ty;)*) => {
+        $(
+            pub enum $ty {}
+            impl Method for $ty {
+                const NAME: &'static str = $name;
+                type Params = $params;
+                type Result = $result;
+            }
+        )*
+
+        pub const METHODS: &[&str] = &[$($name),*];
+
+        /// Name, description, params schema and result schema of every method.
+        #[cfg(test)]
+        pub(crate) fn describe(g: &mut schemars::SchemaGenerator) -> Vec<serde_json::Value> {
+            vec![$(serde_json::json!({
+                "name": $name,
+                "description": concat!($($doc),+).trim(),
+                "params": g.subschema_for::<$params>(),
+                "result": g.subschema_for::<$result>(),
+            })),*]
+        }
+    };
+}
+
+methods! {
+    /// Handshake. The first call on a connection.
+    Hello "hello": HelloParams => HelloResult;
+    /// The OpenRPC document describing this API.
+    Discover "rpc.discover": Empty => serde_json::Value;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Empty {}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct HelloParams {
+    /// Protocol version the client speaks.
+    pub version: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct HelloResult {
+    /// Protocol version the core speaks.
+    pub version: u32,
+    /// Version of the nerdr-core binary.
+    pub core_version: String,
+}

@@ -14,7 +14,8 @@ before changing behavior, and update it when a decision changes.
 - All crates `publish = false`. No crates.io.
 - Few dependencies. Plain threads, no async runtime.
 - The API only grows: add fields and methods, never change or remove them.
-  Regenerate the schema when the types change.
+  Regenerate the schema when the types change:
+  `NERDR_CORE_UPDATE_SCHEMA=1 cargo test -p nerdr-core-protocol`.
 - Deciding code stays separate from IO, so it tests without processes.
 - Aim for source files under ~32 KB; split along a real seam when one grows past it.
 
