@@ -22,6 +22,7 @@ pub struct Terminals {
     entries: BTreeMap<u64, Entry>,
     next_id: u64,
     last_size: (u16, u16),
+    shutting_down: bool,
     socket: PathBuf,
     hub: Sender<HubMsg>,
 }
@@ -34,12 +35,19 @@ impl Terminals {
             entries: BTreeMap::new(),
             next_id: 0,
             last_size: DEFAULT_SIZE,
+            shutting_down: false,
             socket,
             hub,
         }
     }
 
     pub fn start(&mut self, params: StartParams) -> Result<Terminal, RpcError> {
+        if self.shutting_down {
+            return Err(RpcError::new(
+                ErrorKind::Invalid,
+                "the core is shutting down".to_string(),
+            ));
+        }
         validate_start(&params)?;
         let (cols, rows) = start_size(params.cols, params.rows, self.last_size)?;
         if !Path::new(&params.cwd).is_dir() {
@@ -93,6 +101,21 @@ impl Terminals {
             },
         );
         Ok(info)
+    }
+
+    pub fn shut_down(&mut self) {
+        self.shutting_down = true;
+        for entry in self.entries.values() {
+            entry.handle.send(Command::Stop);
+        }
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     pub fn list(&self) -> ListResult {

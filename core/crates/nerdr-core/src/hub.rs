@@ -1,3 +1,4 @@
+use crate::log;
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
@@ -20,6 +21,7 @@ pub enum HubMsg {
     Request { conn: ConnId, request: Request },
     Disconnected { conn: ConnId },
     Terminal { id: u64, event: Event },
+    Signal(i32),
 }
 
 pub enum Outgoing {
@@ -95,7 +97,18 @@ impl Hub {
                 self.conns.remove(&conn);
             }
             HubMsg::Terminal { id, event } => self.terminals.event(id, event),
+            HubMsg::Signal(signal) => {
+                if !self.terminals.is_shutting_down() {
+                    log::line(format!("got signal {signal}, stopping the terminals"));
+                    self.terminals.shut_down();
+                }
+            }
         }
+    }
+
+    /// True once a signal asked for shutdown and every terminal is gone.
+    pub fn finished(&self) -> bool {
+        self.terminals.is_shutting_down() && self.terminals.is_empty()
     }
 
     fn call(&mut self, conn: ConnId, method: &str, params: Value, reply: Responder) {

@@ -4,7 +4,6 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
 
 pub struct Spec<'a> {
     pub argv: &'a [String],
@@ -59,6 +58,10 @@ pub fn spawn(spec: &Spec) -> io::Result<Spawned> {
         .stderr(Stdio::from(slave));
     unsafe {
         command.pre_exec(|| {
+            // std leaves the mask as it is, and the core blocks the signals it waits for.
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            libc::pthread_sigmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
             if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -76,41 +79,45 @@ pub fn spawn(spec: &Spec) -> io::Result<Spawned> {
     Ok(Spawned { master, pid })
 }
 
-pub struct Reaper {
-    pid: i32,
-    reaped: Arc<Mutex<bool>>,
-}
+/// The leader's process group. Created from the pid of a child we spawned, and
+/// the leader stays unreaped until `reap`, so the pid and with it the group id
+/// cannot be given to anything else while signals are still sent.
+pub struct Group(i32);
 
-impl Reaper {
-    /// Waits for `pid` on its own thread without reaping, so the exit status
-    /// stays unclaimed until the flag is set under the same lock `signal_group` takes.
-    pub fn start(pid: i32, on_exit: impl FnOnce(Exit) + Send + 'static) -> Reaper {
-        let reaped = Arc::new(Mutex::new(false));
-        let flag = reaped.clone();
-        std::thread::Builder::new()
-            .name(format!("reap-{pid}"))
-            .spawn(move || {
-                wait_without_reaping(pid);
-                let mut guard = flag.lock().unwrap();
-                let status = reap(pid);
-                *guard = true;
-                drop(guard);
-                on_exit(exit_from_status(status));
-            })
-            .expect("spawn reaper thread");
-        Reaper { pid, reaped }
+impl Group {
+    pub fn new(leader: i32) -> Group {
+        Group(leader)
     }
 
-    /// Does nothing once the child is reaped, because the pid may be reused then.
-    pub fn signal_group(&self, signal: i32) {
-        let reaped = self.reaped.lock().unwrap();
-        if !*reaped {
-            unsafe { libc::kill(-self.pid, signal) };
+    pub fn signal(&self, signal: i32) {
+        unsafe { libc::kill(-self.0, signal) };
+    }
+
+    /// A zombie leader alone gives EPERM on macOS, so 0 means a member runs.
+    pub fn has_live_members(&self) -> bool {
+        unsafe { libc::kill(-self.0, 0) == 0 }
+    }
+
+    pub fn reap(self) {
+        let mut status = 0;
+        loop {
+            let r = unsafe { libc::waitpid(self.0, &mut status, 0) };
+            if r >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                return;
+            }
         }
     }
 }
 
-fn wait_without_reaping(pid: i32) {
+/// Waits for `pid` on its own thread without reaping it.
+pub fn watch_exit(pid: i32, on_exit: impl FnOnce(Exit) + Send + 'static) {
+    std::thread::Builder::new()
+        .name(format!("watch-{pid}"))
+        .spawn(move || on_exit(wait_without_reaping(pid)))
+        .expect("spawn watcher thread");
+}
+
+fn wait_without_reaping(pid: i32) -> Exit {
     loop {
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let r = unsafe {
@@ -122,54 +129,57 @@ fn wait_without_reaping(pid: i32) {
             )
         };
         if r == 0 {
-            return;
+            return exit_from_siginfo(info.si_code, status_of(&info));
         }
         if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return;
+            return Exit {
+                code: None,
+                signal: None,
+            };
         }
     }
 }
 
-fn reap(pid: i32) -> i32 {
-    let mut status = 0;
-    loop {
-        let r = unsafe { libc::waitpid(pid, &mut status, 0) };
-        if r >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return status;
-        }
-    }
+#[cfg(target_os = "macos")]
+fn status_of(info: &libc::siginfo_t) -> i32 {
+    info.si_status
 }
 
-pub fn exit_from_status(status: i32) -> Exit {
-    if libc::WIFSIGNALED(status) {
+#[cfg(not(target_os = "macos"))]
+fn status_of(info: &libc::siginfo_t) -> i32 {
+    unsafe { info.si_status() }
+}
+
+pub fn exit_from_siginfo(code: i32, status: i32) -> Exit {
+    if code == libc::CLD_EXITED {
         Exit {
-            code: None,
-            signal: Some(libc::WTERMSIG(status)),
+            code: Some(status),
+            signal: None,
         }
     } else {
         Exit {
-            code: Some(libc::WEXITSTATUS(status)),
-            signal: None,
+            code: None,
+            signal: Some(status),
         }
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::zombie_processes)] // the Reaper and raw waitpid reap these children
+#[allow(clippy::zombie_processes)] // the tests reap their children with waitpid
 mod tests {
     use super::*;
     use std::process::Command;
     use std::sync::mpsc;
     use std::time::Duration;
 
-    fn exit_of(mut command: Command) -> (Exit, bool) {
-        let child = command.spawn().unwrap();
-        let pid = child.id() as i32;
-        let (tx, rx) = mpsc::channel();
-        let reaper = Reaper::start(pid, move |exit| tx.send(exit).unwrap());
-        let exit = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        let reaped = *reaper.reaped.lock().unwrap();
-        (exit, reaped)
+    #[test]
+    fn exit_codes_and_signals_come_from_the_siginfo() {
+        let e = exit_from_siginfo(libc::CLD_EXITED, 3);
+        assert_eq!((e.code, e.signal), (Some(3), None));
+        for code in [libc::CLD_KILLED, libc::CLD_DUMPED] {
+            let e = exit_from_siginfo(code, 1);
+            assert_eq!((e.code, e.signal), (None, Some(1)));
+        }
     }
 
     #[test]
@@ -186,40 +196,35 @@ mod tests {
         let flags = unsafe { libc::fcntl(spawned.master.as_raw_fd(), libc::F_GETFD) };
         assert_ne!(flags & libc::FD_CLOEXEC, 0);
         let (tx, rx) = mpsc::channel();
-        Reaper::start(spawned.pid, move |e| tx.send(e).unwrap());
+        watch_exit(spawned.pid, move |e| tx.send(e).unwrap());
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        Group::new(spawned.pid).reap();
     }
 
     #[test]
-    fn a_normal_exit_gives_the_code() {
-        let mut c = Command::new("sh");
-        c.args(["-c", "exit 3"]);
-        let (exit, reaped) = exit_of(c);
-        assert_eq!((exit.code, exit.signal), (Some(3), None));
-        assert!(reaped);
+    fn watching_does_not_reap() {
+        let child = Command::new("sh").args(["-c", "exit 5"]).spawn().unwrap();
+        let pid = child.id() as i32;
+        let exit = wait_without_reaping(pid);
+        assert_eq!(exit.code, Some(5));
+        let mut status = 0;
+        let r = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+        assert_eq!(r, pid, "waitid with WNOWAIT must leave the child waitable");
     }
 
     #[test]
     fn a_signal_gives_the_signal() {
-        let mut c = Command::new("sh");
-        c.args(["-c", "kill -TERM $$"]);
-        let (exit, _) = exit_of(c);
+        let child = Command::new("sh")
+            .args(["-c", "kill -TERM $$"])
+            .spawn()
+            .unwrap();
+        let exit = wait_without_reaping(child.id() as i32);
         assert_eq!((exit.code, exit.signal), (None, Some(libc::SIGTERM)));
+        Group::new(child.id() as i32).reap();
     }
 
     #[test]
-    fn waiting_does_not_reap() {
-        let child = Command::new("sh").args(["-c", "exit 5"]).spawn().unwrap();
-        let pid = child.id() as i32;
-        wait_without_reaping(pid);
-        let mut status = 0;
-        let r = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
-        assert_eq!(r, pid, "waitid with WNOWAIT must leave the child waitable");
-        assert_eq!(libc::WEXITSTATUS(status), 5);
-    }
-
-    #[test]
-    fn waiting_blocks_until_the_child_exits() {
+    fn watching_blocks_until_the_child_exits() {
         let child = Command::new("sh")
             .args(["-c", "sleep 0.3"])
             .spawn()
@@ -227,5 +232,6 @@ mod tests {
         let started = std::time::Instant::now();
         wait_without_reaping(child.id() as i32);
         assert!(started.elapsed() >= Duration::from_millis(250));
+        Group::new(child.id() as i32).reap();
     }
 }
