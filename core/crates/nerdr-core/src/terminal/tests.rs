@@ -311,6 +311,28 @@ fn a_watched_terminal_sends_its_screen_and_then_only_when_it_changes() {
 }
 
 #[test]
+fn an_open_hold_without_more_output_is_shown_after_the_limit() {
+    let r = start_sh("printf '\\033[?2026hDEAD-MID-DRAW\\n'; sleep 30");
+    r.handle.send(Command::Watch(true));
+    let start = Instant::now();
+    let mut text = String::new();
+    while let Some(frame) = next_screen(&r, Duration::from_secs(4)) {
+        text = first_row(&frame);
+        if text.contains("DEAD-MID-DRAW") {
+            break;
+        }
+    }
+    assert!(text.contains("DEAD-MID-DRAW"), "{text:?}");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+    r.handle.send(Command::Stop);
+    r.wait_gone();
+}
+
+#[test]
 fn a_terminal_nobody_watches_sends_no_screens() {
     let r = start_sh("echo hello; sleep 30");
     r.wait_for_text("hello");
