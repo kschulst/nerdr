@@ -1,4 +1,5 @@
-use crate::hub::{ConnId, HubMsg, Responder};
+use crate::events::Subscribers;
+use crate::hub::{ConnId, HubMsg, Outgoing, Responder};
 use crate::outlet::Outlet;
 use crate::screen::Frame;
 use crate::terminal::display::Display;
@@ -7,11 +8,15 @@ use crate::terminal::{self, Command, Event, Handle, InputError};
 use crate::viewers::{takes_the_lead, Change, Viewers};
 use ghostty_sys::GhosttyColorRgb;
 use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
+use nerdr_core_protocol::events::{ExitedEvent, LabelsEvent, SizeEvent};
 use nerdr_core_protocol::input::InputParams;
-use nerdr_core_protocol::methods::Empty;
+use nerdr_core_protocol::methods::{
+    Empty, EventBell, EventExited, EventLabels, EventRemoved, EventSize, EventStarted,
+};
 use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
 use nerdr_core_protocol::terminal::{
-    AttachParams, IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
+    AttachParams, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
+    StartParams, Terminal,
 };
 use nerdr_core_protocol::{ErrorKind, RpcError};
 use std::collections::{BTreeMap, HashMap};
@@ -45,6 +50,7 @@ pub struct Terminals {
     display: Arc<Display>,
     displays: HashMap<ConnId, Arc<Display>>,
     shutting_down: bool,
+    subscribers: Subscribers,
     socket: PathBuf,
     hub: Sender<HubMsg>,
 }
@@ -60,6 +66,7 @@ impl Terminals {
             display: Arc::new(Display::default()),
             displays: HashMap::new(),
             shutting_down: false,
+            subscribers: Subscribers::default(),
             socket,
             hub,
         }
@@ -103,7 +110,8 @@ impl Terminals {
         let info = Terminal {
             id: id.clone(),
             command: params.command,
-            cwd: params.cwd,
+            cwd: params.cwd.clone(),
+            start_cwd: params.cwd,
             pid: spawned.pid as u32,
             cols,
             rows,
@@ -112,6 +120,9 @@ impl Terminals {
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
             exit: None,
+            title: String::new(),
+            foreground: None,
+            status: None,
         };
         let hub = self.hub.clone();
         let handle = terminal::start(&id, spawned, cols, rows, &self.display, move |event| {
@@ -129,7 +140,26 @@ impl Terminals {
                 display: self.display.clone(),
             },
         );
+        self.subscribers.emit::<EventStarted>(&info);
         Ok(info)
+    }
+
+    pub fn subscribe(&mut self, conn: ConnId, out: Sender<Outgoing>) -> ListResult {
+        self.subscribers.add(conn, out);
+        self.list()
+    }
+
+    pub fn label(&mut self, params: LabelParams) -> Result<Terminal, RpcError> {
+        let number = self.entry(&params.id)?.0;
+        let entry = self.entries.get_mut(&number).expect("just found");
+        let changed = apply_labels(&mut entry.info.labels, params.set, &params.remove)?;
+        if changed {
+            self.subscribers.emit::<EventLabels>(&LabelsEvent {
+                id: params.id,
+                labels: entry.info.labels.clone(),
+            });
+        }
+        Ok(entry.info.clone())
     }
 
     /// Applies to the terminals the connection leads and to those nobody leads.
@@ -218,6 +248,7 @@ impl Terminals {
 
     pub fn disconnect(&mut self, conn: ConnId) {
         self.displays.remove(&conn);
+        self.subscribers.remove(conn);
         let attached: Vec<u64> = self
             .entries
             .iter()
@@ -252,10 +283,18 @@ impl Terminals {
         };
         if let Some((cols, rows)) = change.size {
             if entry.info.exit.is_none() {
+                let moved = (entry.info.cols, entry.info.rows) != (cols, rows);
                 entry.info.cols = cols;
                 entry.info.rows = rows;
                 entry.handle.send(Command::Resize { cols, rows });
                 self.last_size = (cols, rows);
+                if moved {
+                    self.subscribers.emit::<EventSize>(&SizeEvent {
+                        id: entry.info.id.clone(),
+                        cols,
+                        rows,
+                    });
+                }
             }
         }
         if change.leader_changed {
@@ -363,7 +402,18 @@ impl Terminals {
         match event {
             Event::Exited(exit) => {
                 if let Some(entry) = self.entries.get_mut(&number) {
-                    entry.info.exit = Some(exit);
+                    entry.info.exit = Some(exit.clone());
+                    self.subscribers.emit::<EventExited>(&ExitedEvent {
+                        id: entry.info.id.clone(),
+                        exit,
+                    });
+                }
+            }
+            Event::Bell => {
+                if let Some(entry) = self.entries.get(&number) {
+                    self.subscribers.emit::<EventBell>(&IdParams {
+                        id: entry.info.id.clone(),
+                    });
                 }
             }
             Event::Screen(frame) => {
@@ -381,6 +431,9 @@ impl Terminals {
                     for outlet in entry.outlets.values() {
                         outlet.forget(number);
                     }
+                    self.subscribers.emit::<EventRemoved>(&IdParams {
+                        id: entry.info.id.clone(),
+                    });
                     for reply in entry.stopping {
                         reply.send(Ok(entry.info.clone()));
                     }
@@ -410,6 +463,28 @@ fn rpc_error(e: InputError) -> RpcError {
         InputError::Invalid(m) => invalid(m),
         InputError::Internal(m) => RpcError::new(ErrorKind::Internal, m),
     }
+}
+
+/// Checks everything before changing anything, so a bad call leaves the labels as they were.
+fn apply_labels(
+    labels: &mut BTreeMap<String, String>,
+    set: BTreeMap<String, String>,
+    remove: &[String],
+) -> Result<bool, RpcError> {
+    for key in set.keys().chain(remove) {
+        if key.is_empty() || key.contains('=') {
+            return Err(invalid(format!("label key {key:?} is empty or has an '='")));
+        }
+    }
+    if let Some(key) = remove.iter().find(|k| set.contains_key(*k)) {
+        return Err(invalid(format!("label {key:?} is in both set and remove")));
+    }
+    let before = labels.clone();
+    for key in remove {
+        labels.remove(key);
+    }
+    labels.extend(set);
+    Ok(*labels != before)
 }
 
 fn invalid(message: String) -> RpcError {
@@ -466,6 +541,45 @@ mod tests {
             cols: None,
             rows: None,
             labels: BTreeMap::new(),
+        }
+    }
+
+    fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn keys(keys: &[&str]) -> Vec<String> {
+        keys.iter().map(|k| k.to_string()).collect()
+    }
+
+    #[test]
+    fn labels_are_set_and_removed() {
+        let mut labels = map(&[("a", "1"), ("b", "2")]);
+        assert!(apply_labels(&mut labels, map(&[("c", "3"), ("a", "9")]), &keys(&["b"])).unwrap());
+        assert_eq!(labels, map(&[("a", "9"), ("c", "3")]));
+    }
+
+    #[test]
+    fn labels_that_do_not_change_report_no_change() {
+        let mut labels = map(&[("a", "1")]);
+        assert!(!apply_labels(&mut labels, map(&[("a", "1")]), &keys(&["missing"])).unwrap());
+        assert!(!apply_labels(&mut labels, BTreeMap::new(), &[]).unwrap());
+    }
+
+    #[test]
+    fn a_bad_label_call_changes_nothing() {
+        let mut labels = map(&[("a", "1")]);
+        for (set, remove) in [
+            (map(&[("", "x")]), keys(&[])),
+            (map(&[("k=v", "x")]), keys(&[])),
+            (map(&[("ok", "x")]), keys(&["a", ""])),
+            (map(&[("a", "2")]), keys(&["a"])),
+        ] {
+            assert!(apply_labels(&mut labels, set, &remove).is_err());
+            assert_eq!(labels, map(&[("a", "1")]));
         }
     }
 

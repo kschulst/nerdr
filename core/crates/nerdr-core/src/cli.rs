@@ -1,13 +1,15 @@
 use crate::autostart::connect_or_start;
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
 use nerdr_core_protocol::methods::{
-    Method, TerminalInput, TerminalList, TerminalRead, TerminalStart, TerminalStop,
+    EventsSubscribe, Method, TerminalInput, TerminalLabel, TerminalList, TerminalRead,
+    TerminalStart, TerminalStop,
 };
 use nerdr_core_protocol::terminal::{
-    Exit, IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal,
+    Exit, IdParams, LabelParams, ListResult, ReadParams, ReadResult, StartParams, Terminal,
 };
 use nerdr_core_protocol::{Connection, Error};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -17,6 +19,8 @@ pub const USAGE: &str = "usage: nerdr-core server
        nerdr-core read [--json] <id> [--lines N]
        nerdr-core send [--json] <id> [<text>] [--enter]
        nerdr-core stop [--json] <id>
+       nerdr-core label [--json] <id> [key=value]... [--remove key]...
+       nerdr-core events
        nerdr-core --version";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,6 +50,13 @@ pub enum Cmd {
     Stop {
         id: String,
     },
+    Label {
+        id: String,
+        set: BTreeMap<String, String>,
+        remove: Vec<String>,
+    },
+    /// Hidden: prints every `events.*` notification as a JSON line, for trying the events by hand.
+    Events,
     /// Hidden: a test client that draws a terminal on the one it runs in.
     View {
         id: String,
@@ -68,6 +79,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     let mut lines = None;
     let mut enter = false;
     let mut control = false;
+    let mut remove: Vec<String> = Vec::new();
     let mut positional: Vec<String> = Vec::new();
     let is_start = name == "start";
     let mut i = 0;
@@ -83,6 +95,13 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             "--json" => json = true,
             "--enter" if name == "send" => enter = true,
             "--control" if name == "view" => control = true,
+            "--remove" if name == "label" => {
+                i += 1;
+                let Some(key) = rest.get(i) else {
+                    return usage("--remove needs a key");
+                };
+                remove.push(key.clone());
+            }
             "--lines" if name == "read" => {
                 i += 1;
                 let Some(n) = rest.get(i).and_then(|n| n.parse().ok()) else {
@@ -124,6 +143,24 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             id: one_id(positional)?,
             lines,
         },
+        "events" => {
+            no_args(&positional)?;
+            Cmd::Events
+        }
+        "label" => {
+            let mut p = positional.into_iter();
+            let Some(id) = p.next() else {
+                return usage("label needs a terminal id");
+            };
+            let mut set = BTreeMap::new();
+            for pair in p {
+                let Some((key, value)) = pair.split_once('=') else {
+                    return usage(format!("{pair:?} is not key=value"));
+                };
+                set.insert(key.to_string(), value.to_string());
+            }
+            Cmd::Label { id, set, remove }
+        }
         "send" => {
             let mut p = positional.into_iter();
             let Some(id) = p.next() else {
@@ -160,11 +197,16 @@ pub fn state(exit: Option<&Exit>) -> String {
     }
 }
 
+fn labels(labels: &BTreeMap<String, String>) -> String {
+    let pairs: Vec<String> = labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    pairs.join(",")
+}
+
 pub fn table(terminals: &[Terminal]) -> String {
     if terminals.is_empty() {
         return String::new();
     }
-    let rows: Vec<[String; 5]> = terminals
+    let rows: Vec<[String; 6]> = terminals
         .iter()
         .map(|t| {
             [
@@ -172,12 +214,13 @@ pub fn table(terminals: &[Terminal]) -> String {
                 t.pid.to_string(),
                 state(t.exit.as_ref()),
                 t.cwd.clone(),
+                labels(&t.labels),
                 t.command.join(" "),
             ]
         })
         .collect();
-    let header = ["ID", "PID", "STATE", "CWD", "COMMAND"].map(String::from);
-    let mut widths = [0; 4];
+    let header = ["ID", "PID", "STATE", "CWD", "LABELS", "COMMAND"].map(String::from);
+    let mut widths = [0; 5];
     for (col, w) in widths.iter_mut().enumerate() {
         *w = std::iter::once(&header)
             .chain(&rows)
@@ -187,10 +230,10 @@ pub fn table(terminals: &[Terminal]) -> String {
     }
     let mut out = String::new();
     for row in std::iter::once(&header).chain(&rows) {
-        for (cell, w) in row[..4].iter().zip(widths) {
+        for (cell, w) in row[..5].iter().zip(widths) {
             out.push_str(&format!("{cell:<w$}  "));
         }
-        out.push_str(&row[4]);
+        out.push_str(&row[5]);
         out.push('\n');
     }
     out
@@ -317,6 +360,25 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
                 println_json(&value);
             }
         }
+        Cmd::Label { id, set, remove } => {
+            let params = LabelParams { id, set, remove };
+            let value = conn.request(TerminalLabel::NAME, to_value(&params)?)?;
+            if json {
+                println_json(&value);
+                return Ok(());
+            }
+            let t: Terminal = from_value(value)?;
+            for (key, value) in &t.labels {
+                print(&format!("{key}={value}\n"));
+            }
+        }
+        Cmd::Events => {
+            conn.request(EventsSubscribe::NAME, json!({}))?;
+            loop {
+                let n = conn.notification()?;
+                println_json(&to_value(&n)?);
+            }
+        }
         Cmd::Stop { id } => {
             let value = conn.request(TerminalStop::NAME, to_value(&IdParams { id })?)?;
             if json {
@@ -414,6 +476,40 @@ mod tests {
     }
 
     #[test]
+    fn label_takes_pairs_and_removals_in_any_order() {
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let Cli {
+            cmd: Cmd::Label { id, set, remove },
+            ..
+        } = parse(&words(&[
+            "label", "t1", "a=1", "--remove", "b", "c=x=y", "--remove", "d",
+        ]))
+        .unwrap()
+        else {
+            panic!("not a label")
+        };
+        assert_eq!(id, "t1");
+        assert_eq!(
+            set,
+            BTreeMap::from([("a".into(), "1".into()), ("c".into(), "x=y".into())])
+        );
+        assert_eq!(remove, ["b", "d"]);
+        assert!(parse(&words(&["label", "t1", "novalue"])).is_err());
+        assert!(parse(&words(&["label", "t1", "--remove"])).is_err());
+        assert!(parse(&words(&["label"])).is_err());
+        assert!(parse(&words(&["ls", "--remove", "a"])).is_err());
+    }
+
+    #[test]
+    fn table_shows_labels_before_the_command() {
+        let mut t = terminal("t1", None);
+        t.labels = BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())]);
+        let out = table(&[t]);
+        let row = out.lines().nth(1).unwrap();
+        assert!(row.contains("a=1,b=2  sleep 9"), "{row}");
+    }
+
+    #[test]
     fn view_takes_an_id_and_control() {
         let view = |control| Cli {
             json: false,
@@ -450,12 +546,16 @@ mod tests {
             id: id.into(),
             command: vec!["sleep".into(), "9".into()],
             cwd: "/tmp".into(),
+            start_cwd: "/tmp".into(),
             pid: 42,
             cols: 80,
             rows: 24,
             labels: Default::default(),
             started: 0,
             exit,
+            title: String::new(),
+            foreground: None,
+            status: None,
         }
     }
 

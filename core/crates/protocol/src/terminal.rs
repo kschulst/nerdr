@@ -70,8 +70,11 @@ pub struct Terminal {
     /// `t1`, `t2` and so on. Never reused within one core.
     pub id: String,
     pub command: Vec<String>,
-    /// The directory the program started in.
+    /// The directory the program is in now: from OSC 7, else the foreground process's, else where it started.
     pub cwd: String,
+    /// The directory the program started in. Never changes.
+    #[serde(default)]
+    pub start_cwd: String,
     pub pid: u32,
     pub cols: u16,
     pub rows: u16,
@@ -81,6 +84,71 @@ pub struct Terminal {
     /// Absent while the program runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<Exit>,
+    /// Empty until the program sets one.
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<Process>,
+    /// Absent until the program reports one, and after it clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Process {
+    pub pid: u32,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Idle,
+    Working,
+    Done,
+    Blocked,
+    Error,
+    /// A state from a newer core.
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum StatusKind {
+    Permission,
+    Question,
+    Auth,
+    /// A kind from a newer core.
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Status {
+    pub state: State,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<StatusKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct LabelParams {
+    pub id: String,
+    /// A key is not empty and has no `=`. A key cannot be in both `set` and `remove`.
+    #[serde(default)]
+    pub set: BTreeMap<String, String>,
+    /// Keys the terminal does not have are ignored.
+    #[serde(default)]
+    pub remove: Vec<String>,
 }
 
 /// How a connection takes part in a terminal.

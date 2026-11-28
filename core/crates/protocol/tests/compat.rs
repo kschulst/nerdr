@@ -15,7 +15,7 @@ struct Node {
 type Nodes = BTreeMap<String, Node>;
 
 fn visit(doc: &Value, s: &Value, path: &str, out: &mut Nodes, depth: u8) {
-    if depth > 8 {
+    if depth > 16 {
         return;
     }
     if let Some(name) = s["$ref"]

@@ -1,8 +1,10 @@
 use crate::display::DisplaySetParams;
+use crate::events::{CwdEvent, ExitedEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent};
 use crate::input::InputParams;
 use crate::screen::{ScreenParams, ScrollbackParams, ScrollbackResult};
 use crate::terminal::{
-    AttachParams, IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
+    AttachParams, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
+    StartParams, Terminal,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -70,6 +72,10 @@ methods! {
     TerminalAttach "terminal.attach": AttachParams => Terminal;
     /// Stop watching a terminal. Not an error when the connection was not attached.
     TerminalDetach "terminal.detach": IdParams => Empty;
+    /// Set and remove labels. Replies with the terminal.
+    TerminalLabel "terminal.label": LabelParams => Terminal;
+    /// Get the `events.*` notifications for every terminal from now on. Replies with the terminals as they are, so none falls between a list and the subscription. Subscribing again is not an error.
+    EventsSubscribe "events.subscribe": Empty => ListResult;
 }
 
 /// Messages the core sends without being asked. Like `methods!`, one line each.
@@ -104,6 +110,24 @@ pub trait NotificationType {
 notifications! {
     /// The screen of an attached terminal: all of it, or the rows that changed since the last one.
     TerminalScreen "terminal.screen": ScreenParams;
+    /// A terminal was started. The whole terminal; the other events carry only what changed.
+    EventStarted "events.started": Terminal;
+    /// The program ended. The terminal stays until it is stopped.
+    EventExited "events.exited": ExitedEvent;
+    /// The terminal was stopped and is gone. Follows `exited`.
+    EventRemoved "events.removed": IdParams;
+    /// The program set a new title.
+    EventTitle "events.title": TitleEvent;
+    /// The terminal's current directory changed.
+    EventCwd "events.cwd": CwdEvent;
+    /// The program rang the bell.
+    EventBell "events.bell": IdParams;
+    /// The program reported a new status, or cleared it.
+    EventStatus "events.status": StatusEvent;
+    /// The labels changed. Has all labels after the change.
+    EventLabels "events.labels": LabelsEvent;
+    /// The size changed, by a resize or because another viewer took the lead.
+    EventSize "events.size": SizeEvent;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

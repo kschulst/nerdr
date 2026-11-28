@@ -50,6 +50,27 @@ pub enum Event {
     Screen(Arc<Frame>),
     Exited(Exit),
     Gone,
+    Bell,
+}
+
+impl Event {
+    /// A kind that is only about the newest value is sent once per read. One a client must see
+    /// every occurrence of returns true here.
+    fn keeps_every_occurrence(&self) -> bool {
+        matches!(self, Event::Screen(_) | Event::Exited(_) | Event::Gone)
+    }
+}
+
+/// A flood of one kind from a single read becomes one event, at the place of the newest.
+fn coalesce(events: Vec<Event>) -> Vec<Event> {
+    let mut out: Vec<Event> = Vec::new();
+    for event in events {
+        if !event.keeps_every_occurrence() {
+            out.retain(|o| std::mem::discriminant(o) != std::mem::discriminant(&event));
+        }
+        out.push(event);
+    }
+    out
 }
 
 /// What the hub holds. Only data crosses it, so it can become a process boundary.

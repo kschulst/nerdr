@@ -3,9 +3,9 @@ use crate::outlet::{Outlet, Slots};
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    Discover, DisplaySet, Empty, Hello, HelloResult, Method, TerminalAttach, TerminalDetach,
-    TerminalGet, TerminalInput, TerminalList, TerminalRead, TerminalResize, TerminalScrollback,
-    TerminalStart, TerminalStop, METHODS, PROTOCOL_VERSION,
+    Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method, TerminalAttach,
+    TerminalDetach, TerminalGet, TerminalInput, TerminalLabel, TerminalList, TerminalRead,
+    TerminalResize, TerminalScrollback, TerminalStart, TerminalStop, METHODS, PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
@@ -43,6 +43,8 @@ pub enum Outgoing {
     Response(Response),
     /// The connection's `Slots` have screens to send.
     Screens,
+    /// A notification, already encoded. Sent in the order it was queued, relative to replies.
+    Event(std::sync::Arc<str>),
 }
 
 /// Movable, so a terminal thread or a waiting call can answer later without
@@ -189,6 +191,13 @@ impl Hub {
                 }
                 Err(e) => reply.send::<()>(Err(e)),
             },
+            TerminalLabel::NAME => {
+                reply.send(params_of::<TerminalLabel>(params).and_then(|p| self.terminals.label(p)))
+            }
+            EventsSubscribe::NAME => {
+                let out = self.conns[&conn].out.clone();
+                reply.send(Ok(self.terminals.subscribe(conn, out)))
+            }
             TerminalDetach::NAME => reply.send(
                 params_of::<TerminalDetach>(params)
                     .and_then(|p| self.terminals.detach(conn, p))
@@ -396,6 +405,20 @@ mod tests {
         };
         assert_eq!(v["openrpc"], discover()["openrpc"]);
         assert!(v["methods"].as_array().is_some_and(|m| !m.is_empty()));
+    }
+
+    #[test]
+    fn subscribing_replies_with_the_terminals_and_label_needs_a_known_one() {
+        let mut c = Client::new();
+        c.greet();
+        let Outcome::Result(v) = c.call("events.subscribe", json!({})) else {
+            panic!("subscribe failed");
+        };
+        assert_eq!(v["terminals"], json!([]));
+        assert_eq!(
+            kind(c.call("terminal.label", json!({"id": "t9", "set": {"a": "1"}}))),
+            ErrorKind::NotFound
+        );
     }
 
     #[test]

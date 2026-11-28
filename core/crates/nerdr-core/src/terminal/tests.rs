@@ -72,7 +72,7 @@ impl Running {
             match self.events.recv_timeout(Duration::from_secs(5)).unwrap() {
                 Event::Exited(exit) => return exit,
                 Event::Gone => panic!("gone before exit"),
-                Event::Screen(_) => {}
+                Event::Screen(_) | Event::Bell => {}
             }
         }
     }
@@ -365,4 +365,48 @@ fn a_flood_gives_fewer_screens_than_ticks_and_the_last_one_is_whole() {
     assert!(text.iter().any(|l| l == "3000"), "{text:?}");
     r.handle.send(Command::Stop);
     r.wait_gone();
+}
+
+fn bells_before_exit(t: &Running) -> usize {
+    let mut bells = 0;
+    loop {
+        match t.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            Event::Bell => bells += 1,
+            Event::Exited(_) => return bells,
+            Event::Gone => panic!("gone before exit"),
+            Event::Screen(_) => {}
+        }
+    }
+}
+
+#[test]
+fn a_bell_from_the_program_is_an_event_before_it_exits() {
+    let t = start_sh("printf '\\a'");
+    assert_eq!(bells_before_exit(&t), 1);
+}
+
+#[test]
+fn bells_in_one_read_are_one_event() {
+    let t = start_sh("printf '\\a\\a\\a'");
+    assert_eq!(bells_before_exit(&t), 1);
+}
+
+#[test]
+fn coalesce_keeps_the_newest_of_a_kind_and_every_one_of_a_kind_that_asks() {
+    let exit = |code| {
+        Event::Exited(Exit {
+            code: Some(code),
+            signal: None,
+        })
+    };
+    let merged = coalesce(vec![Event::Bell, exit(1), Event::Bell, exit(2)]);
+    let kinds: Vec<_> = merged
+        .iter()
+        .map(|e| match e {
+            Event::Bell => "bell".to_string(),
+            Event::Exited(x) => format!("exit{}", x.code.unwrap()),
+            _ => "other".into(),
+        })
+        .collect();
+    assert_eq!(kinds, ["exit1", "bell", "exit2"]);
 }

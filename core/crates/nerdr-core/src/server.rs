@@ -259,14 +259,18 @@ fn write_loop(stream: UnixStream, rx: Receiver<Outgoing>, slots: &Slots) {
         let pending = slots.take();
         let mut next = Some(first);
         while let Some(message) = next {
-            if let Outgoing::Response(response) = message {
-                let written = serde_json::to_writer(&mut out, &response)
+            let written = match message {
+                Outgoing::Response(response) => serde_json::to_writer(&mut out, &response)
                     .map_err(std::io::Error::from)
-                    .and_then(|()| out.write_all(b"\n"));
-                if written.is_err() {
-                    let _ = stream.shutdown(Shutdown::Both);
-                    return;
-                }
+                    .and_then(|()| out.write_all(b"\n")),
+                Outgoing::Event(line) => out
+                    .write_all(line.as_bytes())
+                    .and_then(|()| out.write_all(b"\n")),
+                Outgoing::Screens => Ok(()),
+            };
+            if written.is_err() {
+                let _ = stream.shutdown(Shutdown::Both);
+                return;
             }
             next = rx.try_recv().ok();
         }

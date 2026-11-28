@@ -180,6 +180,21 @@
         ],
         "type": "string"
       },
+      "CwdEvent": {
+        "properties": {
+          "cwd": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cwd"
+        ],
+        "type": "object"
+      },
       "DisplaySetParams": {
         "properties": {
           "cell_px": {
@@ -224,6 +239,21 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "ExitedEvent": {
+        "properties": {
+          "exit": {
+            "$ref": "#/components/schemas/Exit"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "exit"
+        ],
         "type": "object"
       },
       "HelloParams": {
@@ -602,6 +632,52 @@
         ],
         "type": "object"
       },
+      "LabelParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "remove": {
+            "default": [],
+            "description": "Keys the terminal does not have are ignored.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "set": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "A key is not empty and has no `=`. A key cannot be in both `set` and `remove`.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "LabelsEvent": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "All labels after the change.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "labels"
+        ],
+        "type": "object"
+      },
       "Line": {
         "description": "What follows the last run, up to the right edge, is empty with the default style.",
         "properties": {
@@ -739,6 +815,23 @@
           "action",
           "col",
           "row"
+        ],
+        "type": "object"
+      },
+      "Process": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "name"
         ],
         "type": "object"
       },
@@ -1063,6 +1156,31 @@
         ],
         "type": "object"
       },
+      "SizeEvent": {
+        "properties": {
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
       "StartParams": {
         "properties": {
           "cols": {
@@ -1111,6 +1229,97 @@
         ],
         "type": "object"
       },
+      "State": {
+        "oneOf": [
+          {
+            "enum": [
+              "idle",
+              "working",
+              "done",
+              "blocked",
+              "error"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "other",
+            "description": "A state from a newer core.",
+            "type": "string"
+          }
+        ]
+      },
+      "Status": {
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "StatusEvent": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Status"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent when the program cleared its status."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "StatusKind": {
+        "oneOf": [
+          {
+            "enum": [
+              "permission",
+              "question",
+              "auth"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "other",
+            "description": "A kind from a newer core.",
+            "type": "string"
+          }
+        ]
+      },
       "Terminal": {
         "properties": {
           "cols": {
@@ -1126,7 +1335,7 @@
             "type": "array"
           },
           "cwd": {
-            "description": "The directory the program started in.",
+            "description": "The directory the program is in now: from OSC 7, else the foreground process's, else where it started.",
             "type": "string"
           },
           "exit": {
@@ -1139,6 +1348,16 @@
               }
             ],
             "description": "Absent while the program runs."
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Process"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "description": "`t1`, `t2` and so on. Never reused within one core.",
@@ -1161,11 +1380,32 @@
             "minimum": 0,
             "type": "integer"
           },
+          "start_cwd": {
+            "default": "",
+            "description": "The directory the program started in. Never changes.",
+            "type": "string"
+          },
           "started": {
             "description": "Unix time in milliseconds.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Status"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent until the program reports one, and after it clears it."
+          },
+          "title": {
+            "default": "",
+            "description": "Empty until the program sets one.",
+            "type": "string"
           }
         },
         "required": [
@@ -1177,6 +1417,21 @@
           "rows",
           "labels",
           "started"
+        ],
+        "type": "object"
+      },
+      "TitleEvent": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
         ],
         "type": "object"
       },
@@ -1582,6 +1837,62 @@
           "$ref": "#/components/schemas/Empty"
         }
       }
+    },
+    {
+      "description": "Set and remove labels. Replies with the terminal.",
+      "name": "terminal.label",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "remove",
+          "required": false,
+          "schema": {
+            "default": [],
+            "description": "Keys the terminal does not have are ignored.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "set",
+          "required": false,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "A key is not empty and has no `=`. A key cannot be in both `set` and `remove`.",
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Get the `events.*` notifications for every terminal from now on. Replies with the terminals as they are, so none falls between a list and the subscription. Subscribing again is not an error.",
+      "name": "events.subscribe",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ListResult"
+        }
+      }
     }
   ],
   "openrpc": "1.3.2",
@@ -1591,6 +1902,69 @@
       "name": "terminal.screen",
       "params": {
         "$ref": "#/components/schemas/ScreenParams"
+      }
+    },
+    {
+      "description": "A terminal was started. The whole terminal; the other events carry only what changed.",
+      "name": "events.started",
+      "params": {
+        "$ref": "#/components/schemas/Terminal"
+      }
+    },
+    {
+      "description": "The program ended. The terminal stays until it is stopped.",
+      "name": "events.exited",
+      "params": {
+        "$ref": "#/components/schemas/ExitedEvent"
+      }
+    },
+    {
+      "description": "The terminal was stopped and is gone. Follows `exited`.",
+      "name": "events.removed",
+      "params": {
+        "$ref": "#/components/schemas/IdParams"
+      }
+    },
+    {
+      "description": "The program set a new title.",
+      "name": "events.title",
+      "params": {
+        "$ref": "#/components/schemas/TitleEvent"
+      }
+    },
+    {
+      "description": "The terminal's current directory changed.",
+      "name": "events.cwd",
+      "params": {
+        "$ref": "#/components/schemas/CwdEvent"
+      }
+    },
+    {
+      "description": "The program rang the bell.",
+      "name": "events.bell",
+      "params": {
+        "$ref": "#/components/schemas/IdParams"
+      }
+    },
+    {
+      "description": "The program reported a new status, or cleared it.",
+      "name": "events.status",
+      "params": {
+        "$ref": "#/components/schemas/StatusEvent"
+      }
+    },
+    {
+      "description": "The labels changed. Has all labels after the change.",
+      "name": "events.labels",
+      "params": {
+        "$ref": "#/components/schemas/LabelsEvent"
+      }
+    },
+    {
+      "description": "The size changed, by a resize or because another viewer took the lead.",
+      "name": "events.size",
+      "params": {
+        "$ref": "#/components/schemas/SizeEvent"
       }
     }
   ]
