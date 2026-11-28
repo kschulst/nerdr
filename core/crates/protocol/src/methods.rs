@@ -1,5 +1,7 @@
 use crate::display::DisplaySetParams;
-use crate::events::{CwdEvent, ExitedEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent};
+use crate::events::{
+    CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent,
+};
 use crate::input::InputParams;
 use crate::screen::{ScreenParams, ScrollbackParams, ScrollbackResult};
 use crate::terminal::{
@@ -120,6 +122,8 @@ notifications! {
     EventTitle "events.title": TitleEvent;
     /// The terminal's current directory changed.
     EventCwd "events.cwd": CwdEvent;
+    /// The process that owns the terminal's input changed, for example a shell starting a program.
+    EventForeground "events.foreground": ForegroundEvent;
     /// The program rang the bell.
     EventBell "events.bell": IdParams;
     /// The program reported a new status, or cleared it.

@@ -1,3 +1,4 @@
+use super::foreground::Watcher;
 use super::pty::{self, Group};
 use super::stop::{Step, Stopping};
 use super::tick::{Tick, Ticker};
@@ -23,6 +24,9 @@ struct Terminal {
     cell_px: (u32, u32),
     watching: bool,
     ticker: Ticker,
+    watcher: Watcher,
+    /// Once the program reports its own directory, the OS is not asked for it.
+    reports_cwd: bool,
     /// The last frame sent, so a tick that changed nothing sends nothing.
     sent: Option<Arc<Frame>>,
 }
@@ -52,6 +56,8 @@ pub fn run(
         cell_px,
         watching: false,
         ticker: Ticker::default(),
+        watcher: Watcher::new(Instant::now()),
+        reports_cwd: false,
         sent: None,
     };
     let mut stopping: Option<Stopping> = None;
@@ -115,6 +121,11 @@ pub fn run(
 
         t.write_out();
         t.send_events(&mut notify);
+        if t.master.is_some() && !t.exited {
+            t.poll_os(&mut notify);
+            let wait = t.watcher.until_due(Instant::now());
+            timeout = poll_timeout(timeout, wait.as_millis() as i32 + 1);
+        }
         if t.watching {
             match t.ticker.due(Instant::now()) {
                 Tick::Now => {
@@ -171,6 +182,14 @@ impl Terminal {
 
     fn send_events(&mut self, notify: &mut impl FnMut(Event)) {
         for event in self.vt.take_events() {
+            self.reports_cwd |= matches!(event, Event::Cwd(_));
+            notify(event);
+        }
+    }
+
+    fn poll_os(&mut self, notify: &mut impl FnMut(Event)) {
+        let fd = self.master_fd();
+        for event in self.watcher.poll(Instant::now(), fd, self.reports_cwd) {
             notify(event);
         }
     }

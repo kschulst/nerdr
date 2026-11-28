@@ -1,4 +1,5 @@
 pub mod display;
+mod foreground;
 mod history;
 mod input;
 mod keys;
@@ -13,7 +14,7 @@ use crate::screen::Frame;
 use display::Display;
 use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::screen::ScrollbackResult;
-use nerdr_core_protocol::terminal::Exit;
+use nerdr_core_protocol::terminal::{Exit, Process};
 use pty::{Group, Spawned};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::mpsc::{self, Sender};
@@ -51,6 +52,9 @@ pub enum Event {
     Exited(Exit),
     Gone,
     Bell,
+    Title(String),
+    Cwd(String),
+    Foreground(Process),
 }
 
 impl Event {

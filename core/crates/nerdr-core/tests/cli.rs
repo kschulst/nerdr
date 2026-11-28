@@ -170,3 +170,28 @@ fn label_sets_and_removes_and_ls_shows_the_labels() {
     assert!(!bad.status.success());
     env.ok(&["stop", &id]);
 }
+
+#[test]
+fn ls_shows_the_title_the_program_set() {
+    let env = Env::new();
+    let id = env
+        .ok(&[
+            "start",
+            "sh",
+            "-c",
+            r"printf '\033]0;Fix the tests\007'; sleep 30",
+        ])
+        .trim()
+        .to_string();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let listing = env.ok(&["ls"]);
+        if listing.contains("Fix the tests") {
+            assert!(listing.contains("TITLE"));
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "{listing}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    env.ok(&["stop", &id]);
+}

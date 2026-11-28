@@ -1,4 +1,5 @@
 use super::display::Display;
+use super::foreground::path_from_pwd;
 use super::history::History;
 use super::input::Encoders;
 use super::render::{render_hold, Renderer};
@@ -61,6 +62,30 @@ extern "C" fn bell(_: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
     effects.events.push(Event::Bell);
 }
 
+fn string_data(term: GhosttyTerminal, data: GhosttyTerminalData) -> String {
+    let mut s = GhosttyString::default();
+    let r = unsafe { ghostty_terminal_get(term, data, &mut s as *mut _ as *mut std::ffi::c_void) };
+    if r != GHOSTTY_SUCCESS || s.ptr.is_null() {
+        return String::new();
+    }
+    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).into_owned()
+}
+
+extern "C" fn title_changed(term: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
+    let effects = unsafe { &mut *(userdata as *mut Effects) };
+    effects
+        .events
+        .push(Event::Title(string_data(term, GHOSTTY_TERMINAL_DATA_TITLE)));
+}
+
+extern "C" fn pwd_changed(term: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
+    let effects = unsafe { &mut *(userdata as *mut Effects) };
+    let raw = string_data(term, GHOSTTY_TERMINAL_DATA_PWD);
+    if let Some(path) = path_from_pwd(&raw) {
+        effects.events.push(Event::Cwd(path));
+    }
+}
+
 extern "C" fn write_pty(
     _: GhosttyTerminal,
     userdata: *mut std::ffi::c_void,
@@ -102,6 +127,9 @@ impl Vt {
             ) -> bool = report_scheme;
             let hold: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, bool) = render_hold;
             let bell_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) = bell;
+            let title_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) =
+                title_changed;
+            let pwd_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) = pwd_changed;
             let limit = SCROLLBACK_MAX_BYTES;
             for (option, value) in [
                 (GHOSTTY_TERMINAL_OPT_USERDATA, userdata),
@@ -112,6 +140,14 @@ impl Vt {
                 (
                     GHOSTTY_TERMINAL_OPT_BELL,
                     bell_callback as *const std::ffi::c_void,
+                ),
+                (
+                    GHOSTTY_TERMINAL_OPT_TITLE_CHANGED,
+                    title_callback as *const std::ffi::c_void,
+                ),
+                (
+                    GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
+                    pwd_callback as *const std::ffi::c_void,
                 ),
                 (GHOSTTY_TERMINAL_OPT_SIZE, size as *const std::ffi::c_void),
                 (

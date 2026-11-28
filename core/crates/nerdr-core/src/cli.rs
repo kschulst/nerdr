@@ -202,11 +202,18 @@ fn labels(labels: &BTreeMap<String, String>) -> String {
     pairs.join(",")
 }
 
+/// A program chooses its title, and a newline in it would break the table.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 pub fn table(terminals: &[Terminal]) -> String {
     if terminals.is_empty() {
         return String::new();
     }
-    let rows: Vec<[String; 6]> = terminals
+    let rows: Vec<[String; 7]> = terminals
         .iter()
         .map(|t| {
             [
@@ -214,13 +221,14 @@ pub fn table(terminals: &[Terminal]) -> String {
                 t.pid.to_string(),
                 state(t.exit.as_ref()),
                 t.cwd.clone(),
+                one_line(&t.title),
                 labels(&t.labels),
                 t.command.join(" "),
             ]
         })
         .collect();
-    let header = ["ID", "PID", "STATE", "CWD", "LABELS", "COMMAND"].map(String::from);
-    let mut widths = [0; 5];
+    let header = ["ID", "PID", "STATE", "CWD", "TITLE", "LABELS", "COMMAND"].map(String::from);
+    let mut widths = [0; 6];
     for (col, w) in widths.iter_mut().enumerate() {
         *w = std::iter::once(&header)
             .chain(&rows)
@@ -230,10 +238,10 @@ pub fn table(terminals: &[Terminal]) -> String {
     }
     let mut out = String::new();
     for row in std::iter::once(&header).chain(&rows) {
-        for (cell, w) in row[..5].iter().zip(widths) {
+        for (cell, w) in row[..6].iter().zip(widths) {
             out.push_str(&format!("{cell:<w$}  "));
         }
-        out.push_str(&row[5]);
+        out.push_str(&row[6]);
         out.push('\n');
     }
     out

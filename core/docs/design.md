@@ -291,7 +291,7 @@ streams or credit-based flow control.
 | `hello {version}` | handshake |
 | `display.set {colors, cell_px}` | theme and cell size, applied to every terminal |
 | `terminal.start {command, cwd, cols, rows, labels}` → `Terminal` | start |
-| `terminal.list`, `terminal.get {id}` | `Terminal`: id, title, cwd, start_cwd, pid, foreground process, status, labels, size, started, exit. `cwd` is where the program is now; `start_cwd` is where it started and never changes |
+| `terminal.list`, `terminal.get {id}` | `Terminal`: id, title, cwd, start_cwd, pid, foreground process, status, labels, size, started, exit. `title` is the last OSC 0/2 the program sent. `cwd` is where the program is now, from OSC 7 (also OSC 9 and 1337) once the program has sent one, otherwise from the OS for the foreground process group, checked once a second; `start_cwd` is where it started and never changes |
 | `terminal.stop {id}` | stop |
 | `terminal.label {id, set, remove}` → `Terminal` | labels. A key is not empty and has no `=`, and is not in both `set` and `remove` (`invalid`, nothing changes). Removing a key the terminal lacks is not an error. Allowed on an exited terminal |
 | `terminal.attach {id, role}`, `terminal.detach {id}` | the `Terminal`, then a full `terminal.screen`, then changes. Attaching again changes the role |
@@ -300,11 +300,11 @@ streams or credit-based flow control.
 | `terminal.scrollback {id, from, count}` → `{from, rows, start, end}` | history rows by number |
 | `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
 | `terminal.wait {id, status, timeout}` | wait for a status, so agents stop polling |
-| `events.subscribe` → `{terminals}` | notifications for every terminal from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `bell`, `status`, `labels` (all labels after the change), `size`. The others carry the id and what changed. The reply lists the terminals as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
+| `events.subscribe` → `{terminals}` | notifications for every terminal from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `foreground`, `bell`, `status`, `labels` (all labels after the change), `size`. The others carry the id and what changed. The reply lists the terminals as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
 
 ### CLI
 
-`nerdr-core server | ls | start | read | send | stop | label | wait`. `label <id> [key=value]... [--remove key]...` prints the labels after the change, and `ls` shows them. `send`
+`nerdr-core server | ls | start | read | send | stop | label | wait`. `label <id> [key=value]... [--remove key]...` prints the labels after the change, and `ls` shows them, and the title. `send`
 is a `paste` and optionally Enter through `terminal.input`. Every command is one API
 call, and `--json` prints the result.
 

@@ -1,4 +1,4 @@
-use crate::terminal::{Exit, Status};
+use crate::terminal::{Exit, Process, Status};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -21,6 +21,13 @@ pub struct TitleEvent {
 pub struct CwdEvent {
     pub id: String,
     pub cwd: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ForegroundEvent {
+    pub id: String,
+    pub foreground: Process,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
