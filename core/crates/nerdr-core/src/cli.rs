@@ -297,7 +297,10 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
         Cmd::Send { id, text, enter } => {
             let mut events = Vec::new();
             if let Some(text) = text {
-                events.push(InputEvent::Text { text });
+                events.push(InputEvent::Paste {
+                    text,
+                    allow_unsafe: true,
+                });
             }
             if enter {
                 events.push(InputEvent::Key(KeyEvent {

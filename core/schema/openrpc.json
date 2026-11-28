@@ -286,7 +286,7 @@
             "type": "object"
           },
           {
-            "description": "Typed or IME-committed text, written as UTF-8 and never bracketed.",
+            "description": "Typed or IME-committed text, written as UTF-8 and never bracketed. A message that a\nkey submits afterwards is a `Paste` instead: a program may read both at once and take\na long unbracketed read as a paste, Enter included.",
             "properties": {
               "text": {
                 "type": "string"
