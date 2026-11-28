@@ -128,6 +128,29 @@ fn send_with_enter_reaches_the_program_as_one_call() {
 }
 
 #[test]
+fn send_brackets_the_text_so_enter_stays_a_key() {
+    let env = Env::new();
+    let text = "blåbær æøå ".repeat(18);
+    let expected_len = "\x1b[200~".len() + text.len() + "\x1b[201~".len() + 1;
+    let script = format!(
+        "printf '\\033[?2004h'; stty raw -echo; head -c {expected_len} | tr '\\033\\r' 'E^'; echo"
+    );
+    let id = env.ok(&["start", "sh", "-c", &script]).trim().to_string();
+    std::thread::sleep(Duration::from_millis(300));
+    env.ok(&["send", &id, &text, "--enter"]);
+    let want = format!("E[200~{text}E[201~^");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let read = env.ok(&["read", &id]);
+        if read.replace('\n', "").contains(&want) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "got {read:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn send_without_text_or_enter_is_a_usage_error() {
     let env = Env::new();
     assert_eq!(env.run(&["send", "t1"]).status.code(), Some(2));

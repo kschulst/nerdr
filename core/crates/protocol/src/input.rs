@@ -13,7 +13,9 @@ pub struct InputParams {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputEvent {
     Key(KeyEvent),
-    /// Typed or IME-committed text, written as UTF-8 and never bracketed.
+    /// Typed or IME-committed text, written as UTF-8 and never bracketed. A message that a
+    /// key submits afterwards is a `Paste` instead: a program may read both at once and take
+    /// a long unbracketed read as a paste, Enter included.
     Text {
         text: String,
     },

@@ -230,6 +230,10 @@ modes the program asked for.
 A `terminal.input` call is all or nothing: if one event is refused, none is written.
 The reply means the events are queued for the PTY, not that the program read them.
 
+A message a client sends and then submits with a key is a `paste`, not `text`. A program
+takes what it reads at once, and Claude Code takes a long unbracketed read as a paste, Enter
+included. The brackets mark where the text ends however the program reads it.
+
 Images reach Claude Code without anything new: Ctrl+V makes Claude read the
 clipboard itself, and a dropped or pasted file path is a `paste`. That requires
 the core, and so its children, to run in the user's login session on macOS.
@@ -301,7 +305,7 @@ streams or credit-based flow control.
 ### CLI
 
 `nerdr-core server | ls | start | read | send | stop | label | wait`. `send`
-is text and optionally Enter through `terminal.input`. Every command is one API
+is a `paste` and optionally Enter through `terminal.input`. Every command is one API
 call, and `--json` prints the result.
 
 `nerdr-core view <id> [--control]` is a hidden test client, not the `attach` from "Later": it
