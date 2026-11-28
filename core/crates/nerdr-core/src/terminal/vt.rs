@@ -5,6 +5,7 @@ use super::input::Encoders;
 use super::render::{render_hold, Renderer};
 use super::Event;
 use ghostty_sys::*;
+use nerdr_core_protocol::terminal::{State, Status, StatusKind};
 use std::ptr;
 
 /// Enough history for an agent's `read`; the library default is one page.
@@ -17,6 +18,8 @@ pub(super) struct Effects {
     pub(super) renderer: Renderer,
     pub(super) history: History,
     events: Vec<Event>,
+    /// `terminal.input` calls taken so far; see `Event::Status`.
+    pub(super) inputs: u64,
 }
 
 /// Below this perceived luminance a background counts as dark.
@@ -86,6 +89,62 @@ extern "C" fn pwd_changed(term: GhosttyTerminal, userdata: *mut std::ffi::c_void
     }
 }
 
+fn text(s: &GhosttyString) -> Option<String> {
+    if s.ptr.is_null() || s.len == 0 {
+        return None;
+    }
+    Some(String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).into_owned())
+}
+
+/// `Some(None)` is a `clear`, and `None` a report this core does not know how to read.
+fn status_of(
+    state: GhosttyProgramStatusState,
+    kind: GhosttyProgramStatusKind,
+    [app, title, message]: [Option<String>; 3],
+) -> Option<Option<Status>> {
+    let state = match state {
+        GHOSTTY_PROGRAM_STATUS_STATE_IDLE => State::Idle,
+        GHOSTTY_PROGRAM_STATUS_STATE_WORKING => State::Working,
+        GHOSTTY_PROGRAM_STATUS_STATE_DONE => State::Done,
+        GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED => State::Blocked,
+        GHOSTTY_PROGRAM_STATUS_STATE_ERROR => State::Error,
+        GHOSTTY_PROGRAM_STATUS_STATE_CLEAR => return Some(None),
+        _ => return None,
+    };
+    let kind = match kind {
+        GHOSTTY_PROGRAM_STATUS_KIND_PERMISSION => Some(StatusKind::Permission),
+        GHOSTTY_PROGRAM_STATUS_KIND_QUESTION => Some(StatusKind::Question),
+        GHOSTTY_PROGRAM_STATUS_KIND_AUTH => Some(StatusKind::Auth),
+        _ => None,
+    };
+    Some(Some(Status {
+        state,
+        kind,
+        message,
+        title,
+        app,
+    }))
+}
+
+/// Only the root record, which is the program itself, is kept: `Terminal.status` is one value.
+extern "C" fn program_status(
+    _: GhosttyTerminal,
+    userdata: *mut std::ffi::c_void,
+    report: *const GhosttyTerminalProgramStatus,
+) {
+    let (effects, report) = unsafe { (&mut *(userdata as *mut Effects), &*report) };
+    if report.id.len != 0 {
+        return;
+    }
+    let texts = [&report.app, &report.title, &report.message].map(text);
+    if let Some(status) = status_of(report.state, report.kind, texts) {
+        effects.events.push(Event::Status {
+            status,
+            after_inputs: effects.inputs,
+        });
+    }
+}
+
 extern "C" fn write_pty(
     _: GhosttyTerminal,
     userdata: *mut std::ffi::c_void,
@@ -108,6 +167,7 @@ impl Vt {
             renderer: Renderer::new(),
             history: History::new(),
             events: Vec::new(),
+            inputs: 0,
         });
         unsafe {
             let r = ghostty_terminal_new(ptr::null(), &mut term, cols, rows);
@@ -130,6 +190,11 @@ impl Vt {
             let title_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) =
                 title_changed;
             let pwd_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) = pwd_changed;
+            let status_callback: extern "C" fn(
+                GhosttyTerminal,
+                *mut std::ffi::c_void,
+                *const GhosttyTerminalProgramStatus,
+            ) = program_status;
             let limit = SCROLLBACK_MAX_BYTES;
             for (option, value) in [
                 (GHOSTTY_TERMINAL_OPT_USERDATA, userdata),
@@ -148,6 +213,10 @@ impl Vt {
                 (
                     GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
                     pwd_callback as *const std::ffi::c_void,
+                ),
+                (
+                    GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
+                    status_callback as *const std::ffi::c_void,
                 ),
                 (GHOSTTY_TERMINAL_OPT_SIZE, size as *const std::ffi::c_void),
                 (
@@ -404,6 +473,7 @@ impl Drop for Vt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nerdr_core_protocol::input::InputEvent;
 
     #[test]
     fn device_attributes_are_answered_without_a_client() {
@@ -563,5 +633,91 @@ mod tests {
         let replies = vt.effects.replies.len();
         vt.resize(80, 24);
         assert_eq!(vt.effects.replies.len(), replies);
+    }
+
+    fn statuses(vt: &mut Vt) -> Vec<Option<Status>> {
+        vt.take_events()
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::Status { status, .. } => Some(status),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_status_query_is_answered_before_device_attributes() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        let reply = answer(&mut vt, b"\x1b]7501;?\x07\x1b[c");
+        assert!(reply.starts_with("\x1b]7501;?"), "{reply:?}");
+        assert!(
+            reply.contains("states=idle,working,done,blocked,error"),
+            "{reply:?}"
+        );
+        assert!(reply.find("\x1b[?").unwrap() > reply.find("7501").unwrap());
+    }
+
+    #[test]
+    fn a_report_becomes_a_status_with_the_text_decoded() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        // "Edit a.rs" and "Claude"
+        vt.feed(b"\x1b]7501;state=blocked:kind=permission:app=claude-code:title=Q2xhdWRl:msg=RWRpdCBhLnJz\x07");
+        assert_eq!(
+            statuses(&mut vt),
+            [Some(Status {
+                state: State::Blocked,
+                kind: Some(StatusKind::Permission),
+                message: Some("Edit a.rs".into()),
+                title: Some("Claude".into()),
+                app: Some("claude-code".into()),
+            })]
+        );
+    }
+
+    #[test]
+    fn clear_and_a_full_reset_give_no_status_and_a_child_record_gives_nothing() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        vt.feed(b"\x1b]7501;state=working\x07");
+        vt.feed(b"\x1b]7501;state=blocked:id=sub\x07");
+        vt.feed(b"\x1b]7501;state=clear:id=sub\x07");
+        assert_eq!(statuses(&mut vt).len(), 1);
+        vt.feed(b"\x1b]7501;state=clear\x07");
+        assert_eq!(statuses(&mut vt), [None]);
+        vt.feed(b"\x1b]7501;state=idle\x07\x1bc");
+        assert_eq!(statuses(&mut vt).last(), Some(&None));
+    }
+
+    #[test]
+    fn a_bad_report_is_dropped() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        for report in [
+            &b"\x1b]7501;state=sleeping\x07"[..],
+            b"\x1b]7501;state=idle:msg=AAE=\x07",
+        ] {
+            vt.feed(report);
+            let got = statuses(&mut vt);
+            assert!(got.is_empty(), "{report:?} gave {got:?}");
+        }
+    }
+
+    #[test]
+    fn every_status_in_one_read_is_kept_and_tagged_with_the_inputs_before_it() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        vt.feed(
+            b"\x1b]7501;state=working\x07\x1b]7501;state=blocked\x07\x1b]7501;state=working\x07",
+        );
+        let tags = |vt: &mut Vt| -> Vec<u64> {
+            vt.take_events()
+                .into_iter()
+                .filter_map(|e| match e {
+                    Event::Status { after_inputs, .. } => Some(after_inputs),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(tags(&mut vt), [0, 0, 0]);
+        vt.input(&[InputEvent::Text { text: "x".into() }]).unwrap();
+        vt.feed(b"\x1b]7501;state=idle\x07");
+        assert_eq!(tags(&mut vt), [1]);
     }
 }

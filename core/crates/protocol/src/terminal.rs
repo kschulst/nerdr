@@ -137,6 +137,24 @@ pub struct Status {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// A stable name for the program, such as `claude-code`, for grouping and icons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct WaitParams {
+    pub id: String,
+    /// The wait ends when the status is any of these. Not empty.
+    pub status: Vec<State>,
+    /// Without it the call waits until the status holds or the program exits.
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    /// Only a status the program reported after the latest `terminal.input` counts, so a
+    /// `send` followed by a `wait` does not see the state from before the program read it.
+    #[serde(default)]
+    pub since_input: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

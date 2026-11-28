@@ -125,9 +125,33 @@ program waiting for DA never hangs.
 From OSC 7501 (`state=idle|working|done|blocked|error|clear`, `kind=permission|
 question|auth`, base64 `msg` and `title`; spec in Rex's docs,
 `build/program-status.md`). nerdr-app reports that Claude Code sends it with no
-setup. **Verify** whether Claude Code only sends it after the terminal answers the
-feature query `OSC 7501 ; ? ST`; if so, the core must answer it. No screen
-scraping, no per-agent logic in version 1.
+setup, but only after the terminal has answered the feature query `OSC 7501 ; ? ST`
+before it answers `CSI c`; without the answer it treats the protocol as unsupported. The
+core sets libghostty's `program_status` callback, and libghostty then answers the query.
+No screen scraping, no per-agent logic in version 1.
+
+`Terminal.status` is the root record, a report without `id`; records with an `id` are
+ignored, because the status is one value. `app` (`claude-code`) is kept so a client can
+recognise the program. A program that exits loses `working`, `blocked` and `idle`;
+`done` and `error` stay, since the program sends them just before it exits. A `status`
+event without a status is a `clear` or such a loss.
+
+`terminal.wait {id, status, timeout_ms, since_input}` takes a list of states. It replies
+with the `Terminal` at once if the status is one of them, also for an exited terminal that
+kept `done` or `error`. Otherwise it waits: `exited` if the program ends first, `timeout`
+when `timeout_ms` runs out. With `since_input` only a status the program reported after the
+latest `terminal.input` counts, so `send` followed by `wait` does not see the state from
+before the program read the input. The terminal thread counts the inputs it takes and tags
+each status with the count; the hub counts the inputs it sends. An input that writes
+nothing to the program (a refused paste, an empty call) is not counted. The count is set when
+the thread reads the report from the PTY, not when the program wrote it, so a report written
+just before the program read the input can count as after it. On a terminal that has never
+had input, `since_input` answers on the current status.
+
+Claude Code 2.1 reports `idle` when it starts, `working` during a turn, `blocked` with
+`kind=permission` while it asks, and `done` when the turn ends. It stays `done` until the
+next input, and sends `clear` when it exits. So a wait for a turn to end is
+`--status idle,done --since-input`; `--status idle` alone fits a Claude that just started.
 
 ### Exit
 
@@ -299,12 +323,14 @@ streams or credit-based flow control.
 | `terminal.resize {id, cols, rows}` | `control` role only (`not_control`); 1 to 1000 each; `exited` for an exited terminal |
 | `terminal.scrollback {id, from, count}` → `{from, rows, start, end}` | history rows by number |
 | `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
-| `terminal.wait {id, status, timeout}` | wait for a status, so agents stop polling |
+| `terminal.wait {id, status, timeout_ms, since_input}` → `Terminal` | wait for one of the states in `status`, so agents stop polling |
 | `events.subscribe` → `{terminals}` | notifications for every terminal from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `foreground`, `bell`, `status`, `labels` (all labels after the change), `size`. The others carry the id and what changed. The reply lists the terminals as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
 
 ### CLI
 
-`nerdr-core server | ls | start | read | send | stop | label | wait`. `label <id> [key=value]... [--remove key]...` prints the labels after the change, and `ls` shows them, and the title. `send`
+`nerdr-core server | ls | start | read | send | stop | label | wait`. `wait <id> --status
+idle[,done...] [--timeout SECONDS] [--since-input]` prints the status it reached; use
+`--since-input` after `send`. `label <id> [key=value]... [--remove key]...` prints the labels after the change, and `ls` shows them, and the title. `send`
 is a `paste` and optionally Enter through `terminal.input`. Every command is one API
 call, and `--json` prints the result.
 

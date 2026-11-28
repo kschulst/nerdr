@@ -2,10 +2,11 @@ use crate::autostart::connect_or_start;
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
 use nerdr_core_protocol::methods::{
     EventsSubscribe, Method, TerminalInput, TerminalLabel, TerminalList, TerminalRead,
-    TerminalStart, TerminalStop,
+    TerminalStart, TerminalStop, TerminalWait,
 };
 use nerdr_core_protocol::terminal::{
-    Exit, IdParams, LabelParams, ListResult, ReadParams, ReadResult, StartParams, Terminal,
+    Exit, IdParams, LabelParams, ListResult, ReadParams, ReadResult, StartParams, State, Status,
+    Terminal, WaitParams,
 };
 use nerdr_core_protocol::{Connection, Error};
 use serde_json::{json, Value};
@@ -20,6 +21,7 @@ pub const USAGE: &str = "usage: nerdr-core server
        nerdr-core send [--json] <id> [<text>] [--enter]
        nerdr-core stop [--json] <id>
        nerdr-core label [--json] <id> [key=value]... [--remove key]...
+       nerdr-core wait [--json] <id> --status idle[,done...] [--timeout SECONDS] [--since-input]
        nerdr-core events
        nerdr-core --version";
 
@@ -55,6 +57,13 @@ pub enum Cmd {
         set: BTreeMap<String, String>,
         remove: Vec<String>,
     },
+    /// `since_input` is for a wait that follows a `send`.
+    Wait {
+        id: String,
+        status: Vec<State>,
+        timeout_ms: Option<u64>,
+        since_input: bool,
+    },
     /// Hidden: prints every `events.*` notification as a JSON line, for trying the events by hand.
     Events,
     /// Hidden: a test client that draws a terminal on the one it runs in.
@@ -79,6 +88,9 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     let mut lines = None;
     let mut enter = false;
     let mut control = false;
+    let mut since_input = false;
+    let mut status: Option<Vec<State>> = None;
+    let mut timeout_ms = None;
     let mut remove: Vec<String> = Vec::new();
     let mut positional: Vec<String> = Vec::new();
     let is_start = name == "start";
@@ -94,6 +106,25 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
         match arg {
             "--json" => json = true,
             "--enter" if name == "send" => enter = true,
+            "--since-input" if name == "wait" => since_input = true,
+            "--status" if name == "wait" => {
+                i += 1;
+                let Some(list) = rest.get(i) else {
+                    return usage("--status needs a state");
+                };
+                status = Some(states(list)?);
+            }
+            "--timeout" if name == "wait" => {
+                i += 1;
+                let seconds = rest
+                    .get(i)
+                    .and_then(|n| n.parse::<f64>().ok())
+                    .filter(|s| s.is_finite() && *s >= 0.0);
+                let Some(seconds) = seconds else {
+                    return usage("--timeout needs a number of seconds");
+                };
+                timeout_ms = Some((seconds * 1000.0).round() as u64);
+            }
             "--control" if name == "view" => control = true,
             "--remove" if name == "label" => {
                 i += 1;
@@ -147,6 +178,17 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             no_args(&positional)?;
             Cmd::Events
         }
+        "wait" => {
+            let Some(status) = status else {
+                return usage("wait needs --status");
+            };
+            Cmd::Wait {
+                id: one_id(positional)?,
+                status,
+                timeout_ms,
+                since_input,
+            }
+        }
         "label" => {
             let mut p = positional.into_iter();
             let Some(id) = p.next() else {
@@ -187,6 +229,34 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     Ok(Cli { json, cmd })
 }
 
+fn states(list: &str) -> Result<Vec<State>, Usage> {
+    list.split(',')
+        .map(
+            |name| match serde_json::from_value(Value::String(name.into())) {
+                Ok(State::Other) | Err(_) => usage(format!(
+                    "{name:?} is not a status; use idle, working, done, blocked or error"
+                )),
+                Ok(state) => Ok(state),
+            },
+        )
+        .collect()
+}
+
+pub fn status_text(status: Option<&Status>) -> String {
+    let Some(status) = status else {
+        return String::new();
+    };
+    let mut text = serde_json::to_value(status.state)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default();
+    if let Some(kind) = status.kind.and_then(|k| serde_json::to_value(k).ok()) {
+        text.push(' ');
+        text.push_str(kind.as_str().unwrap_or_default());
+    }
+    text
+}
+
 pub fn state(exit: Option<&Exit>) -> String {
     match exit {
         None => "running".into(),
@@ -213,13 +283,14 @@ pub fn table(terminals: &[Terminal]) -> String {
     if terminals.is_empty() {
         return String::new();
     }
-    let rows: Vec<[String; 7]> = terminals
+    let rows: Vec<[String; 8]> = terminals
         .iter()
         .map(|t| {
             [
                 t.id.clone(),
                 t.pid.to_string(),
                 state(t.exit.as_ref()),
+                status_text(t.status.as_ref()),
                 t.cwd.clone(),
                 one_line(&t.title),
                 labels(&t.labels),
@@ -227,8 +298,11 @@ pub fn table(terminals: &[Terminal]) -> String {
             ]
         })
         .collect();
-    let header = ["ID", "PID", "STATE", "CWD", "TITLE", "LABELS", "COMMAND"].map(String::from);
-    let mut widths = [0; 6];
+    let header = [
+        "ID", "PID", "STATE", "STATUS", "CWD", "TITLE", "LABELS", "COMMAND",
+    ]
+    .map(String::from);
+    let mut widths = [0; 7];
     for (col, w) in widths.iter_mut().enumerate() {
         *w = std::iter::once(&header)
             .chain(&rows)
@@ -238,10 +312,10 @@ pub fn table(terminals: &[Terminal]) -> String {
     }
     let mut out = String::new();
     for row in std::iter::once(&header).chain(&rows) {
-        for (cell, w) in row[..6].iter().zip(widths) {
+        for (cell, w) in row[..7].iter().zip(widths) {
             out.push_str(&format!("{cell:<w$}  "));
         }
-        out.push_str(&row[6]);
+        out.push_str(&row[7]);
         out.push('\n');
     }
     out
@@ -379,6 +453,30 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
             for (key, value) in &t.labels {
                 print(&format!("{key}={value}\n"));
             }
+        }
+        Cmd::Wait {
+            id,
+            status,
+            timeout_ms,
+            since_input,
+        } => {
+            let params = WaitParams {
+                id,
+                status,
+                timeout_ms,
+                since_input,
+            };
+            let value = conn.request(TerminalWait::NAME, to_value(&params)?)?;
+            if json {
+                println_json(&value);
+                return Ok(());
+            }
+            let t: Terminal = from_value(value)?;
+            let mut line = status_text(t.status.as_ref());
+            if let Some(message) = t.status.and_then(|s| s.message) {
+                line.push_str(&format!(": {}", one_line(&message)));
+            }
+            print(&format!("{line}\n"));
         }
         Cmd::Events => {
             conn.request(EventsSubscribe::NAME, json!({}))?;
@@ -606,5 +704,58 @@ mod tests {
             .iter()
             .all(|l| l[column..].starts_with(|c: char| c != ' ')));
         assert!(lines[2].contains("exited 4"));
+    }
+
+    #[test]
+    fn wait_takes_states_a_timeout_in_seconds_and_since_input() {
+        assert_eq!(
+            parsed("wait t1 --status idle,done --timeout 1.5 --since-input").cmd,
+            Cmd::Wait {
+                id: "t1".into(),
+                status: vec![State::Idle, State::Done],
+                timeout_ms: Some(1500),
+                since_input: true,
+            }
+        );
+        assert_eq!(
+            parsed("wait --status blocked t2").cmd,
+            Cmd::Wait {
+                id: "t2".into(),
+                status: vec![State::Blocked],
+                timeout_ms: None,
+                since_input: false,
+            }
+        );
+        for bad in [
+            "wait t1",
+            "wait t1 --status sleeping",
+            "wait t1 --status",
+            "wait t1 --status idle --timeout soon",
+            "wait t1 --status idle --timeout -1",
+            "ls --since-input",
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_status_column_says_what_the_program_reported() {
+        let mut t = terminal("t1", None);
+        t.status = Some(Status {
+            state: State::Blocked,
+            kind: Some(nerdr_core_protocol::terminal::StatusKind::Permission),
+            message: None,
+            title: None,
+            app: None,
+        });
+        let out = table(&[t]);
+        assert!(
+            out.lines().next().unwrap().contains("STATE    STATUS"),
+            "{out}"
+        );
+        assert!(
+            out.lines().nth(1).unwrap().contains("blocked permission"),
+            "{out}"
+        );
     }
 }

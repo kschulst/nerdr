@@ -1265,6 +1265,13 @@
       },
       "Status": {
         "properties": {
+          "app": {
+            "description": "A stable name for the program, such as `claude-code`, for grouping and icons.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "anyOf": [
               {
@@ -1459,6 +1466,40 @@
           "dashed"
         ],
         "type": "string"
+      },
+      "WaitParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "since_input": {
+            "default": false,
+            "description": "Only a status the program reported after the latest `terminal.input` counts, so a\n`send` followed by a `wait` does not see the state from before the program read it.",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "The wait ends when the status is any of these. Not empty.",
+            "items": {
+              "$ref": "#/components/schemas/State"
+            },
+            "type": "array"
+          },
+          "timeout_ms": {
+            "default": null,
+            "description": "Without it the call waits until the status holds or the program exits.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
       }
     }
   },
@@ -1887,6 +1928,60 @@
             "default": {},
             "description": "A key is not empty and has no `=`. A key cannot be in both `set` and `remove`.",
             "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Wait until the terminal's status is one of `status`. Replies with the terminal at once if it already is, and with `exited` if the program ends first or `timeout` when the time runs out.",
+      "name": "terminal.wait",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "since_input",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "Only a status the program reported after the latest `terminal.input` counts, so a\n`send` followed by a `wait` does not see the state from before the program read it.",
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "schema": {
+            "description": "The wait ends when the status is any of these. Not empty.",
+            "items": {
+              "$ref": "#/components/schemas/State"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "timeout_ms",
+          "required": false,
+          "schema": {
+            "default": null,
+            "description": "Without it the call waits until the status holds or the program exits.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       ],

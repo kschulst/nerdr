@@ -86,7 +86,11 @@ pub fn run(
                     t.ticker.touch();
                 }
                 Command::Input { events, reply } => {
+                    let written = t.vt.effects.inputs;
                     let result = t.vt.input(&events);
+                    if t.vt.effects.inputs == written {
+                        notify(Event::InputUnwritten);
+                    }
                     t.out.append(t.vt.feed(b""));
                     reply(result);
                 }

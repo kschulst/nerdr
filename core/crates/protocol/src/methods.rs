@@ -6,7 +6,7 @@ use crate::input::InputParams;
 use crate::screen::{ScreenParams, ScrollbackParams, ScrollbackResult};
 use crate::terminal::{
     AttachParams, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
-    StartParams, Terminal,
+    StartParams, Terminal, WaitParams,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -76,6 +76,8 @@ methods! {
     TerminalDetach "terminal.detach": IdParams => Empty;
     /// Set and remove labels. Replies with the terminal.
     TerminalLabel "terminal.label": LabelParams => Terminal;
+    /// Wait until the terminal's status is one of `status`. Replies with the terminal at once if it already is, and with `exited` if the program ends first or `timeout` when the time runs out.
+    TerminalWait "terminal.wait": WaitParams => Terminal;
     /// Get the `events.*` notifications for every terminal from now on. Replies with the terminals as they are, so none falls between a list and the subscription. Subscribing again is not an error.
     EventsSubscribe "events.subscribe": Empty => ListResult;
 }
