@@ -2,6 +2,7 @@ use super::display::Display;
 use super::history::History;
 use super::input::Encoders;
 use super::render::{render_hold, Renderer};
+use super::Event;
 use ghostty_sys::*;
 use std::ptr;
 
@@ -14,6 +15,7 @@ pub(super) struct Effects {
     scheme: Option<GhosttyColorScheme>,
     pub(super) renderer: Renderer,
     pub(super) history: History,
+    events: Vec<Event>,
 }
 
 /// Below this perceived luminance a background counts as dark.
@@ -54,6 +56,11 @@ extern "C" fn report_scheme(
     }
 }
 
+extern "C" fn bell(_: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
+    let effects = unsafe { &mut *(userdata as *mut Effects) };
+    effects.events.push(Event::Bell);
+}
+
 extern "C" fn write_pty(
     _: GhosttyTerminal,
     userdata: *mut std::ffi::c_void,
@@ -75,6 +82,7 @@ impl Vt {
             scheme: None,
             renderer: Renderer::new(),
             history: History::new(),
+            events: Vec::new(),
         });
         unsafe {
             let r = ghostty_terminal_new(ptr::null(), &mut term, cols, rows);
@@ -93,12 +101,17 @@ impl Vt {
                 *mut GhosttyColorScheme,
             ) -> bool = report_scheme;
             let hold: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, bool) = render_hold;
+            let bell_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) = bell;
             let limit = SCROLLBACK_MAX_BYTES;
             for (option, value) in [
                 (GHOSTTY_TERMINAL_OPT_USERDATA, userdata),
                 (
                     GHOSTTY_TERMINAL_OPT_WRITE_PTY,
                     write as *const std::ffi::c_void,
+                ),
+                (
+                    GHOSTTY_TERMINAL_OPT_BELL,
+                    bell_callback as *const std::ffi::c_void,
                 ),
                 (GHOSTTY_TERMINAL_OPT_SIZE, size as *const std::ffi::c_void),
                 (
@@ -262,6 +275,10 @@ impl Vt {
         unsafe { ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len()) };
         self.effects.history.update(self.term);
         &mut self.effects.replies
+    }
+
+    pub fn take_events(&mut self) -> Vec<Event> {
+        super::coalesce(std::mem::take(&mut self.effects.events))
     }
 
     pub fn text(&self, lines: Option<u32>) -> String {

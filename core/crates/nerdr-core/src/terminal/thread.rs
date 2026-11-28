@@ -87,6 +87,7 @@ pub fn run(
                 Command::Exited(exit) => {
                     t.exited = true;
                     t.drain();
+                    t.send_events(&mut notify);
                     notify(Event::Exited(exit));
                 }
                 Command::Stop if stopping.is_none() => {
@@ -113,6 +114,7 @@ pub fn run(
         }
 
         t.write_out();
+        t.send_events(&mut notify);
         if t.watching {
             match t.ticker.due(Instant::now()) {
                 Tick::Now => {
@@ -165,6 +167,12 @@ impl Terminal {
         self.out.append(replies);
         self.ticker.touch();
         self.set_pty_size();
+    }
+
+    fn send_events(&mut self, notify: &mut impl FnMut(Event)) {
+        for event in self.vt.take_events() {
+            notify(event);
+        }
     }
 
     fn send_frame(&mut self, notify: &mut impl FnMut(Event)) {
