@@ -13,6 +13,8 @@ use nerdr_core_protocol::terminal::{
 };
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::collections::BTreeMap;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 struct Core {
@@ -315,5 +317,72 @@ fn a_terminal_uses_the_display_of_its_leading_control_viewer() {
     other.call::<DisplaySet>(&display(0)).unwrap();
     std::fs::write(&flag, "").unwrap();
     wait_for_text(&mut c.conn, &t.id, "rgb:ffff/ffff/ffff");
+    c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
+}
+
+#[test]
+fn a_client_that_stops_reading_holds_up_nothing_and_catches_up() {
+    let mut c = core();
+    let script = r#"L=$(printf '%0900d' 0); read x; i=0; while [ $i -lt 20 ]; do n=0; while [ $n -lt 60 ]; do printf '%s %s\n' "$i-$n" "$L"; n=$((n+1)); done; i=$((i+1)); sleep 0.05; done; echo finished-all; sleep 30"#;
+    let t = c
+        .conn
+        .call::<TerminalStart>(&StartParams {
+            command: vec!["sh".into(), "-c".into(), script.into()],
+            cwd: "/tmp".into(),
+            cols: Some(1000),
+            rows: Some(50),
+            labels: BTreeMap::new(),
+        })
+        .unwrap();
+
+    let stream = UnixStream::connect(c.scratch.socket()).unwrap();
+    let small: libc::c_int = 1024;
+    let r = unsafe {
+        libc::setsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUF,
+            &small as *const _ as *const libc::c_void,
+            std::mem::size_of_val(&small) as libc::socklen_t,
+        )
+    };
+    assert_eq!(r, 0);
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut slow = Connection::new(stream).unwrap();
+    slow.hello().unwrap();
+    attach(&mut slow, &t.id, Role::Observe);
+    let mut slow_screen = Screen::default();
+    slow_screen.apply(next_screen(&mut slow));
+
+    let mut fast = c.another();
+    attach(&mut fast, &t.id, Role::Observe);
+    let mut fast_screen = Screen::default();
+    fast_screen.apply(next_screen(&mut fast));
+    let follower = std::thread::spawn(move || {
+        let mut count = 0;
+        while !screen_text(&fast_screen).contains("finished-all") {
+            fast_screen.apply(next_screen(&mut fast));
+            count += 1;
+        }
+        (fast_screen, count)
+    });
+
+    type_text(&mut c.conn, &t.id, "\n");
+    wait_for_text(&mut c.conn, &t.id, "finished-all");
+    let expected = trimmed(&read(&mut c.conn, &t.id));
+    let (fast_screen, fast_count) = follower.join().unwrap();
+    assert_eq!(screen_text(&fast_screen), expected);
+
+    let mut slow_count = 0;
+    while screen_text(&slow_screen) != expected {
+        slow_screen.apply(next_screen(&mut slow));
+        slow_count += 1;
+    }
+    assert!(
+        slow_count < fast_count,
+        "slow {slow_count}, fast {fast_count}"
+    );
     c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
 }
