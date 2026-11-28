@@ -1,14 +1,14 @@
-use super::pty::Reaper;
+use super::pty::Group;
+use super::stop::{Step, Stopping};
 use super::vt::Vt;
 use super::{Command, Event};
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const READ_CHUNK: usize = 64 * 1024;
 const MAX_DRAIN_CHUNKS: usize = 64;
-const KILL_AFTER: Duration = Duration::from_secs(2);
 
 struct Terminal {
     master: Option<OwnedFd>,
@@ -28,7 +28,7 @@ pub fn run(
     vt: Vt,
     commands: Receiver<Command>,
     wake: OwnedFd,
-    reaper: Reaper,
+    group: Group,
     mut notify: impl FnMut(Event),
 ) {
     let mut t = Terminal {
@@ -37,8 +37,7 @@ pub fn run(
         out: Vec::new(),
         exited: false,
     };
-    let mut stopping = false;
-    let mut kill_at: Option<Instant> = None;
+    let mut stopping: Option<Stopping> = None;
 
     loop {
         loop {
@@ -49,17 +48,15 @@ pub fn run(
             };
             match command {
                 Command::Read { lines, reply } => reply(t.vt.text(lines)),
-                Command::Reaped(exit) => {
+                Command::Exited(exit) => {
                     t.exited = true;
                     t.drain();
                     notify(Event::Exited(exit));
                 }
-                Command::Stop if !stopping => {
-                    stopping = true;
-                    if !t.exited {
-                        reaper.signal_group(libc::SIGHUP);
-                        kill_at = Some(Instant::now() + KILL_AFTER);
-                    }
+                Command::Stop if stopping.is_none() => {
+                    // The leader is unreaped until we are done, so this is safe after it exited too.
+                    group.signal(libc::SIGHUP);
+                    stopping = Some(Stopping::new(Instant::now()));
                 }
                 Command::Stop => {}
             }
@@ -67,18 +64,19 @@ pub fn run(
                 break;
             }
         }
-        if stopping && t.exited {
-            break;
-        }
-        if kill_at.is_some_and(|at| Instant::now() >= at) {
-            reaper.signal_group(libc::SIGKILL);
-            kill_at = None;
+        let mut timeout = -1;
+        if let Some(s) = &mut stopping {
+            match s.step(Instant::now(), t.exited, group.has_live_members()) {
+                Step::Done => break,
+                Step::Kill => {
+                    group.signal(libc::SIGKILL);
+                    timeout = 0;
+                }
+                Step::Wait(d) => timeout = d.as_millis() as i32 + 1,
+            }
         }
 
         t.write_out();
-        let timeout = kill_at.map_or(-1, |at| {
-            at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
-        });
         let mut fds = [
             libc::pollfd {
                 fd: wake.as_raw_fd(),
@@ -103,6 +101,7 @@ pub fn run(
             }
         }
     }
+    group.reap();
     drop(t.master.take());
     notify(Event::Gone);
 }

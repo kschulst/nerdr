@@ -4,6 +4,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 struct Running {
+    pid: i32,
     handle: Handle,
     events: Receiver<Event>,
 }
@@ -22,11 +23,16 @@ fn start_with(argv: &[&str], env: &[(&str, &str)]) -> Running {
         env: &env,
     })
     .unwrap();
+    let pid = spawned.pid;
     let (tx, events) = mpsc::channel();
     let handle = start("t", spawned, 80, 24, move |e| {
         let _ = tx.send(e);
     });
-    Running { handle, events }
+    Running {
+        pid,
+        handle,
+        events,
+    }
 }
 
 fn start_sh(script: &str) -> Running {
@@ -72,6 +78,21 @@ impl Running {
             self.events.recv_timeout(Duration::from_secs(5)).unwrap(),
             Event::Gone
         ) {}
+    }
+}
+
+impl Running {
+    fn background_pid(&self) -> i32 {
+        self.wait_for_text("bg=")
+            .split("bg=")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
     }
 }
 
@@ -142,37 +163,16 @@ fn the_program_has_a_controlling_terminal() {
 fn exit_is_reported_while_a_background_process_holds_the_pty() {
     let t = start_sh(r#"(trap "" HUP; sleep 30) & echo bg=$!; exit 4"#);
     assert_eq!(t.exit().code, Some(4));
-    let text = t.read();
-    let bg: i32 = text
-        .split("bg=")
-        .nth(1)
-        .unwrap()
-        .lines()
-        .next()
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let bg = t.background_pid();
     t.handle.send(Command::Stop);
     t.wait_gone();
-    unsafe { libc::kill(bg, libc::SIGKILL) };
     wait_dead(bg);
 }
 
 #[test]
 fn stop_hangs_up_the_whole_process_group() {
     let t = start_sh("sleep 30 & echo bg=$!; wait");
-    let text = t.wait_for_text("bg=");
-    let bg: i32 = text
-        .split("bg=")
-        .nth(1)
-        .unwrap()
-        .lines()
-        .next()
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let bg = t.background_pid();
     t.handle.send(Command::Stop);
     t.exit();
     t.wait_gone();
@@ -200,7 +200,7 @@ fn a_program_that_ignores_hangup_is_killed_after_the_deadline() {
 
 #[test]
 fn an_exited_terminal_whose_handles_are_gone_ends_its_thread() {
-    let Running { handle, events } = start_sh("exit 0");
+    let Running { handle, events, .. } = start_sh("exit 0");
     drop(handle);
     while !matches!(
         events.recv_timeout(Duration::from_secs(5)).unwrap(),
@@ -216,4 +216,60 @@ fn a_program_that_never_reads_its_input_does_not_stop_its_output() {
     t.wait_for_text("done-writing");
     t.handle.send(Command::Stop);
     t.wait_gone();
+}
+
+#[test]
+fn stop_kills_a_member_that_ignores_hangup_after_the_leader_died() {
+    let t = start_sh(r#"(trap "" HUP; exec sleep 30) & echo bg=$!; exec sleep 31"#);
+    let bg = t.background_pid();
+    let started = Instant::now();
+    t.handle.send(Command::Stop);
+    assert_eq!(t.exit().signal, Some(libc::SIGHUP));
+    t.wait_gone();
+    wait_dead(bg);
+    assert!(started.elapsed() >= Duration::from_secs(2));
+}
+
+#[test]
+fn stop_on_an_exited_terminal_ends_what_is_left_of_the_group() {
+    let t = start_sh(r#"trap "" HUP; sleep 30 & echo bg=$!; exit 0"#);
+    let bg = t.background_pid();
+    t.exit();
+    t.handle.send(Command::Stop);
+    t.wait_gone();
+    wait_dead(bg);
+}
+
+#[test]
+fn stop_on_an_exited_terminal_with_an_empty_group_is_quick() {
+    let t = start_sh("exit 0");
+    t.exit();
+    let started = Instant::now();
+    t.handle.send(Command::Stop);
+    t.wait_gone();
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn the_leader_stays_unreaped_until_the_terminal_is_gone() {
+    let t = start_sh("exit 0");
+    t.exit();
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let waitable = |info: &mut libc::siginfo_t| unsafe {
+        libc::waitid(
+            libc::P_PID,
+            t.pid as libc::id_t,
+            info,
+            libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+        )
+    };
+    assert_eq!(waitable(&mut info), 0);
+    assert_eq!(
+        unsafe { info.si_pid() },
+        t.pid,
+        "the leader is still a zombie"
+    );
+    t.handle.send(Command::Stop);
+    t.wait_gone();
+    assert_eq!(waitable(&mut info), -1, "reaped once the terminal is gone");
 }

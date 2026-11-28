@@ -341,3 +341,50 @@ fn read_returns_the_last_lines_of_history() {
     let text = c.conn.call::<TerminalRead>(&p).unwrap().text;
     assert_eq!(text, "line 38\nline 39\nline 40");
 }
+
+fn wait_for_core_exit(core: &mut Core) -> std::process::ExitStatus {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = core._core.0.try_wait().unwrap() {
+            return status;
+        }
+        assert!(Instant::now() < end, "the core never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn stop_signals_stop_the_terminals(signal: i32, name: &str) {
+    let mut c = core();
+    let t = c.start(&["sh", "-c", r#"trap "" HUP; echo bg=$$; exec sleep 30"#]);
+    let pid = background_pid(&c.wait_for_text(&t.id, "bg="));
+    unsafe { libc::kill(c._core.0.id() as i32, signal) };
+    assert!(wait_for_core_exit(&mut c).success());
+    wait_dead(pid);
+    assert!(!c.scratch.socket().exists());
+    let log = std::fs::read_to_string(c.scratch.log()).unwrap();
+    assert!(
+        log.contains("got signal"),
+        "{name} is not in the log: {log}"
+    );
+    assert!(log.contains("stopped"), "{log}");
+}
+
+#[test]
+fn sigterm_stops_the_terminals_logs_and_removes_the_socket() {
+    stop_signals_stop_the_terminals(libc::SIGTERM, "SIGTERM");
+}
+
+#[test]
+fn sigint_stops_the_terminals_logs_and_removes_the_socket() {
+    stop_signals_stop_the_terminals(libc::SIGINT, "SIGINT");
+}
+
+#[test]
+fn a_terminal_does_not_inherit_the_cores_blocked_signals() {
+    let mut c = core();
+    let t = c.start(&["sh", "-c", "kill -INT $$; sleep 1; exit 0"]);
+    assert_eq!(
+        c.wait_for_exit(&t.id).exit.unwrap().signal,
+        Some(libc::SIGINT)
+    );
+}

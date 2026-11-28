@@ -131,15 +131,19 @@ scraping, no per-agent logic in version 1.
 
 ### Exit
 
-A waiter thread per terminal calls `waitid(WEXITED | WNOWAIT)`, then reaps the child
-under a lock that `terminal.stop` also takes, so a signal never reaches a reused pid.
-The terminal thread then reads what is left on the PTY, and the terminal stays in
-the list as exited, with the exit code or signal, until stopped or cleaned up, with an
-`exited` event. EOF or EIO on the PTY only stops reading: a background process that
-holds the PTY open must not keep a finished program looking alive.
+A waiter thread per terminal calls `waitid(WEXITED | WNOWAIT)` and leaves the
+leader unreaped, so its pid, and with it the process group id, stays reserved and a
+signal to the group never reaches a reused one. The terminal thread then reads what is
+left on the PTY, and the terminal stays in the list as exited, with the exit code or
+signal, until stopped or cleaned up, with an `exited` event. EOF or EIO on the PTY only
+stops reading: a background process that holds the PTY open must not keep a finished
+program looking alive. An exited terminal is a zombie until it is stopped.
 
-`terminal.stop` sends `SIGHUP` to the process group, `SIGKILL` after 2 s, and removes
-the terminal from the list when the process is gone.
+`terminal.stop` sends `SIGHUP` to the process group, also when the leader has exited.
+It sends `SIGKILL` to the group 2 s later if a member is still alive, and removes the
+terminal when the leader is gone and `kill(-pgid, 0)` finds no member. The leader is
+reaped last, on the terminal thread. A process that has left the group (`setsid`, job
+control in an interactive shell) is not reached, as in tmux.
 
 ## Screen model
 
@@ -274,6 +278,10 @@ call, and `--json` prints the result.
 - Later: a LaunchAgent, once terminals live in the core day to day.
 - Restarting the core ends its terminals in version 1. While this is an
   experiment, real work runs in tmux beside it.
+- `SIGTERM`, `SIGINT` and `SIGHUP` to the core stop every terminal as `terminal.stop`
+  does, log it, refuse `terminal.start` meanwhile, remove the socket file and exit 0.
+  The signals are blocked in every thread and read with `sigwait` on one. Children get an
+  empty signal mask, because std leaves the parent's in place.
 
 ## Repository
 
@@ -335,6 +343,8 @@ nerdr-core/
 
 ## Later
 
+- Linux is untried. A zombie leader probably still counts as a member of its group
+  there, so `terminal.stop` on an exited terminal would wait for the 2 s deadline.
 - `stream` processes for the chat client: `claude -p` with stream-json both
   ways, `--include-partial-messages`, `--permission-prompts host`, `--resume`.
   The core keeps the event log and open permission requests, so a request

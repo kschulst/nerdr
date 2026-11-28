@@ -1,9 +1,10 @@
 pub mod pty;
+mod stop;
 mod thread;
 pub mod vt;
 
 use nerdr_core_protocol::terminal::Exit;
-use pty::{Reaper, Spawned};
+use pty::{Group, Spawned};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
@@ -14,7 +15,7 @@ pub enum Command {
         reply: Box<dyn FnOnce(String) + Send>,
     },
     Stop,
-    Reaped(Exit),
+    Exited(Exit),
 }
 
 pub enum Event {
@@ -61,10 +62,11 @@ pub fn start(
         wake: Arc::new(wake_tx),
     };
 
-    let for_reaper = handle.clone();
-    let reaper = Reaper::start(spawned.pid, move |exit| {
-        for_reaper.send(Command::Reaped(exit))
+    let for_watcher = handle.clone();
+    pty::watch_exit(spawned.pid, move |exit| {
+        for_watcher.send(Command::Exited(exit))
     });
+    let group = Group::new(spawned.pid);
     std::thread::Builder::new()
         .name(format!("terminal-{id}"))
         .spawn(move || {
@@ -73,7 +75,7 @@ pub fn start(
                 vt::Vt::new(cols, rows),
                 rx,
                 wake_rx,
-                reaper,
+                group,
                 notify,
             )
         })
