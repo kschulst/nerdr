@@ -55,6 +55,8 @@ pub struct Connection {
     writer: UnixStream,
     next_id: u64,
     notifications: VecDeque<Notification>,
+    /// Kept across calls so a read timeout in the middle of a line loses nothing.
+    partial: String,
 }
 
 impl Connection {
@@ -69,6 +71,7 @@ impl Connection {
             writer: stream,
             next_id: 1,
             notifications: VecDeque::new(),
+            partial: String::new(),
         })
     }
 
@@ -126,10 +129,10 @@ impl Connection {
     }
 
     fn read_message(&mut self) -> Result<Message, Error> {
-        let mut line = String::new();
-        if self.reader.read_line(&mut line)? == 0 {
+        if self.reader.read_line(&mut self.partial)? == 0 {
             return Err(Error::Closed);
         }
+        let line = std::mem::take(&mut self.partial);
         let value: Value = serde_json::from_str(&line)?;
         if value.get("method").is_some() && value.get("id").is_none() {
             Ok(Message::Notification(serde_json::from_value(value)?))

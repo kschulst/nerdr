@@ -252,7 +252,8 @@ A PTY has one size. Viewers attach with a role:
 With no viewer, a terminal keeps its last size (herdr-core jumps to 200×120,
 which makes programs redraw). A viewer whose pane differs from the terminal size
 shows it at the terminal's size: padding if larger, the part around the cursor
-if smaller.
+if smaller. The `view` test client keeps the rows that end at the cursor and clips
+columns on the right; a `--control` view follows the host size while the terminal is quiet.
 
 ## Protocol
 
