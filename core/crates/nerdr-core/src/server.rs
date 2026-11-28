@@ -75,10 +75,13 @@ pub fn run() -> Result<(), String> {
     let (hub_tx, hub_rx) = channel();
     thread::Builder::new()
         .name("accept".into())
-        .spawn(move || accept_loop(listener, hub_tx))
+        .spawn({
+            let hub_tx = hub_tx.clone();
+            move || accept_loop(listener, hub_tx)
+        })
         .map_err(|e| e.to_string())?;
 
-    let mut hub = Hub::new();
+    let mut hub = Hub::new(socket, hub_tx);
     while let Ok(msg) = hub_rx.recv() {
         hub.handle(msg);
     }

@@ -67,7 +67,8 @@ status, stop, events) and `terminal.*` for terminal-only ones.
 
 ### Starting
 
-`terminal.start` takes command, cwd, cols, rows and labels. The PTY is created
+`terminal.start` takes command, cwd, cols, rows and labels. `cwd` is required: the
+core runs in `/`, so a default would never be the directory the caller means. The PTY is created
 with `openpty`; the child gets `setsid`, the PTY as controlling terminal
 (`TIOCSCTTY`) and stdin/stdout/stderr on it, through `Command::pre_exec`. The
 start size comes from the client, so the program does not redraw at once. A
@@ -124,8 +125,15 @@ scraping, no per-agent logic in version 1.
 
 ### Exit
 
-EOF or EIO on the PTY, then `waitpid` for the exit code and signal. The terminal
-stays in the list as exited until stopped or cleaned up, with an `exited` event.
+A waiter thread per terminal calls `waitid(WEXITED | WNOWAIT)`, then reaps the child
+under a lock that `terminal.stop` also takes, so a signal never reaches a reused pid.
+The terminal thread then reads what is left on the PTY, and the terminal stays in
+the list as exited, with the exit code or signal, until stopped or cleaned up, with an
+`exited` event. EOF or EIO on the PTY only stops reading: a background process that
+holds the PTY open must not keep a finished program looking alive.
+
+`terminal.stop` sends `SIGHUP` to the process group, `SIGKILL` after 2 s, and removes
+the terminal from the list when the process is gone.
 
 ## Screen model
 

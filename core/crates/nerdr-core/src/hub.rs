@@ -1,5 +1,8 @@
+use crate::terminal::Event;
+use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    Discover, Hello, HelloResult, Method, METHODS, PROTOCOL_VERSION,
+    Discover, Hello, HelloResult, Method, TerminalGet, TerminalList, TerminalRead, TerminalStart,
+    TerminalStop, METHODS, PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
@@ -7,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
 pub type ConnId = u64;
@@ -15,6 +19,7 @@ pub enum HubMsg {
     Connected { conn: ConnId, out: Sender<Outgoing> },
     Request { conn: ConnId, request: Request },
     Disconnected { conn: ConnId },
+    Terminal { id: u64, event: Event },
 }
 
 /// Everything a connection's writer thread can be asked to send.
@@ -55,14 +60,15 @@ struct Conn {
     greeted: bool,
 }
 
-#[derive(Default)]
 pub struct Hub {
     conns: HashMap<ConnId, Conn>,
+    terminals: Terminals,
 }
 
 impl Hub {
-    pub fn new() -> Hub {
-        Hub::default()
+    /// `tx` is the hub's own inbox, which terminal threads report to.
+    pub fn new(socket: PathBuf, tx: Sender<HubMsg>) -> Hub {
+        Hub { conns: HashMap::new(), terminals: Terminals::new(socket, tx) }
     }
 
     pub fn handle(&mut self, msg: HubMsg) {
@@ -86,6 +92,7 @@ impl Hub {
             HubMsg::Disconnected { conn } => {
                 self.conns.remove(&conn);
             }
+            HubMsg::Terminal { id, event } => self.terminals.event(id, event),
         }
     }
 
@@ -113,6 +120,21 @@ impl Hub {
                 reply.send(result);
             }
             Discover::NAME => reply.send(Ok(discover())),
+            TerminalStart::NAME => reply.send(
+                params_of::<TerminalStart>(params).and_then(|p| self.terminals.start(p)),
+            ),
+            TerminalList::NAME => reply.send(Ok(self.terminals.list())),
+            TerminalGet::NAME => {
+                reply.send(params_of::<TerminalGet>(params).and_then(|p| self.terminals.get(p)))
+            }
+            TerminalRead::NAME => match params_of::<TerminalRead>(params) {
+                Ok(p) => self.terminals.read(p, reply),
+                Err(e) => reply.send::<()>(Err(e)),
+            },
+            TerminalStop::NAME => match params_of::<TerminalStop>(params) {
+                Ok(p) => self.terminals.stop(p, reply),
+                Err(e) => reply.send::<()>(Err(e)),
+            },
             _ => reply.send::<()>(Err(RpcError::new(
                 ErrorKind::Internal,
                 format!("{method} is in the schema but not served"),
@@ -178,7 +200,7 @@ mod tests {
 
     impl Client {
         fn new() -> Client {
-            let mut hub = Hub::new();
+            let mut hub = Hub::new(PathBuf::from("/nonexistent.sock"), channel().0);
             let (out, rx) = channel();
             hub.handle(HubMsg::Connected { conn: 1, out });
             Client { hub, conn: 1, rx }

@@ -1,0 +1,198 @@
+use crate::hub::{HubMsg, Responder};
+use crate::terminal::pty::{self, Spec};
+use crate::terminal::{self, Command, Event, Handle};
+use nerdr_core_protocol::terminal::{IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal};
+use nerdr_core_protocol::{ErrorKind, RpcError};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const DEFAULT_SIZE: (u16, u16) = (80, 24);
+
+struct Entry {
+    info: Terminal,
+    handle: Handle,
+    stopping: Vec<Responder>,
+}
+
+pub struct Terminals {
+    entries: BTreeMap<u64, Entry>,
+    next_id: u64,
+    last_size: (u16, u16),
+    socket: PathBuf,
+    hub: Sender<HubMsg>,
+}
+
+impl Terminals {
+    /// The core removes `NERDR_CORE_SOCKET` from its own environment, so the
+    /// path comes from the caller.
+    pub fn new(socket: PathBuf, hub: Sender<HubMsg>) -> Terminals {
+        Terminals { entries: BTreeMap::new(), next_id: 0, last_size: DEFAULT_SIZE, socket, hub }
+    }
+
+    pub fn start(&mut self, params: StartParams) -> Result<Terminal, RpcError> {
+        validate_start(&params)?;
+        let (cols, rows) = start_size(params.cols, params.rows, self.last_size)?;
+        if !Path::new(&params.cwd).is_dir() {
+            return Err(invalid(format!("cwd {:?} is not a directory", params.cwd)));
+        }
+        let number = self.next_id + 1;
+        let id = format!("t{number}");
+        let env = [
+            ("TERM".to_string(), "xterm-256color".to_string()),
+            ("COLORTERM".to_string(), "truecolor".to_string()),
+            ("NERDR_CORE_TERMINAL".to_string(), id.clone()),
+            ("NERDR_CORE_SOCKET".to_string(), self.socket.to_string_lossy().into_owned()),
+        ];
+        let spawned = pty::spawn(&Spec {
+            argv: &params.command,
+            cwd: Path::new(&params.cwd),
+            cols,
+            rows,
+            env: &env,
+        })
+        .map_err(|e| invalid(format!("cannot start {}: {e}", params.command[0])))?;
+
+        self.next_id = number;
+        self.last_size = (cols, rows);
+        let info = Terminal {
+            id: id.clone(),
+            command: params.command,
+            cwd: params.cwd,
+            pid: spawned.pid as u32,
+            cols,
+            rows,
+            labels: params.labels,
+            started: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+            exit: None,
+        };
+        let hub = self.hub.clone();
+        let handle = terminal::start(&id, spawned, cols, rows, move |event| {
+            let _ = hub.send(HubMsg::Terminal { id: number, event });
+        });
+        self.entries.insert(number, Entry { info: info.clone(), handle, stopping: Vec::new() });
+        Ok(info)
+    }
+
+    pub fn list(&self) -> ListResult {
+        ListResult { terminals: self.entries.values().map(|e| e.info.clone()).collect() }
+    }
+
+    pub fn get(&self, params: IdParams) -> Result<Terminal, RpcError> {
+        Ok(self.entry(&params.id)?.1.info.clone())
+    }
+
+    pub fn read(&self, params: ReadParams, reply: Responder) {
+        match self.entry(&params.id) {
+            Ok((_, entry)) => entry.handle.send(Command::Read {
+                lines: params.lines,
+                reply: Box::new(move |text| reply.send(Ok(ReadResult { text }))),
+            }),
+            Err(e) => reply.send::<()>(Err(e)),
+        }
+    }
+
+    pub fn stop(&mut self, params: IdParams, reply: Responder) {
+        let number = match self.entry(&params.id) {
+            Ok((number, _)) => number,
+            Err(e) => return reply.send::<()>(Err(e)),
+        };
+        let entry = self.entries.get_mut(&number).expect("just found");
+        entry.stopping.push(reply);
+        entry.handle.send(Command::Stop);
+    }
+
+    pub fn event(&mut self, number: u64, event: Event) {
+        match event {
+            Event::Exited(exit) => {
+                if let Some(entry) = self.entries.get_mut(&number) {
+                    entry.info.exit = Some(exit);
+                }
+            }
+            Event::Gone => {
+                if let Some(entry) = self.entries.remove(&number) {
+                    for reply in entry.stopping {
+                        reply.send(Ok(entry.info.clone()));
+                    }
+                }
+            }
+        }
+    }
+
+    fn entry(&self, id: &str) -> Result<(u64, &Entry), RpcError> {
+        id.strip_prefix('t')
+            .and_then(|n| n.parse::<u64>().ok())
+            .and_then(|n| self.entries.get(&n).map(|e| (n, e)))
+            .ok_or_else(|| {
+                RpcError::new(ErrorKind::NotFound, format!("no terminal {id}"))
+                    .hint("terminal.list shows the terminals")
+            })
+    }
+}
+
+fn invalid(message: String) -> RpcError {
+    RpcError::new(ErrorKind::Invalid, message)
+}
+
+fn validate_start(params: &StartParams) -> Result<(), RpcError> {
+    if params.command.first().is_none_or(|program| program.is_empty()) {
+        return Err(invalid("command is empty".into()));
+    }
+    if !Path::new(&params.cwd).is_absolute() {
+        return Err(invalid(format!("cwd {:?} is not an absolute path", params.cwd))
+            .hint("the core runs in /, so a relative cwd means nothing"));
+    }
+    Ok(())
+}
+
+/// The size the client asked for, else the size the last terminal had.
+fn start_size(cols: Option<u16>, rows: Option<u16>, last: (u16, u16)) -> Result<(u16, u16), RpcError> {
+    match (cols, rows) {
+        (Some(0), _) | (_, Some(0)) => Err(invalid("cols and rows must be above 0".into())),
+        (Some(c), Some(r)) => Ok((c, r)),
+        (None, None) => Ok(last),
+        _ => Err(invalid("give both cols and rows, or neither".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(command: &[&str], cwd: &str) -> StartParams {
+        StartParams {
+            command: command.iter().map(|s| s.to_string()).collect(),
+            cwd: cwd.into(),
+            cols: None,
+            rows: None,
+            labels: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn an_empty_command_is_invalid() {
+        assert!(validate_start(&params(&[], "/")).is_err());
+        assert!(validate_start(&params(&[""], "/")).is_err());
+    }
+
+    #[test]
+    fn a_relative_cwd_is_invalid() {
+        assert!(validate_start(&params(&["sh"], "work")).is_err());
+        assert!(validate_start(&params(&["sh"], "/")).is_ok());
+    }
+
+    #[test]
+    fn the_size_comes_from_the_client_then_the_last_terminal_then_80_by_24() {
+        assert_eq!(start_size(Some(100), Some(30), (80, 24)).unwrap(), (100, 30));
+        assert_eq!(start_size(None, None, (120, 40)).unwrap(), (120, 40));
+        assert_eq!(start_size(None, None, DEFAULT_SIZE).unwrap(), (80, 24));
+    }
+
+    #[test]
+    fn half_a_size_or_a_zero_is_invalid() {
+        assert!(start_size(Some(100), None, (80, 24)).is_err());
+        assert!(start_size(None, Some(30), (80, 24)).is_err());
+        assert!(start_size(Some(0), Some(30), (80, 24)).is_err());
+    }
+}

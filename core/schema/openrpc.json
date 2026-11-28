@@ -4,6 +4,28 @@
       "Empty": {
         "type": "object"
       },
+      "Exit": {
+        "description": "How a terminal's program ended.",
+        "properties": {
+          "code": {
+            "description": "Set when the program exited by itself.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "signal": {
+            "description": "Set when a signal killed the program.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "HelloParams": {
         "properties": {
           "version": {
@@ -34,6 +56,180 @@
         "required": [
           "version",
           "core_version"
+        ],
+        "type": "object"
+      },
+      "IdParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ListResult": {
+        "properties": {
+          "terminals": {
+            "items": {
+              "$ref": "#/components/schemas/Terminal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "terminals"
+        ],
+        "type": "object"
+      },
+      "ReadParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "default": null,
+            "description": "The last this many lines of history and screen. Without it, the visible screen.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ReadResult": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "StartParams": {
+        "properties": {
+          "cols": {
+            "default": null,
+            "description": "Both or neither. Without them the terminal gets the size the last one had, else 80x24.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "command": {
+            "description": "The program and its arguments. Looked up in `PATH`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cwd": {
+            "description": "Absolute path of an existing directory. Required: the core runs in `/`.",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "rows": {
+            "default": null,
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "cwd"
+        ],
+        "type": "object"
+      },
+      "Terminal": {
+        "properties": {
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cwd": {
+            "description": "The directory the program started in.",
+            "type": "string"
+          },
+          "exit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Exit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent while the program runs."
+          },
+          "id": {
+            "description": "`t1`, `t2` and so on. Never reused within one core.",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "pid": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "started": {
+            "description": "Unix time in milliseconds.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "command",
+          "cwd",
+          "pid",
+          "cols",
+          "rows",
+          "labels",
+          "started"
         ],
         "type": "object"
       }
@@ -75,6 +271,164 @@
       "result": {
         "name": "result",
         "schema": true
+      }
+    },
+    {
+      "description": "Start a program in a new terminal.",
+      "name": "terminal.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cols",
+          "required": false,
+          "schema": {
+            "default": null,
+            "description": "Both or neither. Without them the terminal gets the size the last one had, else 80x24.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "command",
+          "required": true,
+          "schema": {
+            "description": "The program and its arguments. Looked up in `PATH`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": true,
+          "schema": {
+            "description": "Absolute path of an existing directory. Required: the core runs in `/`.",
+            "type": "string"
+          }
+        },
+        {
+          "name": "labels",
+          "required": false,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          }
+        },
+        {
+          "name": "rows",
+          "required": false,
+          "schema": {
+            "default": null,
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "All terminals, running and exited.",
+      "name": "terminal.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ListResult"
+        }
+      }
+    },
+    {
+      "description": "One terminal.",
+      "name": "terminal.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "End the program and remove the terminal. Replies when the process is gone.",
+      "name": "terminal.stop",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Screen and history as plain text.",
+      "name": "terminal.read",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "lines",
+          "required": false,
+          "schema": {
+            "default": null,
+            "description": "The last this many lines of history and screen. Without it, the visible screen.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadResult"
+        }
       }
     }
   ],
