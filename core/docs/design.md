@@ -255,7 +255,7 @@ nerdr-core/
 │   ├── protocol/           nerdr-core-protocol: types, socket_path(), Connection
 │   └── ghostty-sys/        thin bindings to libghostty-vt, generated and checked in
 ├── schema/                 OpenRPC: current and last released
-├── scripts/fetch-ghostty.sh
+├── scripts/fetch-ghostty.sh, gen-ghostty-bindings.sh
 └── docs/design.md
 ```
 
@@ -267,7 +267,10 @@ nerdr-core/
   which would pull Ghostty into every client build. `fetch-ghostty.sh` fetches a
   pinned commit instead.
 - **Build libghostty once per Ghostty commit on the machine, not per worktree**,
-  because the Zig build is heavy and several worktrees build at once.
+  because the Zig build is heavy and several worktrees build at once. The archive
+  lives in `~/.cache/nerdr-core/ghostty/lib/<commit>-<zig target>-zig<version>/`,
+  built under a file lock. The pinned commit is a `vt-*` release tag of Ghostty (the
+  C ABI promise covers those), kept in `crates/ghostty-sys/ghostty.commit`.
 - **Zig:** Ghostty pins a minimum Zig version (0.17.0 on master as of
   2026-11-26). `build.rs` checks it and says what to install. Pass an explicit
   Zig target: without one Zig builds for the build machine's newest CPU

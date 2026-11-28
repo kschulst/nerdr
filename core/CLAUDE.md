@@ -18,6 +18,7 @@ before changing behavior, and update it when a decision changes.
   `NERDR_CORE_UPDATE_SCHEMA=1 cargo test -p nerdr-core-protocol`.
 - Deciding code stays separate from IO, so it tests without processes.
 - Aim for source files under ~32 KB; split along a real seam when one grows past it.
+  Generated files (`bindings.rs`, `schema/openrpc.json`) are exempt.
 
 ## Before commit
 
@@ -37,3 +38,6 @@ cargo test && cargo clippy --all-targets -- -D warnings && cargo build
   session: that core and every terminal in it would take the agent's
   environment.
 - Local only for now: no remotes, no pushing.
+- First build on a machine needs Zig (version from Ghostty's `build.zig.zon`) and
+  `scripts/fetch-ghostty.sh`. libghostty is built once per Ghostty commit into
+  `~/.cache/nerdr-core/ghostty`, shared by all worktrees. Do not delete that cache.
