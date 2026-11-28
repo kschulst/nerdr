@@ -19,7 +19,6 @@ pub enum Command {
 
 pub enum Event {
     Exited(Exit),
-    /// The thread is done and the terminal can be removed.
     Gone,
 }
 

@@ -63,13 +63,11 @@ impl Vt {
         }
     }
 
-    /// Returns what the terminal wants written back to the program. The caller drains it.
     pub fn feed(&mut self, bytes: &[u8]) -> &mut Vec<u8> {
         unsafe { ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len()) };
         &mut self.effects.replies
     }
 
-    /// The visible screen, or the last `lines` lines of history and screen.
     pub fn text(&self, lines: Option<u32>) -> String {
         let text = match lines {
             None => self.format(Some(self.active_selection())),
@@ -109,6 +107,14 @@ impl Vt {
         unsafe {
             let r = ghostty_formatter_terminal_new(ptr::null(), &mut formatter, self.term);
             assert_eq!(r, GHOSTTY_SUCCESS, "ghostty_formatter_terminal_new");
+            // A line the terminal wrapped is one line for a reader that is not a screen.
+            let unwrap = true;
+            let r = ghostty_formatter_set(
+                formatter,
+                GHOSTTY_FORMATTER_OPT_UNWRAP,
+                &unwrap as *const bool as *const std::ffi::c_void,
+            );
+            assert_eq!(r, GHOSTTY_SUCCESS, "formatter unwrap");
             if let Some(s) = &selection {
                 let r = ghostty_formatter_set(
                     formatter,
@@ -179,6 +185,23 @@ mod tests {
             (lines.first().copied(), lines.last().copied()),
             (Some("line 8"), Some("line 30"))
         );
+    }
+
+    #[test]
+    fn a_soft_wrapped_line_is_one_line() {
+        let mut vt = Vt::new(20, 5);
+        let long = "word ".repeat(10);
+        vt.feed(long.trim_end().as_bytes());
+        vt.feed(b"\r\nnext");
+        assert_eq!(vt.text(Some(10)), format!("{}\nnext", long.trim_end()));
+        assert_eq!(vt.text(None), format!("{}\nnext", long.trim_end()));
+    }
+
+    #[test]
+    fn a_hard_line_break_stays() {
+        let mut vt = Vt::new(20, 5);
+        vt.feed(b"one\r\ntwo");
+        assert_eq!(vt.text(Some(10)), "one\ntwo");
     }
 
     #[test]

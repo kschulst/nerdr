@@ -87,7 +87,13 @@ place it was started from:
 - `TMUX`, `TMUX_PANE`
 - `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `KITTY_*`, `ITERM_*`, `WEZTERM_*`,
   `GHOSTTY_*`
+- `COLORFGBG` (programs pick a light or dark theme from it, and it would
+  contradict the answer to OSC 11), `LC_TERMINAL`, `LC_TERMINAL_VERSION`,
+  `TERM_SESSION_ID`, `TERM_FEATURES`, `TERMINFO_DIRS`, `__CFBundleIdentifier`
+- `CLAUDE_PID`, `AI_AGENT`
 - `NERDR_CORE_*`
+
+`CLAUDE_EFFORT` and `CLAUDE_TEAM_*` may be the user's own, so they stay.
 
 Everything else is kept, `PATH` above all. It is a deny list on purpose: an
 allow list drops things people need without telling them.
@@ -230,7 +236,7 @@ streams or credit-based flow control.
 | `terminal.input {id, events}` | key, text, paste, mouse, focus |
 | `terminal.resize {id, cols, rows}` | control role only |
 | `terminal.scrollback {id, from, count}` | history rows |
-| `terminal.read {id, lines}` | screen and history as text, for CLI and agents |
+| `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
 | `terminal.wait {id, status, timeout}` | wait for a status, so agents stop polling |
 | `events.subscribe` | `started`, `exited`, `title`, `cwd`, `bell`, `status`, `labels`, `size` |
 

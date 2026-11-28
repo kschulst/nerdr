@@ -6,6 +6,15 @@ const REMOVED: &[&str] = &[
     "TMUX_PANE",
     "TERM_PROGRAM",
     "TERM_PROGRAM_VERSION",
+    "COLORFGBG",
+    "LC_TERMINAL",
+    "LC_TERMINAL_VERSION",
+    "TERM_SESSION_ID",
+    "TERM_FEATURES",
+    "TERMINFO_DIRS",
+    "__CFBundleIdentifier",
+    "CLAUDE_PID",
+    "AI_AGENT",
 ];
 
 const REMOVED_PREFIXES: &[&str] = &[
@@ -52,6 +61,15 @@ mod tests {
             "KITTY_WINDOW_ID",
             "GHOSTTY_RESOURCES_DIR",
             "NERDR_CORE_SESSION",
+            "COLORFGBG",
+            "LC_TERMINAL",
+            "LC_TERMINAL_VERSION",
+            "TERM_SESSION_ID",
+            "TERM_FEATURES",
+            "TERMINFO_DIRS",
+            "__CFBundleIdentifier",
+            "CLAUDE_PID",
+            "AI_AGENT",
         ] {
             assert!(removed(OsStr::new(name)), "{name}");
         }
@@ -64,6 +82,10 @@ mod tests {
             "HOME",
             "TERM",
             "CLAUDE_CONFIG_DIR",
+            "CLAUDE_EFFORT",
+            "CLAUDE_TEAM_NAME",
+            "LC_ALL",
+            "TERMINFO",
             "TMUXINATOR_CONFIG",
         ] {
             assert!(!removed(OsStr::new(name)), "{name}");
