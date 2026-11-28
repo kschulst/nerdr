@@ -141,7 +141,11 @@ fn wait_without_reaping(pid: i32) -> Exit {
             )
         };
         if r == 0 {
-            return exit_from_siginfo(info.si_code, status_of(&info));
+            if is_exit(info.si_code) {
+                return exit_from_siginfo(info.si_code, status_of(&info));
+            }
+            consume_stop_event(pid);
+            continue;
         }
         if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
             return Exit {
@@ -149,6 +153,24 @@ fn wait_without_reaping(pid: i32) -> Exit {
                 signal: None,
             };
         }
+    }
+}
+
+fn is_exit(code: i32) -> bool {
+    matches!(code, libc::CLD_EXITED | libc::CLD_KILLED | libc::CLD_DUMPED)
+}
+
+/// With WNOWAIT the stop stays pending, so without consuming it the next
+/// waitid returns at once and the watcher spins.
+fn consume_stop_event(pid: i32) {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WSTOPPED | libc::WCONTINUED | libc::WNOHANG,
+        );
     }
 }
 
@@ -234,6 +256,34 @@ mod tests {
         let exit = wait_without_reaping(child.id() as i32);
         assert_eq!((exit.code, exit.signal), (None, Some(libc::SIGTERM)));
         Group::new(child.id() as i32).reap();
+    }
+
+    #[test]
+    fn a_stopped_child_is_not_reported_as_exited() {
+        let child = Command::new("sh")
+            .args(["-c", "kill -STOP $$"])
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        // A stopped child keeps cargo's stdout pipe open, so a failing assert
+        // would hang the whole test run.
+        struct KillOnDrop(i32);
+        impl Drop for KillOnDrop {
+            fn drop(&mut self) {
+                if self.0 != 0 {
+                    unsafe { libc::kill(self.0, libc::SIGKILL) };
+                }
+            }
+        }
+        let mut guard = KillOnDrop(pid);
+        let (tx, rx) = mpsc::channel();
+        watch_exit(pid, move |e| tx.send(e).unwrap());
+        assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+        unsafe { libc::kill(pid, libc::SIGCONT) };
+        let exit = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(exit.code, Some(0));
+        Group::new(pid).reap();
+        guard.0 = 0;
     }
 
     #[test]
