@@ -5,7 +5,8 @@ use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
     Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method, TerminalAttach,
     TerminalDetach, TerminalGet, TerminalInput, TerminalLabel, TerminalList, TerminalRead,
-    TerminalResize, TerminalScrollback, TerminalStart, TerminalStop, METHODS, PROTOCOL_VERSION,
+    TerminalResize, TerminalScrollback, TerminalStart, TerminalStop, TerminalWait, METHODS,
+    PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
@@ -16,6 +17,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
+use std::time::Instant;
 
 pub type ConnId = u64;
 
@@ -128,6 +130,14 @@ impl Hub {
         }
     }
 
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.terminals.next_deadline()
+    }
+
+    pub fn expire(&mut self, now: Instant) {
+        self.terminals.expire(now);
+    }
+
     /// True once a signal asked for shutdown and every terminal is gone.
     pub fn finished(&self) -> bool {
         self.terminals.is_shutting_down() && self.terminals.is_empty()
@@ -203,6 +213,10 @@ impl Hub {
                     .and_then(|p| self.terminals.detach(conn, p))
                     .map(|()| Empty {}),
             ),
+            TerminalWait::NAME => match params_of::<TerminalWait>(params) {
+                Ok(p) => self.terminals.wait(conn, p, reply, Instant::now()),
+                Err(e) => reply.send::<()>(Err(e)),
+            },
             TerminalStop::NAME => match params_of::<TerminalStop>(params) {
                 Ok(p) => self.terminals.stop(p, reply),
                 Err(e) => reply.send::<()>(Err(e)),
@@ -419,6 +433,20 @@ mod tests {
             kind(c.call("terminal.label", json!({"id": "t9", "set": {"a": "1"}}))),
             ErrorKind::NotFound
         );
+    }
+
+    #[test]
+    fn wait_needs_a_known_terminal_and_a_status_it_can_wait_for() {
+        let mut c = Client::new();
+        c.greet();
+        assert_eq!(
+            kind(c.call("terminal.wait", json!({"id": "t9", "status": ["idle"]}))),
+            ErrorKind::NotFound
+        );
+        for status in [json!([]), json!(["sleeping"])] {
+            let outcome = c.call("terminal.wait", json!({"id": "t9", "status": status}));
+            assert_ne!(kind(outcome), ErrorKind::NotFound);
+        }
     }
 
     #[test]

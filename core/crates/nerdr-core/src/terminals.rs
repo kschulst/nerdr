@@ -6,27 +6,28 @@ use crate::terminal::display::Display;
 use crate::terminal::pty::{self, Spec};
 use crate::terminal::{self, Command, Event, Handle, InputError};
 use crate::viewers::{takes_the_lead, Change, Viewers};
+use crate::waits::{holds, Waits};
 use ghostty_sys::GhosttyColorRgb;
 use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
 use nerdr_core_protocol::events::{
-    CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, TitleEvent,
+    CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent,
 };
 use nerdr_core_protocol::input::InputParams;
 use nerdr_core_protocol::methods::{
     Empty, EventBell, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved, EventSize,
-    EventStarted, EventTitle,
+    EventStarted, EventStatus, EventTitle,
 };
 use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
 use nerdr_core_protocol::terminal::{
-    AttachParams, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
-    StartParams, Terminal,
+    AttachParams, Exit, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
+    StartParams, State, Terminal, WaitParams,
 };
 use nerdr_core_protocol::{ErrorKind, RpcError};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_SIZE: (u16, u16) = (80, 24);
 
@@ -43,6 +44,10 @@ struct Entry {
     /// The newest frame, for a viewer that attaches while the terminal is quiet.
     latest: Option<Arc<Frame>>,
     display: Arc<Display>,
+    /// `terminal.input` calls sent to the terminal thread. The thread counts the same way,
+    /// so a status tagged with this number came after the latest input.
+    inputs: u64,
+    status_after_inputs: u64,
 }
 
 pub struct Terminals {
@@ -54,6 +59,7 @@ pub struct Terminals {
     displays: HashMap<ConnId, Arc<Display>>,
     shutting_down: bool,
     subscribers: Subscribers,
+    waits: Waits<Responder>,
     socket: PathBuf,
     hub: Sender<HubMsg>,
 }
@@ -70,6 +76,7 @@ impl Terminals {
             displays: HashMap::new(),
             shutting_down: false,
             subscribers: Subscribers::default(),
+            waits: Waits::default(),
             socket,
             hub,
         }
@@ -141,6 +148,8 @@ impl Terminals {
                 outlets: HashMap::new(),
                 latest: None,
                 display: self.display.clone(),
+                inputs: 0,
+                status_after_inputs: 0,
             },
         );
         self.subscribers.emit::<EventStarted>(&info);
@@ -252,6 +261,7 @@ impl Terminals {
     pub fn disconnect(&mut self, conn: ConnId) {
         self.displays.remove(&conn);
         self.subscribers.remove(conn);
+        self.waits.forget(conn);
         let attached: Vec<u64> = self
             .entries
             .iter()
@@ -385,10 +395,63 @@ impl Terminals {
         if let Some(change) = change {
             self.apply(number, change);
         }
-        self.entries[&number].handle.send(Command::Input {
+        let entry = self.entries.get_mut(&number).expect("just found");
+        entry.inputs += 1;
+        entry.handle.send(Command::Input {
             events: params.events,
             reply: Box::new(move |result| reply.send(result.map(|()| Empty {}).map_err(rpc_error))),
         });
+    }
+
+    pub fn wait(&mut self, conn: ConnId, params: WaitParams, reply: Responder, now: Instant) {
+        if params.status.is_empty() || params.status.contains(&State::Other) {
+            return reply.send::<()>(Err(invalid(
+                "status needs at least one of idle, working, done, blocked, error".into(),
+            )));
+        }
+        let number = match self.entry(&params.id) {
+            Ok((number, _)) => number,
+            Err(e) => return reply.send::<()>(Err(e)),
+        };
+        let entry = &self.entries[&number];
+        let after_input = entry.status_after_inputs == entry.inputs;
+        if holds(&params.status, entry.info.status.as_ref()) && (after_input || !params.since_input)
+        {
+            return reply.send(Ok(entry.info.clone()));
+        }
+        if entry.info.exit.is_some() {
+            return reply.send::<()>(Err(exited_before(&entry.info, &params.status)));
+        }
+        let deadline = params.timeout_ms.map(|ms| now + Duration::from_millis(ms));
+        self.waits.add(
+            number,
+            conn,
+            params.status,
+            params.since_input,
+            deadline,
+            reply,
+        );
+    }
+
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.waits.next_deadline()
+    }
+
+    pub fn expire(&mut self, now: Instant) {
+        for (number, since_input, reply) in self.waits.expired(now) {
+            let current = self
+                .entries
+                .get(&number)
+                .and_then(|e| e.info.status.as_ref())
+                .map_or("none".to_string(), |s| {
+                    format!("{:?}", s.state).to_lowercase()
+                });
+            reply.send::<()>(Err(RpcError::new(
+                ErrorKind::Timeout,
+                format!("the status did not get there in time; it is {current}"),
+            )
+            .hint(timeout_hint(since_input))));
+        }
     }
 
     pub fn stop(&mut self, params: IdParams, reply: Responder) {
@@ -405,11 +468,61 @@ impl Terminals {
         match event {
             Event::Exited(exit) => {
                 if let Some(entry) = self.entries.get_mut(&number) {
+                    // A program that has ended is not working, waiting for input or idle.
+                    if entry.info.status.as_ref().is_some_and(|s| {
+                        matches!(s.state, State::Working | State::Blocked | State::Idle)
+                    }) {
+                        entry.info.status = None;
+                        self.subscribers.emit::<EventStatus>(&StatusEvent {
+                            id: entry.info.id.clone(),
+                            status: None,
+                        });
+                    }
                     entry.info.exit = Some(exit.clone());
                     self.subscribers.emit::<EventExited>(&ExitedEvent {
                         id: entry.info.id.clone(),
                         exit,
                     });
+                    let after_input = entry.status_after_inputs == entry.inputs;
+                    let status = entry.info.status.clone();
+                    let info = entry.info.clone();
+                    for reply in self.waits.reached(number, status.as_ref(), after_input) {
+                        reply.send(Ok(info.clone()));
+                    }
+                    for reply in self.waits.take_terminal(number) {
+                        reply.send::<()>(Err(exited_before(&info, &[])));
+                    }
+                }
+            }
+            Event::Status {
+                status,
+                after_inputs,
+            } => {
+                if let Some(entry) = self.entries.get_mut(&number) {
+                    entry.status_after_inputs = after_inputs;
+                    if entry.info.status != status {
+                        entry.info.status = status.clone();
+                        self.subscribers.emit::<EventStatus>(&StatusEvent {
+                            id: entry.info.id.clone(),
+                            status: status.clone(),
+                        });
+                    }
+                    let after_input = after_inputs == entry.inputs;
+                    let info = entry.info.clone();
+                    for reply in self.waits.reached(number, status.as_ref(), after_input) {
+                        reply.send(Ok(info.clone()));
+                    }
+                }
+            }
+            Event::InputUnwritten => {
+                if let Some(entry) = self.entries.get_mut(&number) {
+                    entry.inputs -= 1;
+                    if entry.status_after_inputs == entry.inputs {
+                        let info = entry.info.clone();
+                        for reply in self.waits.reached(number, info.status.as_ref(), true) {
+                            reply.send(Ok(info.clone()));
+                        }
+                    }
                 }
             }
             Event::Bell => {
@@ -464,6 +577,9 @@ impl Terminals {
             }
             Event::Gone => {
                 if let Some(entry) = self.entries.remove(&number) {
+                    for reply in self.waits.take_terminal(number) {
+                        reply.send::<()>(Err(exited_before(&entry.info, &[])));
+                    }
                     for outlet in entry.outlets.values() {
                         outlet.forget(number);
                     }
@@ -487,6 +603,40 @@ impl Terminals {
                     .hint("terminal.list shows the terminals")
             })
     }
+}
+
+fn timeout_hint(since_input: bool) -> String {
+    let mut hint = "a program that does not send OSC 7501 never has a status".to_string();
+    if !since_input {
+        hint.push_str(", and a wait after a send needs since_input");
+    }
+    hint
+}
+
+fn describe_exit(exit: &Exit) -> String {
+    match exit {
+        Exit {
+            signal: Some(s), ..
+        } => format!("was killed by signal {s}"),
+        Exit { code, .. } => format!("exited {}", code.unwrap_or(0)),
+    }
+}
+
+fn exited_before(info: &Terminal, wanted: &[State]) -> RpcError {
+    let wanted: Vec<String> = wanted
+        .iter()
+        .map(|s| format!("{s:?}").to_lowercase())
+        .collect();
+    let message = if wanted.is_empty() {
+        format!("{} exited while it was waited on", info.id)
+    } else {
+        format!("{} has exited and is not {}", info.id, wanted.join(" or "))
+    };
+    let ended = info
+        .exit
+        .as_ref()
+        .map_or("ended".to_string(), describe_exit);
+    RpcError::new(ErrorKind::Exited, message).hint(format!("it {ended}; terminal.stop removes it"))
 }
 
 fn rpc_error(e: InputError) -> RpcError {
@@ -589,6 +739,26 @@ mod tests {
 
     fn keys(keys: &[&str]) -> Vec<String> {
         keys.iter().map(|k| k.to_string()).collect()
+    }
+
+    #[test]
+    fn the_timeout_hint_asks_for_since_input_only_when_it_was_missing() {
+        assert!(timeout_hint(false).contains("needs since_input"));
+        assert!(!timeout_hint(true).contains("since_input"));
+    }
+
+    #[test]
+    fn an_exit_is_described_the_way_the_cli_does() {
+        let exited = Exit {
+            code: Some(0),
+            signal: None,
+        };
+        let killed = Exit {
+            code: None,
+            signal: Some(9),
+        };
+        assert_eq!(describe_exit(&exited), "exited 0");
+        assert_eq!(describe_exit(&killed), "was killed by signal 9");
     }
 
     #[test]

@@ -195,3 +195,17 @@ fn ls_shows_the_title_the_program_set() {
     }
     env.ok(&["stop", &id]);
 }
+
+#[test]
+fn wait_prints_the_status_and_a_timeout_fails() {
+    let env = Env::new();
+    let script = r"printf '\033]7501;state=blocked:kind=permission:msg=RWRpdCBhLnJz\007'; read x";
+    let id = env.ok(&["start", "sh", "-c", script]).trim().to_string();
+    let out = env.ok(&["wait", &id, "--status", "blocked", "--timeout", "5"]);
+    assert_eq!(out.trim(), "blocked permission: Edit a.rs");
+    assert!(env.ok(&["ls"]).contains("blocked permission"));
+    let late = env.run(&["wait", &id, "--status", "idle", "--timeout", "0.2"]);
+    assert_eq!(late.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&late.stderr).contains("did not get there"));
+    env.ok(&["send", &id, "--enter"]);
+}

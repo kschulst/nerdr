@@ -14,7 +14,7 @@ use crate::screen::Frame;
 use display::Display;
 use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::screen::ScrollbackResult;
-use nerdr_core_protocol::terminal::{Exit, Process};
+use nerdr_core_protocol::terminal::{Exit, Process, Status};
 use pty::{Group, Spawned};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::mpsc::{self, Sender};
@@ -55,13 +55,30 @@ pub enum Event {
     Title(String),
     Cwd(String),
     Foreground(Process),
+    /// `None` is a `clear`. `after_inputs` is how many `terminal.input` calls the terminal had
+    /// taken when the program reported it, so a waiter can tell a status from before an input
+    /// from one after it.
+    Status {
+        status: Option<Status>,
+        after_inputs: u64,
+    },
+    /// A `terminal.input` that wrote nothing to the program, so the hub takes it back out of
+    /// its count.
+    InputUnwritten,
 }
 
 impl Event {
     /// A kind that is only about the newest value is sent once per read. One a client must see
     /// every occurrence of returns true here.
     fn keeps_every_occurrence(&self) -> bool {
-        matches!(self, Event::Screen(_) | Event::Exited(_) | Event::Gone)
+        matches!(
+            self,
+            Event::Screen(_)
+                | Event::Exited(_)
+                | Event::Gone
+                | Event::Status { .. }
+                | Event::InputUnwritten
+        )
     }
 }
 

@@ -13,9 +13,10 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
+use std::time::Instant;
 
 /// A client that never sends a newline must not be able to fill the memory.
 const MAX_LINE_BYTES: u64 = 16 * 1024 * 1024;
@@ -121,8 +122,17 @@ pub fn run() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
     let mut hub = Hub::new(socket.clone(), hub_tx);
-    while let Ok(msg) = hub_rx.recv() {
-        hub.handle(msg);
+    loop {
+        let msg = match hub.next_deadline() {
+            None => hub_rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(due) => hub_rx.recv_timeout(due.saturating_duration_since(Instant::now())),
+        };
+        match msg {
+            Ok(msg) => hub.handle(msg),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        hub.expire(Instant::now());
         if hub.finished() {
             break;
         }

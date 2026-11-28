@@ -104,6 +104,9 @@ impl Vt {
                 return Err(e);
             }
         }
+        if self.effects.replies.len() > mark {
+            self.effects.inputs += 1;
+        }
         Ok(())
     }
 

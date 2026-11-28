@@ -13,3 +13,4 @@ pub mod terminal;
 pub mod terminals;
 pub mod view;
 mod viewers;
+pub mod waits;

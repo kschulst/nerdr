@@ -3,9 +3,8 @@ use nerdr_core_protocol::terminal::Process;
 use std::os::fd::RawFd;
 use std::time::{Duration, Instant};
 
-/// A shell that never says where it is, and a program started from it, are only seen by asking
-/// the OS. The first look waits a second too, so a program that reports its own directory is
-/// not contradicted by the start directory. A second is quick enough for a title bar and cheap enough to run per terminal.
+/// A program that reports its own directory is not contradicted by the start directory, so the
+/// first look waits too; a second is quick enough for a title bar and cheap per terminal.
 pub(super) const POLL_EVERY: Duration = Duration::from_secs(1);
 
 /// What the OS says about a terminal, apart from what the program writes to it.

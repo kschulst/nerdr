@@ -82,6 +82,8 @@ pub enum ErrorKind {
     Invalid,
     NotFound,
     Exited,
+    /// A wait ran out of time.
+    Timeout,
     /// A paste that could run commands, refused until the client sets `allow_unsafe`.
     UnsafePaste,
     /// The call needs the `control` role on the terminal.
