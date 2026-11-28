@@ -8,10 +8,13 @@ use crate::terminal::{self, Command, Event, Handle, InputError};
 use crate::viewers::{takes_the_lead, Change, Viewers};
 use ghostty_sys::GhosttyColorRgb;
 use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
-use nerdr_core_protocol::events::{ExitedEvent, LabelsEvent, SizeEvent};
+use nerdr_core_protocol::events::{
+    CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, TitleEvent,
+};
 use nerdr_core_protocol::input::InputParams;
 use nerdr_core_protocol::methods::{
-    Empty, EventBell, EventExited, EventLabels, EventRemoved, EventSize, EventStarted,
+    Empty, EventBell, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved, EventSize,
+    EventStarted, EventTitle,
 };
 use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
 use nerdr_core_protocol::terminal::{
@@ -414,6 +417,39 @@ impl Terminals {
                     self.subscribers.emit::<EventBell>(&IdParams {
                         id: entry.info.id.clone(),
                     });
+                }
+            }
+            Event::Title(title) => {
+                if let Some(entry) = self.entries.get_mut(&number) {
+                    if entry.info.title != title {
+                        entry.info.title = title.clone();
+                        self.subscribers.emit::<EventTitle>(&TitleEvent {
+                            id: entry.info.id.clone(),
+                            title,
+                        });
+                    }
+                }
+            }
+            Event::Cwd(cwd) => {
+                if let Some(entry) = self.entries.get_mut(&number) {
+                    if entry.info.cwd != cwd {
+                        entry.info.cwd = cwd.clone();
+                        self.subscribers.emit::<EventCwd>(&CwdEvent {
+                            id: entry.info.id.clone(),
+                            cwd,
+                        });
+                    }
+                }
+            }
+            Event::Foreground(process) => {
+                if let Some(entry) = self.entries.get_mut(&number) {
+                    if entry.info.foreground.as_ref() != Some(&process) {
+                        entry.info.foreground = Some(process.clone());
+                        self.subscribers.emit::<EventForeground>(&ForegroundEvent {
+                            id: entry.info.id.clone(),
+                            foreground: process,
+                        });
+                    }
                 }
             }
             Event::Screen(frame) => {

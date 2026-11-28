@@ -234,3 +234,45 @@ fn a_bell_is_an_event() {
     );
     finish(&mut driver, &t.id);
 }
+
+#[test]
+fn a_title_is_an_event_and_stays_on_the_terminal() {
+    let core = core();
+    let mut watcher = core.connect();
+    let mut driver = core.connect();
+    subscribe(&mut watcher);
+    let t = start(&mut driver, r"printf '\033]0;Fix the tests\007'; read x");
+    assert_eq!(next(&mut watcher).0, "events.started");
+    let (method, params) = next(&mut watcher);
+    assert_eq!(method, "events.title");
+    assert_eq!(params["id"], t.id.as_str());
+    assert_eq!(params["title"], "Fix the tests");
+    let now = driver
+        .call::<TerminalGet>(&IdParams { id: t.id.clone() })
+        .unwrap();
+    assert_eq!(now.title, "Fix the tests");
+    finish(&mut driver, &t.id);
+}
+
+#[test]
+fn the_directory_follows_a_cd_without_osc_7() {
+    let core = core();
+    let mut watcher = core.connect();
+    let mut driver = core.connect();
+    subscribe(&mut watcher);
+    let t = start(&mut driver, "cd /usr; read x");
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (method, params) = next(&mut watcher);
+        if method == "events.cwd" {
+            assert_eq!(params["cwd"], "/usr");
+            break;
+        }
+        assert!(Instant::now() < end, "no cwd event");
+    }
+    let now = driver
+        .call::<TerminalGet>(&IdParams { id: t.id.clone() })
+        .unwrap();
+    assert_eq!((now.cwd.as_str(), now.start_cwd.as_str()), ("/usr", "/tmp"));
+    finish(&mut driver, &t.id);
+}

@@ -72,7 +72,7 @@ impl Running {
             match self.events.recv_timeout(Duration::from_secs(5)).unwrap() {
                 Event::Exited(exit) => return exit,
                 Event::Gone => panic!("gone before exit"),
-                Event::Screen(_) | Event::Bell => {}
+                _ => {}
             }
         }
     }
@@ -374,7 +374,7 @@ fn bells_before_exit(t: &Running) -> usize {
             Event::Bell => bells += 1,
             Event::Exited(_) => return bells,
             Event::Gone => panic!("gone before exit"),
-            Event::Screen(_) => {}
+            _ => {}
         }
     }
 }
@@ -409,4 +409,58 @@ fn coalesce_keeps_the_newest_of_a_kind_and_every_one_of_a_kind_that_asks() {
         })
         .collect();
     assert_eq!(kinds, ["exit1", "bell", "exit2"]);
+}
+
+/// What the program reports before it exits, in order.
+fn events_before_exit(t: &Running) -> Vec<String> {
+    let mut seen = Vec::new();
+    loop {
+        match t.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            Event::Title(title) => seen.push(format!("title {title}")),
+            Event::Cwd(cwd) => seen.push(format!("cwd {cwd}")),
+            Event::Exited(_) => return seen,
+            Event::Gone => panic!("gone before exit"),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn the_title_from_osc_0_and_2_is_an_event() {
+    let t = start_sh(r"printf '\033]0;one\007\033]2;two\033\\'");
+    assert_eq!(events_before_exit(&t), ["title two"]);
+}
+
+#[test]
+fn osc_7_gives_the_path_and_not_the_uri() {
+    let t = start_sh(r"printf '\033]7;file://host/tmp/a%%20b\007'");
+    assert_eq!(events_before_exit(&t), ["cwd /tmp/a b"]);
+}
+
+#[test]
+fn the_os_tells_the_foreground_program_and_where_it_is() {
+    let t = start_sh("cd /usr; read x");
+    let end = Instant::now() + Duration::from_secs(5);
+    let (mut process, mut cwd) = (None, None);
+    while (process.is_none() || cwd.as_deref() != Some("/usr")) && Instant::now() < end {
+        match t.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            Event::Foreground(p) => process = Some(p),
+            Event::Cwd(c) => cwd = Some(c),
+            _ => {}
+        }
+    }
+    assert_eq!(process.map(|p| p.pid as i32), Some(t.pid));
+    assert_eq!(cwd.as_deref(), Some("/usr"));
+    t.handle.send(Command::Stop);
+    t.wait_gone();
+}
+
+#[test]
+fn a_program_that_reports_its_directory_is_not_asked_again() {
+    let t = start_sh(r"printf '\033]7;file:///tmp\007'; cd /usr; sleep 2.5");
+    let cwds: Vec<String> = events_before_exit(&t)
+        .into_iter()
+        .filter(|e| e.starts_with("cwd"))
+        .collect();
+    assert_eq!(cwds, ["cwd /tmp"]);
 }

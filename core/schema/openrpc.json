@@ -256,6 +256,21 @@
         ],
         "type": "object"
       },
+      "ForegroundEvent": {
+        "properties": {
+          "foreground": {
+            "$ref": "#/components/schemas/Process"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "foreground"
+        ],
+        "type": "object"
+      },
       "HelloParams": {
         "properties": {
           "version": {
@@ -1937,6 +1952,13 @@
       "name": "events.cwd",
       "params": {
         "$ref": "#/components/schemas/CwdEvent"
+      }
+    },
+    {
+      "description": "The process that owns the terminal's input changed, for example a shell starting a program.",
+      "name": "events.foreground",
+      "params": {
+        "$ref": "#/components/schemas/ForegroundEvent"
       }
     },
     {
