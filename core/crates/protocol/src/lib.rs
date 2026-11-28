@@ -8,5 +8,5 @@ mod schema;
 
 pub use connection::{Connection, Error};
 pub use methods::{Method, METHODS, PROTOCOL_VERSION};
-pub use paths::socket_path;
+pub use paths::{session, socket_path};
 pub use rpc::{ErrorKind, RpcError};

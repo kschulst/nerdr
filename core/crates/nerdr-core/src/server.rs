@@ -1,0 +1,222 @@
+use crate::dirs;
+use crate::env;
+use crate::hub::{ConnId, Hub, HubMsg, Outgoing};
+use crate::log;
+use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
+use nerdr_core_protocol::{paths, ErrorKind, RpcError};
+use serde_json::Value;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::net::Shutdown;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::thread;
+
+/// A client that never sends a newline must not be able to fill the memory.
+const MAX_LINE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// On macOS, std creates the pipe that reports a failed exec without close-on-exec
+/// atomically. A thread that spawns at the same moment leaks that pipe's write end
+/// into the core, and the spawning client then waits for it forever.
+fn close_inherited_fds() {
+    for fd in 3..1024 {
+        // SAFETY: nothing is open yet that the core owns beyond stdio.
+        unsafe { libc::close(fd) };
+    }
+}
+
+pub fn run() -> Result<(), String> {
+    close_inherited_fds();
+    let env_lookup = |k: &str| std::env::var_os(k);
+    let session = paths::session().map_err(|e| e.to_string())?;
+    let socket = paths::socket_path().map_err(|e| e.to_string())?;
+    let state = dirs::state_dir(&env_lookup, &session)?;
+
+    let socket_dir = socket.parent().ok_or("the socket path has no directory")?;
+    dirs::create_private_dir(socket_dir)?;
+    dirs::check_private_dir(socket_dir, dirs::uid())?;
+    dirs::create_private_dir(&state)?;
+
+    // Before the log is rotated, so a second core cannot take the log of the first.
+    let lock = File::create(format!("{}.lock", socket.display()))
+        .map_err(|e| format!("cannot open the lock file: {e}"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            return Err(format!("already running on {}", socket.display()))
+        }
+        Err(TryLockError::Error(e)) => return Err(format!("cannot lock: {e}")),
+    }
+
+    redirect_output_to_log(&state)?;
+    log::line(format!(
+        "nerdr-core {} pid {} session {session}",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id()
+    ));
+    let removed = env::clean();
+    if !removed.is_empty() {
+        let names: Vec<_> = removed.iter().map(|n| n.to_string_lossy()).collect();
+        log::line(format!("removed from the environment: {}", names.join(" ")));
+    }
+
+    match fs::remove_file(&socket) {
+        Ok(()) => log::line("removed a stale socket"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot remove {}: {e}", socket.display())),
+    }
+    let listener = UnixListener::bind(&socket)
+        .map_err(|e| format!("cannot bind {}: {e}", socket.display()))?;
+    log::line(format!("listening on {}", socket.display()));
+
+    let (hub_tx, hub_rx) = channel();
+    thread::Builder::new()
+        .name("accept".into())
+        .spawn(move || accept_loop(listener, hub_tx))
+        .map_err(|e| e.to_string())?;
+
+    let mut hub = Hub::new();
+    while let Ok(msg) = hub_rx.recv() {
+        hub.handle(msg);
+    }
+    drop(lock);
+    Ok(())
+}
+
+fn redirect_output_to_log(state: &Path) -> Result<(), String> {
+    let log = state.join("core.log");
+    let _ = fs::rename(&log, state.join("core.log.old"));
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .map_err(|e| format!("cannot open {}: {e}", log.display()))?;
+    if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        eprintln!("logging to {}", log.display());
+    }
+    // SAFETY: both descriptors are valid, and dup2 replaces 1 and 2 atomically.
+    unsafe {
+        if libc::dup2(file.as_raw_fd(), 1) < 0 || libc::dup2(file.as_raw_fd(), 2) < 0 {
+            return Err("cannot redirect output to the log".into());
+        }
+    }
+    Ok(())
+}
+
+fn accept_loop(listener: UnixListener, hub: Sender<HubMsg>) {
+    static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
+    for stream in listener.incoming() {
+        let stream = match stream {
+            Ok(s) => s,
+            Err(e) => {
+                log::line(format!("accept failed: {e}"));
+                continue;
+            }
+        };
+        let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
+        let hub = hub.clone();
+        let spawned = thread::Builder::new()
+            .name(format!("conn-{conn}"))
+            .spawn(move || serve(conn, stream, hub));
+        if let Err(e) = spawned {
+            log::line(format!("cannot start a thread for connection {conn}: {e}"));
+        }
+    }
+}
+
+fn serve(conn: ConnId, stream: UnixStream, hub: Sender<HubMsg>) {
+    let Ok(write_half) = stream.try_clone() else {
+        return;
+    };
+    let (out, out_rx) = channel();
+    if hub
+        .send(HubMsg::Connected {
+            conn,
+            out: out.clone(),
+        })
+        .is_err()
+    {
+        return;
+    }
+    log::line(format!("connection {conn} opened"));
+    let writer = thread::Builder::new()
+        .name(format!("conn-{conn}-w"))
+        .spawn(move || write_loop(write_half, out_rx));
+    if writer.is_ok() {
+        read_loop(conn, stream, &hub, &out);
+    }
+    let _ = hub.send(HubMsg::Disconnected { conn });
+    log::line(format!("connection {conn} closed"));
+}
+
+fn read_loop(conn: ConnId, stream: UnixStream, hub: &Sender<HubMsg>, out: &Sender<Outgoing>) {
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match (&mut reader)
+            .take(MAX_LINE_BYTES)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => return,
+            Ok(n) if n as u64 >= MAX_LINE_BYTES && !line.ends_with(b"\n") => {
+                reply_error(out, Value::Null, ErrorKind::Parse, "line too long");
+                return;
+            }
+            Ok(_) => {}
+        }
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let value: Value = match serde_json::from_slice(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                reply_error(out, Value::Null, ErrorKind::Parse, &e.to_string());
+                continue;
+            }
+        };
+        match serde_json::from_value::<Request>(value.clone()) {
+            Ok(request) => {
+                if hub.send(HubMsg::Request { conn, request }).is_err() {
+                    return;
+                }
+            }
+            Err(e) => {
+                let id = value.get("id").cloned().unwrap_or(Value::Null);
+                reply_error(out, id, ErrorKind::InvalidRequest, &e.to_string());
+            }
+        }
+    }
+}
+
+fn reply_error(out: &Sender<Outgoing>, id: Value, kind: ErrorKind, message: &str) {
+    let _ = out.send(Outgoing::Response(Response {
+        jsonrpc: JsonRpc,
+        id,
+        outcome: Outcome::Error(RpcError::new(kind, message)),
+    }));
+}
+
+fn write_loop(stream: UnixStream, rx: Receiver<Outgoing>) {
+    let mut out = BufWriter::new(&stream);
+    while let Ok(first) = rx.recv() {
+        let mut next = Some(first);
+        while let Some(Outgoing::Response(response)) = next {
+            let written = serde_json::to_writer(&mut out, &response)
+                .map_err(std::io::Error::from)
+                .and_then(|()| out.write_all(b"\n"));
+            if written.is_err() {
+                let _ = stream.shutdown(Shutdown::Both);
+                return;
+            }
+            next = rx.try_recv().ok();
+        }
+        if out.flush().is_err() {
+            let _ = stream.shutdown(Shutdown::Both);
+            return;
+        }
+    }
+}

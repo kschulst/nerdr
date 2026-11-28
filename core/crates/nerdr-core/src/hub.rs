@@ -1,0 +1,308 @@
+use nerdr_core_protocol::methods::{
+    Discover, Hello, HelloResult, Method, METHODS, PROTOCOL_VERSION,
+};
+use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
+use nerdr_core_protocol::{ErrorKind, RpcError};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::mpsc::Sender;
+
+pub type ConnId = u64;
+
+pub enum HubMsg {
+    Connected { conn: ConnId, out: Sender<Outgoing> },
+    Request { conn: ConnId, request: Request },
+    Disconnected { conn: ConnId },
+}
+
+/// Everything a connection's writer thread can be asked to send.
+pub enum Outgoing {
+    Response(Response),
+}
+
+/// Movable, so a terminal thread or a waiting call can answer later without
+/// going through the hub.
+pub struct Responder {
+    id: Option<Value>,
+    out: Sender<Outgoing>,
+}
+
+impl Responder {
+    pub fn new(id: Option<Value>, out: Sender<Outgoing>) -> Responder {
+        Responder { id, out }
+    }
+
+    pub fn send<T: Serialize>(self, result: Result<T, RpcError>) {
+        let Some(id) = self.id else { return };
+        let outcome = match result.and_then(|v| {
+            serde_json::to_value(v).map_err(|e| RpcError::new(ErrorKind::Internal, e.to_string()))
+        }) {
+            Ok(value) => Outcome::Result(value),
+            Err(e) => Outcome::Error(e),
+        };
+        let _ = self.out.send(Outgoing::Response(Response {
+            jsonrpc: JsonRpc,
+            id,
+            outcome,
+        }));
+    }
+}
+
+struct Conn {
+    out: Sender<Outgoing>,
+    greeted: bool,
+}
+
+#[derive(Default)]
+pub struct Hub {
+    conns: HashMap<ConnId, Conn>,
+}
+
+impl Hub {
+    pub fn new() -> Hub {
+        Hub::default()
+    }
+
+    pub fn handle(&mut self, msg: HubMsg) {
+        match msg {
+            HubMsg::Connected { conn, out } => {
+                self.conns.insert(
+                    conn,
+                    Conn {
+                        out,
+                        greeted: false,
+                    },
+                );
+            }
+            HubMsg::Request { conn, request } => {
+                let Some(c) = self.conns.get(&conn) else {
+                    return;
+                };
+                let reply = Responder::new(request.id, c.out.clone());
+                self.call(conn, &request.method, request.params, reply);
+            }
+            HubMsg::Disconnected { conn } => {
+                self.conns.remove(&conn);
+            }
+        }
+    }
+
+    fn call(&mut self, conn: ConnId, method: &str, params: Value, reply: Responder) {
+        if !METHODS.contains(&method) {
+            return reply.send::<()>(Err(RpcError::new(
+                ErrorKind::MethodNotFound,
+                format!("unknown method {method:?}"),
+            )
+            .hint("rpc.discover lists the methods")));
+        }
+        let greeted = self.conns.get(&conn).is_some_and(|c| c.greeted);
+        if !greeted && method != Hello::NAME && method != Discover::NAME {
+            return reply.send::<()>(Err(RpcError::new(
+                ErrorKind::InvalidRequest,
+                format!("{method} called before hello"),
+            )
+            .hint(format!(
+                "send hello {{\"version\": {PROTOCOL_VERSION}}} first"
+            ))));
+        }
+        match method {
+            Hello::NAME => {
+                let result = self.hello(conn, params);
+                reply.send(result);
+            }
+            Discover::NAME => reply.send(Ok(discover())),
+            _ => reply.send::<()>(Err(RpcError::new(
+                ErrorKind::Internal,
+                format!("{method} is in the schema but not served"),
+            ))),
+        }
+    }
+
+    fn hello(&mut self, conn: ConnId, params: Value) -> Result<HelloResult, RpcError> {
+        let params = params_of::<Hello>(params)?;
+        if params.version != PROTOCOL_VERSION {
+            return Err(RpcError::new(
+                ErrorKind::Version,
+                format!(
+                    "protocol version {} is not supported; this core speaks {PROTOCOL_VERSION}",
+                    params.version
+                ),
+            )
+            .hint("upgrade whichever of the client and the core is older"));
+        }
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.greeted = true;
+        }
+        Ok(HelloResult {
+            version: PROTOCOL_VERSION,
+            core_version: env!("CARGO_PKG_VERSION").to_string(),
+        })
+    }
+}
+
+fn discover() -> Value {
+    serde_json::from_str(include_str!("../../../schema/openrpc.json"))
+        .expect("schema/openrpc.json is valid JSON")
+}
+
+fn params_of<M: Method>(params: Value) -> Result<M::Params, RpcError>
+where
+    M::Params: DeserializeOwned,
+{
+    let params = if params.is_null() {
+        Value::Object(Default::default())
+    } else {
+        params
+    };
+    serde_json::from_value(params).map_err(|e| {
+        RpcError::new(
+            ErrorKind::Invalid,
+            format!("bad params for {}: {e}", M::NAME),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::mpsc::{channel, Receiver};
+
+    struct Client {
+        hub: Hub,
+        conn: ConnId,
+        rx: Receiver<Outgoing>,
+    }
+
+    impl Client {
+        fn new() -> Client {
+            let mut hub = Hub::new();
+            let (out, rx) = channel();
+            hub.handle(HubMsg::Connected { conn: 1, out });
+            Client { hub, conn: 1, rx }
+        }
+
+        fn send(&mut self, id: Option<Value>, method: &str, params: Value) {
+            let request = Request {
+                jsonrpc: JsonRpc,
+                id,
+                method: method.into(),
+                params,
+            };
+            self.hub.handle(HubMsg::Request {
+                conn: self.conn,
+                request,
+            });
+        }
+
+        fn call(&mut self, method: &str, params: Value) -> Outcome {
+            self.send(Some(json!(7)), method, params);
+            let Outgoing::Response(r) = self.rx.try_recv().expect("a reply");
+            assert_eq!(r.id, json!(7));
+            r.outcome
+        }
+
+        fn greet(&mut self) {
+            assert!(matches!(
+                self.call("hello", json!({"version": PROTOCOL_VERSION})),
+                Outcome::Result(_)
+            ));
+        }
+    }
+
+    fn kind(outcome: Outcome) -> ErrorKind {
+        match outcome {
+            Outcome::Error(e) => e.data.kind,
+            Outcome::Result(v) => panic!("expected an error, got {v}"),
+        }
+    }
+
+    #[test]
+    fn discover_works_before_hello() {
+        let mut c = Client::new();
+        assert!(matches!(
+            c.call("rpc.discover", json!({})),
+            Outcome::Result(_)
+        ));
+    }
+
+    #[test]
+    fn hello_with_the_right_version_returns_both_versions() {
+        let mut c = Client::new();
+        let Outcome::Result(v) = c.call("hello", json!({"version": PROTOCOL_VERSION})) else {
+            panic!("hello failed");
+        };
+        assert_eq!(v["version"], PROTOCOL_VERSION);
+        assert_eq!(v["core_version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn hello_with_another_version_is_a_version_error_and_the_connection_stays() {
+        let mut c = Client::new();
+        assert_eq!(
+            kind(c.call("hello", json!({"version": 99}))),
+            ErrorKind::Version
+        );
+        c.greet();
+    }
+
+    #[test]
+    fn hello_without_params_is_invalid() {
+        let mut c = Client::new();
+        assert_eq!(kind(c.call("hello", Value::Null)), ErrorKind::Invalid);
+    }
+
+    #[test]
+    fn unknown_methods_are_not_found() {
+        let mut c = Client::new();
+        c.greet();
+        assert_eq!(kind(c.call("nope", json!({}))), ErrorKind::MethodNotFound);
+    }
+
+    #[test]
+    fn a_notification_gets_no_reply() {
+        let mut c = Client::new();
+        c.send(None, "hello", json!({"version": PROTOCOL_VERSION}));
+        assert!(c.rx.try_recv().is_err());
+        assert!(matches!(
+            c.call("rpc.discover", json!({})),
+            Outcome::Result(_)
+        ));
+    }
+
+    #[test]
+    fn every_method_in_the_schema_is_served() {
+        let mut c = Client::new();
+        c.greet();
+        for name in METHODS {
+            if let Outcome::Error(e) = c.call(name, json!({})) {
+                assert_ne!(e.data.kind, ErrorKind::MethodNotFound, "{name}");
+                assert_ne!(e.data.kind, ErrorKind::Internal, "{name} is not served");
+            }
+        }
+    }
+
+    #[test]
+    fn discover_returns_the_checked_in_document() {
+        let mut c = Client::new();
+        let Outcome::Result(v) = c.call("rpc.discover", json!({})) else {
+            panic!("discover failed");
+        };
+        assert_eq!(v["openrpc"], discover()["openrpc"]);
+        assert!(v["methods"].as_array().is_some_and(|m| !m.is_empty()));
+    }
+
+    #[test]
+    fn a_disconnected_connection_is_forgotten() {
+        let mut c = Client::new();
+        c.hub.handle(HubMsg::Disconnected { conn: 1 });
+        c.send(
+            Some(json!(1)),
+            "hello",
+            json!({"version": PROTOCOL_VERSION}),
+        );
+        assert!(c.rx.try_recv().is_err());
+    }
+}
