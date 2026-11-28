@@ -1,17 +1,26 @@
 pub mod display;
+mod input;
+mod keys;
 pub mod pty;
 mod stop;
 mod thread;
 pub mod vt;
 
 use display::Display;
+use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::terminal::Exit;
 use pty::{Group, Spawned};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 
+pub use input::InputError;
+
 pub enum Command {
+    Input {
+        events: Vec<InputEvent>,
+        reply: Box<dyn FnOnce(Result<(), InputError>) + Send>,
+    },
     Read {
         lines: Option<u32>,
         reply: Box<dyn FnOnce(String) + Send>,

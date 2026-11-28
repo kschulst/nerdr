@@ -2,8 +2,9 @@ use crate::log;
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    Discover, DisplaySet, Empty, Hello, HelloResult, Method, TerminalGet, TerminalList,
-    TerminalRead, TerminalResize, TerminalStart, TerminalStop, METHODS, PROTOCOL_VERSION,
+    Discover, DisplaySet, Empty, Hello, HelloResult, Method, TerminalGet, TerminalInput,
+    TerminalList, TerminalRead, TerminalResize, TerminalStart, TerminalStop, METHODS,
+    PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
@@ -153,6 +154,10 @@ impl Hub {
             ),
             TerminalResize::NAME => reply
                 .send(params_of::<TerminalResize>(params).and_then(|p| self.terminals.resize(p))),
+            TerminalInput::NAME => match params_of::<TerminalInput>(params) {
+                Ok(p) => self.terminals.input(p, reply),
+                Err(e) => reply.send::<()>(Err(e)),
+            },
             TerminalStop::NAME => match params_of::<TerminalStop>(params) {
                 Ok(p) => self.terminals.stop(p, reply),
                 Err(e) => reply.send::<()>(Err(e)),

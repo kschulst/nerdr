@@ -111,3 +111,24 @@ fn errors_have_exit_codes() {
 
     assert_eq!(env.run(&["start"]).status.code(), Some(2));
 }
+
+#[test]
+fn send_with_enter_reaches_the_program_as_one_call() {
+    let env = Env::new();
+    let id = env
+        .ok(&["start", "sh", "-c", "read l; echo got:$l"])
+        .trim()
+        .to_string();
+    assert_eq!(env.ok(&["send", &id, "hei du", "--enter"]), "");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !env.ok(&["read", &id]).contains("got:hei du") {
+        assert!(Instant::now() < deadline, "no answer");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn send_without_text_or_enter_is_a_usage_error() {
+    let env = Env::new();
+    assert_eq!(env.run(&["send", "t1"]).status.code(), Some(2));
+}

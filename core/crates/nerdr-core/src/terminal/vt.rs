@@ -1,12 +1,13 @@
 use super::display::Display;
+use super::input::Encoders;
 use ghostty_sys::*;
 use std::ptr;
 
 /// Enough history for an agent's `read`; the library default is one page.
 const SCROLLBACK_MAX_BYTES: usize = 16 * 1024 * 1024;
 
-struct Effects {
-    replies: Vec<u8>,
+pub(super) struct Effects {
+    pub(super) replies: Vec<u8>,
     size: GhosttySizeReportSize,
     scheme: Option<GhosttyColorScheme>,
 }
@@ -17,10 +18,11 @@ const REPORT_COLOR_SCHEME_MODE: GhosttyMode = 2031;
 
 /// One libghostty terminal. Lives and dies on the terminal thread.
 pub struct Vt {
-    term: GhosttyTerminal,
-    cols: u16,
-    rows: u16,
-    effects: Box<Effects>,
+    pub(super) term: GhosttyTerminal,
+    pub(super) cols: u16,
+    pub(super) rows: u16,
+    pub(super) effects: Box<Effects>,
+    pub(super) encoders: Encoders,
 }
 
 extern "C" fn report_size(
@@ -109,6 +111,7 @@ impl Vt {
             cols,
             rows,
             effects,
+            encoders: Encoders::new(),
         };
         vt.effects.size.columns = cols;
         vt.effects.size.rows = rows;

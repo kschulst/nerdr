@@ -62,6 +62,11 @@ pub fn run(
                     t.out.append(replies);
                     t.set_pty_size();
                 }
+                Command::Input { events, reply } => {
+                    let result = t.vt.input(&events);
+                    t.out.append(t.vt.feed(b""));
+                    reply(result);
+                }
                 Command::Exited(exit) => {
                     t.exited = true;
                     t.drain();

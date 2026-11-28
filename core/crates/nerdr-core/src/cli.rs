@@ -1,6 +1,7 @@
 use crate::autostart::connect_or_start;
+use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
 use nerdr_core_protocol::methods::{
-    Method, TerminalList, TerminalRead, TerminalStart, TerminalStop,
+    Method, TerminalInput, TerminalList, TerminalRead, TerminalStart, TerminalStop,
 };
 use nerdr_core_protocol::terminal::{
     Exit, IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal,
@@ -14,6 +15,7 @@ pub const USAGE: &str = "usage: nerdr-core server
        nerdr-core ls [--json]
        nerdr-core start [--json] [--] <command> [args...]
        nerdr-core read [--json] <id> [--lines N]
+       nerdr-core send [--json] <id> [<text>] [--enter]
        nerdr-core stop [--json] <id>
        nerdr-core --version";
 
@@ -29,9 +31,21 @@ pub enum Cmd {
     Version,
     Help,
     Ls,
-    Start { command: Vec<String> },
-    Read { id: String, lines: Option<u32> },
-    Stop { id: String },
+    Start {
+        command: Vec<String>,
+    },
+    Read {
+        id: String,
+        lines: Option<u32>,
+    },
+    Send {
+        id: String,
+        text: Option<String>,
+        enter: bool,
+    },
+    Stop {
+        id: String,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,6 +61,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     };
     let mut json = false;
     let mut lines = None;
+    let mut enter = false;
     let mut positional: Vec<String> = Vec::new();
     let is_start = name == "start";
     let mut i = 0;
@@ -60,6 +75,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
         }
         match arg {
             "--json" => json = true,
+            "--enter" if name == "send" => enter = true,
             "--lines" if name == "read" => {
                 i += 1;
                 let Some(n) = rest.get(i).and_then(|n| n.parse().ok()) else {
@@ -101,6 +117,20 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             id: one_id(positional)?,
             lines,
         },
+        "send" => {
+            let mut p = positional.into_iter();
+            let Some(id) = p.next() else {
+                return usage("send needs a terminal id");
+            };
+            let text = p.next();
+            if p.next().is_some() {
+                return usage("send takes the text as one argument, so quote it");
+            }
+            if text.is_none() && !enter {
+                return usage("send needs text or --enter");
+            }
+            Cmd::Send { id, text, enter }
+        }
         "stop" => Cmd::Stop {
             id: one_id(positional)?,
         },
@@ -248,6 +278,26 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
                 print("\n");
             }
         }
+        Cmd::Send { id, text, enter } => {
+            let mut events = Vec::new();
+            if let Some(text) = text {
+                events.push(InputEvent::Text { text });
+            }
+            if enter {
+                events.push(InputEvent::Key(KeyEvent {
+                    key: Key::Enter,
+                    mods: vec![],
+                    action: KeyAction::Press,
+                    text: None,
+                    unshifted: None,
+                }));
+            }
+            let value =
+                conn.request(TerminalInput::NAME, to_value(&InputParams { id, events })?)?;
+            if json {
+                println_json(&value);
+            }
+        }
         Cmd::Stop { id } => {
             let value = conn.request(TerminalStop::NAME, to_value(&IdParams { id })?)?;
             if json {
@@ -319,6 +369,29 @@ mod tests {
                 cmd: Cmd::Ls
             }
         );
+    }
+
+    #[test]
+    fn send_takes_text_and_enter_in_any_order() {
+        let send = |text: Option<&str>, enter| Cli {
+            json: false,
+            cmd: Cmd::Send {
+                id: "t1".into(),
+                text: text.map(String::from),
+                enter,
+            },
+        };
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse(&words(&["send", "t1", "hei du", "--enter"])),
+            Ok(send(Some("hei du"), true))
+        );
+        assert_eq!(
+            parse(&words(&["send", "--enter", "t1"])),
+            Ok(send(None, true))
+        );
+        assert!(parse(&words(&["send", "t1"])).is_err());
+        assert!(parse(&words(&["send", "t1", "a", "b"])).is_err());
     }
 
     #[test]

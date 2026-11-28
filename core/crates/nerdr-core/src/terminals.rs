@@ -1,9 +1,11 @@
 use crate::hub::{HubMsg, Responder};
 use crate::terminal::display::Display;
 use crate::terminal::pty::{self, Spec};
-use crate::terminal::{self, Command, Event, Handle};
+use crate::terminal::{self, Command, Event, Handle, InputError};
 use ghostty_sys::GhosttyColorRgb;
 use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
+use nerdr_core_protocol::input::InputParams;
+use nerdr_core_protocol::methods::Empty;
 use nerdr_core_protocol::terminal::{
     IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
 };
@@ -196,6 +198,24 @@ impl Terminals {
         }
     }
 
+    pub fn input(&self, params: InputParams, reply: Responder) {
+        let entry = match self.entry(&params.id) {
+            Ok((_, entry)) => entry,
+            Err(e) => return reply.send::<()>(Err(e)),
+        };
+        if entry.info.exit.is_some() {
+            return reply.send::<()>(Err(RpcError::new(
+                ErrorKind::Exited,
+                format!("{} has exited", params.id),
+            )
+            .hint("terminal.stop removes it")));
+        }
+        entry.handle.send(Command::Input {
+            events: params.events,
+            reply: Box::new(move |result| reply.send(result.map(|()| Empty {}).map_err(rpc_error))),
+        });
+    }
+
     pub fn stop(&mut self, params: IdParams, reply: Responder) {
         let number = match self.entry(&params.id) {
             Ok((number, _)) => number,
@@ -231,6 +251,18 @@ impl Terminals {
                 RpcError::new(ErrorKind::NotFound, format!("no terminal {id}"))
                     .hint("terminal.list shows the terminals")
             })
+    }
+}
+
+fn rpc_error(e: InputError) -> RpcError {
+    match e {
+        InputError::UnsafePaste => RpcError::new(
+            ErrorKind::UnsafePaste,
+            "the paste could run commands in the program",
+        )
+        .hint("ask the user, then send it again with allow_unsafe set"),
+        InputError::Invalid(m) => invalid(m),
+        InputError::Internal(m) => RpcError::new(ErrorKind::Internal, m),
     }
 }
 
