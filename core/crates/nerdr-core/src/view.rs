@@ -7,7 +7,9 @@ use nerdr_core_protocol::terminal::{AttachParams, ResizeParams, Role};
 use nerdr_core_protocol::{paths, Connection, Error};
 use std::fmt::Write as _;
 use std::io::Write as _;
+use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
+use std::time::Duration;
 
 const ENTER: &str = "\x1b[?1049h";
 const RESTORE: &str = "\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h\x1b[?1049l";
@@ -113,10 +115,15 @@ fn paint_row(out: &mut String, y: usize, row: &Row, columns: usize) {
 }
 
 /// Escape sequences that draw `rows` of `screen` (all of it when `None`) on a host of
-/// `host` columns and rows, clipped at its top left corner, and leave the cursor where the
-/// program has it.
+/// `host` columns and rows, and leave the cursor where the program has it. A host with fewer
+/// rows than the screen shows the rows that end at the cursor; columns are clipped on the right.
+pub fn top_row(screen: &Screen, host: (u16, u16)) -> usize {
+    (screen.cursor.y as usize + 1).saturating_sub(host.1 as usize)
+}
+
 pub fn paint(screen: &Screen, rows: Option<&[u16]>, host: (u16, u16)) -> String {
     let (columns, lines) = (host.0 as usize, host.1 as usize);
+    let top = top_row(screen, host);
     let mut out = String::new();
     let clusters = screen
         .rows
@@ -139,12 +146,14 @@ pub fn paint(screen: &Screen, rows: Option<&[u16]>, host: (u16, u16)) -> String 
         }
     };
     for &y in wanted {
-        if let Some(row) = screen.rows.get(y as usize).filter(|_| (y as usize) < lines) {
-            paint_row(&mut out, y as usize, row, columns);
+        let line = (y as usize).checked_sub(top).filter(|&l| l < lines);
+        if let (Some(line), Some(row)) = (line, screen.rows.get(y as usize)) {
+            paint_row(&mut out, line, row, columns);
         }
     }
     let cursor = screen.cursor;
-    let shown = cursor.visible && (cursor.x as usize) < columns && (cursor.y as usize) < lines;
+    let cursor_line = (cursor.y as usize).saturating_sub(top);
+    let shown = cursor.visible && (cursor.x as usize) < columns && cursor_line < lines;
     let shape = match (cursor.shape, cursor.blinking) {
         (CursorShape::Block, true) => 1,
         (CursorShape::Block | CursorShape::BlockHollow, false) | (CursorShape::BlockHollow, _) => 2,
@@ -153,8 +162,8 @@ pub fn paint(screen: &Screen, rows: Option<&[u16]>, host: (u16, u16)) -> String 
         (CursorShape::Bar, true) => 5,
         (CursorShape::Bar, false) => 6,
     };
-    if (cursor.x as usize) < columns && (cursor.y as usize) < lines {
-        let _ = write!(out, "\x1b[{};{}H", cursor.y + 1, cursor.x + 1);
+    if (cursor.x as usize) < columns && cursor_line < lines {
+        let _ = write!(out, "\x1b[{};{}H", cursor_line + 1, cursor.x + 1);
     }
     let _ = write!(out, "\x1b[{shape} q");
     out.push_str(if shown { "\x1b[?25h" } else { "\x1b[?25l" });
@@ -209,8 +218,10 @@ pub fn run(id: &str, control: bool) -> ExitCode {
 fn watch(id: &str, control: bool) -> Result<(), String> {
     restore_on_signal()?;
     let path = paths::socket_path().map_err(|e| e.to_string())?;
-    let mut conn = Connection::connect(&path)
+    let stream = UnixStream::connect(&path)
         .map_err(|e| format!("the core is not running at {}: {e}", path.display()))?;
+    let timeouts = stream.try_clone().map_err(|e| e.to_string())?;
+    let mut conn = Connection::new(stream).map_err(|e| e.to_string())?;
     conn.hello().map_err(|e| e.to_string())?;
     let role = if control {
         Role::Control
@@ -224,33 +235,55 @@ fn watch(id: &str, control: bool) -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?;
     write_host(ENTER).map_err(|e| e.to_string())?;
-    let result = show(&mut conn, id, control, (terminal.cols, terminal.rows));
+    let result = show(
+        &mut conn,
+        &timeouts,
+        id,
+        control,
+        (terminal.cols, terminal.rows),
+    );
     let _ = write_host(RESTORE);
     result
 }
 
+/// How often a control viewer looks at the host size while the terminal is quiet.
+const HOST_POLL: Duration = Duration::from_millis(100);
+
+fn is_timeout(error: &Error) -> bool {
+    matches!(error, Error::Io(e) if matches!(
+        e.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    ))
+}
+
 fn show(
     conn: &mut Connection,
+    timeouts: &UnixStream,
     id: &str,
     control: bool,
     fallback: (u16, u16),
 ) -> Result<(), String> {
     let mut screen = Screen::default();
+    let mut received = false;
     let mut drawn_on = None;
     let mut resized_to = None;
     loop {
-        let n = match conn.notification() {
-            Ok(n) => n,
-            Err(Error::Closed) => return Err("the core closed the connection".into()),
+        let _ = timeouts.set_read_timeout(control.then_some(HOST_POLL));
+        let waited = conn.notification();
+        let _ = timeouts.set_read_timeout(None);
+        let update = match waited {
+            Ok(n) if n.method == "terminal.screen" => {
+                let update: ScreenParams =
+                    serde_json::from_value(n.params).map_err(|e| e.to_string())?;
+                if update.id != id {
+                    continue;
+                }
+                Some(update)
+            }
+            Ok(_) => continue,
+            Err(e) if is_timeout(&e) => None,
             Err(e) => return Err(e.to_string()),
         };
-        if n.method != "terminal.screen" {
-            continue;
-        }
-        let update: ScreenParams = serde_json::from_value(n.params).map_err(|e| e.to_string())?;
-        if update.id != id {
-            continue;
-        }
         let host = host_size().unwrap_or(fallback);
         if control && resized_to != Some(host) {
             conn.call::<TerminalResize>(&ResizeParams {
@@ -261,12 +294,25 @@ fn show(
             .map_err(|e| e.to_string())?;
             resized_to = Some(host);
         }
-        let changed: Vec<u16> = update.lines.iter().map(|l| l.y).collect();
-        let everything = update.full || drawn_on != Some(host);
-        screen.apply(update);
+        let mut changed = Vec::new();
+        let mut full = false;
+        if let Some(update) = update {
+            changed = update.lines.iter().map(|l| l.y).collect();
+            full = update.full;
+            screen.apply(update);
+            received = true;
+        }
+        if !received {
+            continue;
+        }
+        let view = (host, top_row(&screen, host));
+        let everything = full || drawn_on != Some(view);
+        if !everything && changed.is_empty() {
+            continue;
+        }
         let text = paint(&screen, (!everything).then_some(&changed), host);
         write_host(&text).map_err(|e| e.to_string())?;
-        drawn_on = Some(host);
+        drawn_on = Some(view);
     }
 }
 
@@ -393,5 +439,23 @@ mod tests {
         assert_eq!(row_text(&shown.rows[0]), "a".repeat(39));
         let expected: String = row_text(&screen.rows[1]).chars().take(40).collect();
         assert_eq!(row_text(&shown.rows[1]), expected);
+    }
+
+    #[test]
+    fn a_host_with_fewer_rows_shows_the_rows_ending_at_the_cursor() {
+        let mut source = Vt::new(20, 12, &Display::default());
+        for n in 0..9 {
+            feed(&mut source, &format!("row {n}\r\n"));
+        }
+        feed(&mut source, "prompt>");
+        let screen = screen_of(&mut source);
+        assert_eq!(screen.cursor.y, 9);
+
+        let mut host = Vt::new(20, 5, &Display::default());
+        feed(&mut host, &paint(&screen, None, (20, 5)));
+        let shown = screen_of(&mut host);
+        assert_eq!(row_text(&shown.rows[0]), "row 5");
+        assert_eq!(row_text(&shown.rows[4]), "prompt>");
+        assert_eq!((shown.cursor.x, shown.cursor.y), (7, 4));
     }
 }
