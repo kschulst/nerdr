@@ -9,7 +9,10 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 
 pub enum Command {
-    Read { lines: Option<u32>, reply: Box<dyn FnOnce(String) + Send> },
+    Read {
+        lines: Option<u32>,
+        reply: Box<dyn FnOnce(String) + Send>,
+    },
     Stop,
     Reaped(Exit),
 }
@@ -44,7 +47,8 @@ pub fn start(
 ) -> Handle {
     let mut ends = [0; 2];
     assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0, "pipe");
-    let (wake_rx, wake_tx) = unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) };
+    let (wake_rx, wake_tx) =
+        unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) };
     for fd in ends {
         unsafe {
             libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
@@ -53,13 +57,27 @@ pub fn start(
         }
     }
     let (tx, rx) = mpsc::channel();
-    let handle = Handle { tx, wake: Arc::new(wake_tx) };
+    let handle = Handle {
+        tx,
+        wake: Arc::new(wake_tx),
+    };
 
     let for_reaper = handle.clone();
-    let reaper = Reaper::start(spawned.pid, move |exit| for_reaper.send(Command::Reaped(exit)));
+    let reaper = Reaper::start(spawned.pid, move |exit| {
+        for_reaper.send(Command::Reaped(exit))
+    });
     std::thread::Builder::new()
         .name(format!("terminal-{id}"))
-        .spawn(move || thread::run(spawned.master, vt::Vt::new(cols, rows), rx, wake_rx, reaper, notify))
+        .spawn(move || {
+            thread::run(
+                spawned.master,
+                vt::Vt::new(cols, rows),
+                rx,
+                wake_rx,
+                reaper,
+                notify,
+            )
+        })
         .expect("spawn terminal thread");
     handle
 }

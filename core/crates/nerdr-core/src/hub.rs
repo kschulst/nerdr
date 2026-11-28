@@ -68,7 +68,10 @@ pub struct Hub {
 impl Hub {
     /// `tx` is the hub's own inbox, which terminal threads report to.
     pub fn new(socket: PathBuf, tx: Sender<HubMsg>) -> Hub {
-        Hub { conns: HashMap::new(), terminals: Terminals::new(socket, tx) }
+        Hub {
+            conns: HashMap::new(),
+            terminals: Terminals::new(socket, tx),
+        }
     }
 
     pub fn handle(&mut self, msg: HubMsg) {
@@ -120,9 +123,9 @@ impl Hub {
                 reply.send(result);
             }
             Discover::NAME => reply.send(Ok(discover())),
-            TerminalStart::NAME => reply.send(
-                params_of::<TerminalStart>(params).and_then(|p| self.terminals.start(p)),
-            ),
+            TerminalStart::NAME => {
+                reply.send(params_of::<TerminalStart>(params).and_then(|p| self.terminals.start(p)))
+            }
             TerminalList::NAME => reply.send(Ok(self.terminals.list())),
             TerminalGet::NAME => {
                 reply.send(params_of::<TerminalGet>(params).and_then(|p| self.terminals.get(p)))
@@ -274,6 +277,19 @@ mod tests {
     fn hello_without_params_is_invalid() {
         let mut c = Client::new();
         assert_eq!(kind(c.call("hello", Value::Null)), ErrorKind::Invalid);
+    }
+
+    #[test]
+    fn terminal_methods_before_hello_are_invalid_requests() {
+        let mut c = Client::new();
+        for name in METHODS.iter().filter(|m| m.starts_with("terminal.")) {
+            assert_eq!(
+                kind(c.call(name, json!({}))),
+                ErrorKind::InvalidRequest,
+                "{name}"
+            );
+        }
+        c.greet();
     }
 
     #[test]

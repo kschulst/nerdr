@@ -1,7 +1,9 @@
 use crate::hub::{HubMsg, Responder};
 use crate::terminal::pty::{self, Spec};
 use crate::terminal::{self, Command, Event, Handle};
-use nerdr_core_protocol::terminal::{IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal};
+use nerdr_core_protocol::terminal::{
+    IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal,
+};
 use nerdr_core_protocol::{ErrorKind, RpcError};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,7 +30,13 @@ impl Terminals {
     /// The core removes `NERDR_CORE_SOCKET` from its own environment, so the
     /// path comes from the caller.
     pub fn new(socket: PathBuf, hub: Sender<HubMsg>) -> Terminals {
-        Terminals { entries: BTreeMap::new(), next_id: 0, last_size: DEFAULT_SIZE, socket, hub }
+        Terminals {
+            entries: BTreeMap::new(),
+            next_id: 0,
+            last_size: DEFAULT_SIZE,
+            socket,
+            hub,
+        }
     }
 
     pub fn start(&mut self, params: StartParams) -> Result<Terminal, RpcError> {
@@ -43,7 +51,10 @@ impl Terminals {
             ("TERM".to_string(), "xterm-256color".to_string()),
             ("COLORTERM".to_string(), "truecolor".to_string()),
             ("NERDR_CORE_TERMINAL".to_string(), id.clone()),
-            ("NERDR_CORE_SOCKET".to_string(), self.socket.to_string_lossy().into_owned()),
+            (
+                "NERDR_CORE_SOCKET".to_string(),
+                self.socket.to_string_lossy().into_owned(),
+            ),
         ];
         let spawned = pty::spawn(&Spec {
             argv: &params.command,
@@ -64,19 +75,30 @@ impl Terminals {
             cols,
             rows,
             labels: params.labels,
-            started: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+            started: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
             exit: None,
         };
         let hub = self.hub.clone();
         let handle = terminal::start(&id, spawned, cols, rows, move |event| {
             let _ = hub.send(HubMsg::Terminal { id: number, event });
         });
-        self.entries.insert(number, Entry { info: info.clone(), handle, stopping: Vec::new() });
+        self.entries.insert(
+            number,
+            Entry {
+                info: info.clone(),
+                handle,
+                stopping: Vec::new(),
+            },
+        );
         Ok(info)
     }
 
     pub fn list(&self) -> ListResult {
-        ListResult { terminals: self.entries.values().map(|e| e.info.clone()).collect() }
+        ListResult {
+            terminals: self.entries.values().map(|e| e.info.clone()).collect(),
+        }
     }
 
     pub fn get(&self, params: IdParams) -> Result<Terminal, RpcError> {
@@ -136,18 +158,28 @@ fn invalid(message: String) -> RpcError {
 }
 
 fn validate_start(params: &StartParams) -> Result<(), RpcError> {
-    if params.command.first().is_none_or(|program| program.is_empty()) {
+    if params
+        .command
+        .first()
+        .is_none_or(|program| program.is_empty())
+    {
         return Err(invalid("command is empty".into()));
     }
     if !Path::new(&params.cwd).is_absolute() {
-        return Err(invalid(format!("cwd {:?} is not an absolute path", params.cwd))
-            .hint("the core runs in /, so a relative cwd means nothing"));
+        return Err(
+            invalid(format!("cwd {:?} is not an absolute path", params.cwd))
+                .hint("the core runs in /, so a relative cwd means nothing"),
+        );
     }
     Ok(())
 }
 
 /// The size the client asked for, else the size the last terminal had.
-fn start_size(cols: Option<u16>, rows: Option<u16>, last: (u16, u16)) -> Result<(u16, u16), RpcError> {
+fn start_size(
+    cols: Option<u16>,
+    rows: Option<u16>,
+    last: (u16, u16),
+) -> Result<(u16, u16), RpcError> {
     match (cols, rows) {
         (Some(0), _) | (_, Some(0)) => Err(invalid("cols and rows must be above 0".into())),
         (Some(c), Some(r)) => Ok((c, r)),
@@ -184,7 +216,10 @@ mod tests {
 
     #[test]
     fn the_size_comes_from_the_client_then_the_last_terminal_then_80_by_24() {
-        assert_eq!(start_size(Some(100), Some(30), (80, 24)).unwrap(), (100, 30));
+        assert_eq!(
+            start_size(Some(100), Some(30), (80, 24)).unwrap(),
+            (100, 30)
+        );
         assert_eq!(start_size(None, None, (120, 40)).unwrap(), (120, 40));
         assert_eq!(start_size(None, None, DEFAULT_SIZE).unwrap(), (80, 24));
     }

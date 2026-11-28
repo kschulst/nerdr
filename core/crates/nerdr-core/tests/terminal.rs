@@ -24,7 +24,11 @@ fn core_with(configure: impl FnOnce(std::process::Command) -> std::process::Comm
     let core = Kill(configure(scratch.command()).spawn().unwrap());
     let mut conn = scratch.wait_until_listening();
     conn.hello().unwrap();
-    Core { scratch, _core: core, conn }
+    Core {
+        scratch,
+        _core: core,
+        conn,
+    }
 }
 
 fn params(command: &[&str]) -> StartParams {
@@ -50,11 +54,16 @@ impl Core {
     }
 
     fn get(&mut self, id: &str) -> Terminal {
-        self.conn.call::<TerminalGet>(&IdParams { id: id.into() }).unwrap()
+        self.conn
+            .call::<TerminalGet>(&IdParams { id: id.into() })
+            .unwrap()
     }
 
     fn read(&mut self, id: &str) -> String {
-        let p = ReadParams { id: id.into(), lines: None };
+        let p = ReadParams {
+            id: id.into(),
+            lines: None,
+        };
         self.conn.call::<TerminalRead>(&p).unwrap().text
     }
 
@@ -65,7 +74,10 @@ impl Core {
             if text.contains(wanted) {
                 return text;
             }
-            assert!(Instant::now() < end, "never saw {wanted:?}; screen was {text:?}");
+            assert!(
+                Instant::now() < end,
+                "never saw {wanted:?}; screen was {text:?}"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -83,12 +95,22 @@ impl Core {
     }
 
     fn stop(&mut self, id: &str) -> Terminal {
-        self.conn.call::<TerminalStop>(&IdParams { id: id.into() }).unwrap()
+        self.conn
+            .call::<TerminalStop>(&IdParams { id: id.into() })
+            .unwrap()
     }
 }
 
 fn background_pid(text: &str) -> i32 {
-    text.split("bg=").nth(1).unwrap().lines().next().unwrap().trim().parse().unwrap()
+    text.split("bg=")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
 }
 
 fn wait_dead(pid: i32) {
@@ -124,13 +146,28 @@ fn the_exit_code_stays_in_the_list_until_the_terminal_is_stopped() {
     let mut c = core();
     let t = c.start(&["sh", "-c", "echo bye; exit 4"]);
     let exited = c.wait_for_exit(&t.id);
-    assert_eq!(exited.exit.as_ref().map(|e| (e.code, e.signal)), Some((Some(4), None)));
+    assert_eq!(
+        exited.exit.as_ref().map(|e| (e.code, e.signal)),
+        Some((Some(4), None))
+    );
     assert!(c.read(&t.id).contains("bye"));
-    assert_eq!(c.conn.call::<TerminalList>(&Empty {}).unwrap().terminals.len(), 1);
+    assert_eq!(
+        c.conn
+            .call::<TerminalList>(&Empty {})
+            .unwrap()
+            .terminals
+            .len(),
+        1
+    );
 
     let stopped = c.stop(&t.id);
     assert_eq!(stopped.exit.unwrap().code, Some(4));
-    assert!(c.conn.call::<TerminalList>(&Empty {}).unwrap().terminals.is_empty());
+    assert!(c
+        .conn
+        .call::<TerminalList>(&Empty {})
+        .unwrap()
+        .terminals
+        .is_empty());
 }
 
 #[test]
@@ -144,7 +181,11 @@ fn a_signal_is_reported() {
 #[test]
 fn exit_is_reported_while_a_background_process_holds_the_pty() {
     let mut c = core();
-    let t = c.start(&["sh", "-c", r#"(trap "" HUP; sleep 30) & echo bg=$!; exit 4"#]);
+    let t = c.start(&[
+        "sh",
+        "-c",
+        r#"(trap "" HUP; sleep 30) & echo bg=$!; exit 4"#,
+    ]);
     assert_eq!(c.wait_for_exit(&t.id).exit.unwrap().code, Some(4));
     let bg = background_pid(&c.read(&t.id));
     c.stop(&t.id);
@@ -168,7 +209,12 @@ fn stop_ends_the_process_group() {
         first.is_ok() || second.is_ok(),
         "at least one stop must see the terminal go away: {first:?} {second:?}"
     );
-    assert!(c.conn.call::<TerminalList>(&Empty {}).unwrap().terminals.is_empty());
+    assert!(c
+        .conn
+        .call::<TerminalList>(&Empty {})
+        .unwrap()
+        .terminals
+        .is_empty());
     wait_dead(bg);
 }
 
@@ -221,7 +267,10 @@ fn terminals_are_listed_in_start_order_with_their_labels() {
     let b = c.start(&["sleep", "30"]);
     assert_eq!((a.id.as_str(), b.id.as_str()), ("t1", "t2"));
     let list = c.conn.call::<TerminalList>(&Empty {}).unwrap().terminals;
-    assert_eq!(list.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["t1", "t2"]);
+    assert_eq!(
+        list.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        ["t1", "t2"]
+    );
     assert_eq!(list[0].labels["role"], "test");
     assert_eq!(list[0].cwd, "/tmp");
     c.stop(&a.id);
@@ -251,20 +300,44 @@ fn bad_requests_get_clear_errors_and_start_nothing() {
 
     for id in ["t9", "nonsense"] {
         let ids = IdParams { id: id.into() };
-        assert_eq!(kind(c.conn.call::<TerminalGet>(&ids).unwrap_err()), ErrorKind::NotFound);
-        assert_eq!(kind(c.conn.call::<TerminalStop>(&ids).unwrap_err()), ErrorKind::NotFound);
-        let read = ReadParams { id: id.into(), lines: None };
-        assert_eq!(kind(c.conn.call::<TerminalRead>(&read).unwrap_err()), ErrorKind::NotFound);
+        assert_eq!(
+            kind(c.conn.call::<TerminalGet>(&ids).unwrap_err()),
+            ErrorKind::NotFound
+        );
+        assert_eq!(
+            kind(c.conn.call::<TerminalStop>(&ids).unwrap_err()),
+            ErrorKind::NotFound
+        );
+        let read = ReadParams {
+            id: id.into(),
+            lines: None,
+        };
+        assert_eq!(
+            kind(c.conn.call::<TerminalRead>(&read).unwrap_err()),
+            ErrorKind::NotFound
+        );
     }
-    assert!(c.conn.call::<TerminalList>(&Empty {}).unwrap().terminals.is_empty());
+    assert!(c
+        .conn
+        .call::<TerminalList>(&Empty {})
+        .unwrap()
+        .terminals
+        .is_empty());
 }
 
 #[test]
 fn read_returns_the_last_lines_of_history() {
     let mut c = core();
-    let t = c.start(&["sh", "-c", "i=1; while [ $i -le 40 ]; do echo line $i; i=$((i+1)); done"]);
+    let t = c.start(&[
+        "sh",
+        "-c",
+        "i=1; while [ $i -le 40 ]; do echo line $i; i=$((i+1)); done",
+    ]);
     c.wait_for_exit(&t.id);
-    let p = ReadParams { id: t.id.clone(), lines: Some(3) };
+    let p = ReadParams {
+        id: t.id.clone(),
+        lines: Some(3),
+    };
     let text = c.conn.call::<TerminalRead>(&p).unwrap().text;
     assert_eq!(text, "line 38\nline 39\nline 40");
 }

@@ -31,7 +31,12 @@ pub fn run(
     reaper: Reaper,
     mut notify: impl FnMut(Event),
 ) {
-    let mut t = Terminal { master: Some(master), vt, out: Vec::new(), exited: false };
+    let mut t = Terminal {
+        master: Some(master),
+        vt,
+        out: Vec::new(),
+        exited: false,
+    };
     let mut stopping = false;
     let mut kill_at: Option<Instant> = None;
 
@@ -75,8 +80,16 @@ pub fn run(
             at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
         });
         let mut fds = [
-            libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: t.master_fd(), events: libc::POLLIN | if t.out.is_empty() { 0 } else { libc::POLLOUT }, revents: 0 },
+            libc::pollfd {
+                fd: wake.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: t.master_fd(),
+                events: libc::POLLIN | if t.out.is_empty() { 0 } else { libc::POLLOUT },
+                revents: 0,
+            },
         ];
         let n = if t.master.is_some() { 2 } else { 1 };
         unsafe { libc::poll(fds.as_mut_ptr(), n as libc::nfds_t, timeout) };
@@ -135,7 +148,8 @@ impl Terminal {
     /// Never blocks: a program that ignores stdin must not stop the reading of its output.
     fn write_out(&mut self) {
         while !self.out.is_empty() && self.master.is_some() {
-            let n = unsafe { libc::write(self.master_fd(), self.out.as_ptr().cast(), self.out.len()) };
+            let n =
+                unsafe { libc::write(self.master_fd(), self.out.as_ptr().cast(), self.out.len()) };
             if n > 0 {
                 self.out.drain(..n as usize);
             } else if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {

@@ -1,0 +1,113 @@
+mod common;
+
+use common::{Kill, Scratch, BIN};
+use nerdr_core_protocol::methods::TerminalList;
+use serde_json::Value;
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
+
+struct Env {
+    s: Scratch,
+    _core: Kill,
+}
+
+impl Env {
+    fn new() -> Env {
+        let s = Scratch::new();
+        let core = Kill(s.command().spawn().unwrap());
+        s.wait_until_listening();
+        Env { s, _core: core }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(BIN)
+            .args(args)
+            .current_dir(&self.s.dir)
+            .env("NERDR_CORE_SOCKET", self.s.socket())
+            .env("NERDR_CORE_SESSION", &self.s.session)
+            .env("XDG_STATE_HOME", self.s.state())
+            .output()
+            .unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.run(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+}
+
+#[test]
+fn start_then_read_shows_the_prompt() {
+    let env = Env::new();
+    let id = env.ok(&["start", "zsh", "-f"]).trim().to_string();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let text = env.ok(&["read", &id]);
+        if text.trim_end().ends_with('%') {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no prompt, got {text:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    env.ok(&["stop", &id]);
+}
+
+#[test]
+fn json_is_the_api_result_unchanged() {
+    let env = Env::new();
+    let started: Value =
+        serde_json::from_str(&env.ok(&["start", "--json", "sleep", "30"])).unwrap();
+    assert!(started["id"].is_string() && started["pid"].is_u64());
+    let listed: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+
+    let mut conn = env.s.connect().unwrap();
+    conn.hello().unwrap();
+    let direct = conn
+        .request(
+            <TerminalList as nerdr_core_protocol::methods::Method>::NAME,
+            serde_json::json!({}),
+        )
+        .unwrap();
+    assert_eq!(listed, direct);
+    assert_eq!(listed["terminals"][0], started);
+}
+
+#[test]
+fn start_uses_the_callers_directory() {
+    let env = Env::new();
+    env.ok(&["start", "sleep", "30"]);
+    let listed: Value = serde_json::from_str(&env.ok(&["ls", "--json"])).unwrap();
+    let cwd = listed["terminals"][0]["cwd"].as_str().unwrap();
+    assert_eq!(
+        std::fs::canonicalize(cwd).unwrap(),
+        std::fs::canonicalize(&env.s.dir).unwrap()
+    );
+}
+
+#[test]
+fn stop_reports_how_it_ended() {
+    let env = Env::new();
+    let id = env.ok(&["start", "sleep", "30"]).trim().to_string();
+    assert_eq!(env.ok(&["stop", &id]), format!("{id}: signal 1\n"));
+    assert_eq!(env.ok(&["ls"]), "");
+}
+
+#[test]
+fn errors_have_exit_codes() {
+    let env = Env::new();
+    let out = env.run(&["read", "t99"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("t99"));
+
+    let out = env.run(&["read", "--json", "t99"]);
+    assert_eq!(out.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["data"]["kind"], "not_found");
+
+    assert_eq!(env.run(&["start"]).status.code(), Some(2));
+}

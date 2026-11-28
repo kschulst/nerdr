@@ -100,3 +100,12 @@ fn timeouts_come_from_the_stream() {
     let mut conn = Connection::new(stream).unwrap();
     assert!(matches!(conn.hello(), Err(Error::Io(_))));
 }
+
+#[test]
+fn request_returns_fields_the_client_does_not_know() {
+    let (_dir, mut conn) = serve("request", |_| {
+        Some(r#"{"jsonrpc":"2.0","id":1,"result":{"a":1,"from_the_future":[true]}}"#.into())
+    });
+    let value = conn.request("x.y", serde_json::json!({})).unwrap();
+    assert_eq!(value, serde_json::json!({"a":1,"from_the_future":[true]}));
+}

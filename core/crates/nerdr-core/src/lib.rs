@@ -1,4 +1,5 @@
 pub mod autostart;
+pub mod cli;
 pub mod dirs;
 pub mod env;
 pub mod hub;
