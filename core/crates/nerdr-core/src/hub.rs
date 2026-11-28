@@ -4,8 +4,8 @@ use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
     Discover, DisplaySet, Empty, Hello, HelloResult, Method, TerminalAttach, TerminalDetach,
-    TerminalGet, TerminalInput, TerminalList, TerminalRead, TerminalResize, TerminalStart,
-    TerminalStop, METHODS, PROTOCOL_VERSION,
+    TerminalGet, TerminalInput, TerminalList, TerminalRead, TerminalResize, TerminalScrollback,
+    TerminalStart, TerminalStop, METHODS, PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
@@ -164,6 +164,10 @@ impl Hub {
             }
             TerminalRead::NAME => match params_of::<TerminalRead>(params) {
                 Ok(p) => self.terminals.read(p, reply),
+                Err(e) => reply.send::<()>(Err(e)),
+            },
+            TerminalScrollback::NAME => match params_of::<TerminalScrollback>(params) {
+                Ok(p) => self.terminals.scrollback(p, reply),
                 Err(e) => reply.send::<()>(Err(e)),
             },
             DisplaySet::NAME => reply.send(

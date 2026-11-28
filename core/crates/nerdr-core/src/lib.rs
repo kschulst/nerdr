@@ -6,6 +6,7 @@ pub mod hub;
 pub mod log;
 pub mod outlet;
 pub mod screen;
+pub mod scrollback;
 pub mod server;
 pub mod terminal;
 pub mod terminals;

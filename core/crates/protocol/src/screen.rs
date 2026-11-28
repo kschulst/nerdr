@@ -6,6 +6,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 fn is_one(n: &u8) -> bool {
     *n == 1
 }
@@ -205,6 +209,10 @@ pub struct ScreenParams {
     pub full: bool,
     pub cols: u16,
     pub rows: u16,
+    /// The number screen row 0 gets when it enters history, so row `y` is `top + y`. History
+    /// rows below it are the ones `terminal.scrollback` returns.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub top: u64,
     /// Each line replaces the row at `y`. A full screen leaves out empty rows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<Line>,
@@ -217,10 +225,38 @@ pub struct ScreenParams {
     pub colors: Option<ColorOverrides>,
 }
 
+/// The most rows one `terminal.scrollback` call returns.
+pub const MAX_SCROLLBACK_ROWS: u32 = 1000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ScrollbackParams {
+    pub id: String,
+    /// Number of the first row wanted. The first row that entered history is 0, and the next one
+    /// 1, so a number keeps meaning the same row while output scrolls and old rows are dropped.
+    pub from: u64,
+    /// 0 to 1000. 0 returns only `start` and `end`.
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ScrollbackResult {
+    /// Number of `rows[0]`: `from` raised to `start` and cut to `end`.
+    pub from: u64,
+    /// Oldest first, in the same format as the screen's rows. Wrapped rows are not joined.
+    pub rows: Vec<Row>,
+    /// The oldest row still kept. Older ones were dropped, or erased by the program.
+    pub start: u64,
+    /// One past the newest history row. `top` of a screen taken at the same moment.
+    pub end: u64,
+}
+
 /// A terminal's screen as a client holds it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Screen {
     pub cols: u16,
+    pub top: u64,
     pub rows: Vec<Row>,
     pub cursor: Cursor,
     pub modes: Modes,
@@ -233,6 +269,7 @@ impl Screen {
             *self = Screen::default();
         }
         self.cols = update.cols;
+        self.top = update.top;
         self.rows.resize(update.rows as usize, Row::default());
         for line in update.lines {
             if let Some(row) = self.rows.get_mut(line.y as usize) {
@@ -326,6 +363,7 @@ mod tests {
             full,
             cols: 10,
             rows: 3,
+            top: 0,
             lines: lines
                 .iter()
                 .map(|(y, t)| Line {
@@ -406,5 +444,43 @@ mod tests {
         let text = serde_json::to_string(&params).unwrap();
         assert_eq!(serde_json::from_str::<ScreenParams>(&text).unwrap(), params);
         assert!(text.contains(r##""palette":{"1":"#ff0000"}"##), "{text}");
+    }
+
+    #[test]
+    fn a_screen_knows_which_number_its_first_row_gets() {
+        let mut screen = Screen::default();
+        screen.apply(ScreenParams {
+            top: 4200,
+            ..update(true, &[])
+        });
+        assert_eq!(screen.top, 4200);
+        screen.apply(ScreenParams {
+            top: 4213,
+            ..update(false, &[])
+        });
+        assert_eq!(screen.top, 4213);
+        assert_eq!(
+            serde_json::to_value(update(true, &[])).unwrap()["top"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn scrollback_is_numbers_in_and_rows_with_their_range_out() {
+        let params = serde_json::from_value::<ScrollbackParams>(
+            json!({"id": "t1", "from": 4100, "count": 100}),
+        )
+        .unwrap();
+        assert_eq!((params.from, params.count), (4100, 100));
+        let result = ScrollbackResult {
+            from: 4100,
+            rows: vec![Row::default()],
+            start: 0,
+            end: 4213,
+        };
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            json!({"from": 4100, "rows": [{}], "start": 0, "end": 4213})
+        );
     }
 }
