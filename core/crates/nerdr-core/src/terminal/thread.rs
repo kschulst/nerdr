@@ -1,4 +1,4 @@
-use super::pty::Group;
+use super::pty::{self, Group};
 use super::stop::{Step, Stopping};
 use super::vt::Vt;
 use super::{Command, Event};
@@ -15,6 +15,9 @@ struct Terminal {
     vt: Vt,
     out: Vec<u8>,
     exited: bool,
+    cols: u16,
+    rows: u16,
+    cell_px: (u32, u32),
 }
 
 enum Read {
@@ -26,6 +29,7 @@ enum Read {
 pub fn run(
     master: OwnedFd,
     vt: Vt,
+    (cols, rows, cell_px): (u16, u16, (u32, u32)),
     commands: Receiver<Command>,
     wake: OwnedFd,
     group: Group,
@@ -36,6 +40,9 @@ pub fn run(
         vt,
         out: Vec::new(),
         exited: false,
+        cols,
+        rows,
+        cell_px,
     };
     let mut stopping: Option<Stopping> = None;
 
@@ -48,6 +55,13 @@ pub fn run(
             };
             match command {
                 Command::Read { lines, reply } => reply(t.vt.text(lines)),
+                Command::Resize { cols, rows } => t.resize(cols, rows),
+                Command::Display(display) => {
+                    t.cell_px = display.cell_px;
+                    let replies = t.vt.set_display(&display);
+                    t.out.append(replies);
+                    t.set_pty_size();
+                }
                 Command::Exited(exit) => {
                     t.exited = true;
                     t.drain();
@@ -107,6 +121,22 @@ pub fn run(
 }
 
 impl Terminal {
+    fn resize(&mut self, cols: u16, rows: u16) {
+        if (cols, rows) == (self.cols, self.rows) {
+            return;
+        }
+        (self.cols, self.rows) = (cols, rows);
+        let replies = self.vt.resize(cols, rows);
+        self.out.append(replies);
+        self.set_pty_size();
+    }
+
+    fn set_pty_size(&self) {
+        if let Some(master) = &self.master {
+            pty::set_size(master, self.cols, self.rows, self.cell_px);
+        }
+    }
+
     fn master_fd(&self) -> RawFd {
         self.master.as_ref().map_or(-1, |m| m.as_raw_fd())
     }

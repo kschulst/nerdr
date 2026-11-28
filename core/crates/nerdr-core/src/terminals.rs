@@ -1,16 +1,24 @@
 use crate::hub::{HubMsg, Responder};
+use crate::terminal::display::Display;
 use crate::terminal::pty::{self, Spec};
 use crate::terminal::{self, Command, Event, Handle};
+use ghostty_sys::GhosttyColorRgb;
+use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
 use nerdr_core_protocol::terminal::{
-    IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal,
+    IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
 };
 use nerdr_core_protocol::{ErrorKind, RpcError};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEFAULT_SIZE: (u16, u16) = (80, 24);
+
+/// Far above any screen. Without a limit libghostty would allocate for 65535 x 65535 cells.
+const MAX_SIZE: u16 = 1000;
+const MAX_PALETTE_ENTRIES: usize = 256;
 
 struct Entry {
     info: Terminal,
@@ -22,6 +30,7 @@ pub struct Terminals {
     entries: BTreeMap<u64, Entry>,
     next_id: u64,
     last_size: (u16, u16),
+    display: Arc<Display>,
     shutting_down: bool,
     socket: PathBuf,
     hub: Sender<HubMsg>,
@@ -35,6 +44,7 @@ impl Terminals {
             entries: BTreeMap::new(),
             next_id: 0,
             last_size: DEFAULT_SIZE,
+            display: Arc::new(Display::default()),
             shutting_down: false,
             socket,
             hub,
@@ -70,6 +80,7 @@ impl Terminals {
             cols,
             rows,
             env: &env,
+            cell_px: self.display.cell_px,
         })
         .map_err(|e| invalid(format!("cannot start {}: {e}", params.command[0])))?;
 
@@ -89,7 +100,7 @@ impl Terminals {
             exit: None,
         };
         let hub = self.hub.clone();
-        let handle = terminal::start(&id, spawned, cols, rows, move |event| {
+        let handle = terminal::start(&id, spawned, cols, rows, &self.display, move |event| {
             let _ = hub.send(HubMsg::Terminal { id: number, event });
         });
         self.entries.insert(
@@ -100,6 +111,53 @@ impl Terminals {
                 stopping: Vec::new(),
             },
         );
+        Ok(info)
+    }
+
+    pub fn set_display(&mut self, params: DisplaySetParams) -> Result<(), RpcError> {
+        if params.colors.palette.len() > MAX_PALETTE_ENTRIES {
+            return Err(invalid(format!(
+                "palette has {} entries; the most is {MAX_PALETTE_ENTRIES}",
+                params.colors.palette.len()
+            )));
+        }
+        let color = |c: Rgb| GhosttyColorRgb {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+        };
+        self.display = Arc::new(Display {
+            foreground: params.colors.foreground.map(color),
+            background: params.colors.background.map(color),
+            cursor: params.colors.cursor.map(color),
+            palette: params.colors.palette.into_iter().map(color).collect(),
+            cell_px: params.cell_px.map_or((0, 0), |c| (c.width, c.height)),
+        });
+        for entry in self.entries.values() {
+            entry.handle.send(Command::Display(self.display.clone()));
+        }
+        Ok(())
+    }
+
+    /// Does not wait for the terminal thread: the PTY is open and an exited terminal is refused here.
+    pub fn resize(&mut self, params: ResizeParams) -> Result<Terminal, RpcError> {
+        check_size(params.cols, params.rows)?;
+        let number = self.entry(&params.id)?.0;
+        let entry = self.entries.get_mut(&number).expect("just found");
+        if let Some(exit) = &entry.info.exit {
+            return Err(
+                RpcError::new(ErrorKind::Exited, format!("{} has exited", params.id))
+                    .hint(format!("it exited with {exit:?}; terminal.stop removes it")),
+            );
+        }
+        entry.info.cols = params.cols;
+        entry.info.rows = params.rows;
+        entry.handle.send(Command::Resize {
+            cols: params.cols,
+            rows: params.rows,
+        });
+        let info = entry.info.clone();
+        self.last_size = (params.cols, params.rows);
         Ok(info)
     }
 
@@ -197,6 +255,15 @@ fn validate_start(params: &StartParams) -> Result<(), RpcError> {
     Ok(())
 }
 
+fn check_size(cols: u16, rows: u16) -> Result<(), RpcError> {
+    if cols == 0 || rows == 0 || cols > MAX_SIZE || rows > MAX_SIZE {
+        return Err(invalid(format!(
+            "cols and rows must be from 1 to {MAX_SIZE}, got {cols}x{rows}"
+        )));
+    }
+    Ok(())
+}
+
 /// The size the client asked for, else the size the last terminal had.
 fn start_size(
     cols: Option<u16>,
@@ -204,8 +271,7 @@ fn start_size(
     last: (u16, u16),
 ) -> Result<(u16, u16), RpcError> {
     match (cols, rows) {
-        (Some(0), _) | (_, Some(0)) => Err(invalid("cols and rows must be above 0".into())),
-        (Some(c), Some(r)) => Ok((c, r)),
+        (Some(c), Some(r)) => check_size(c, r).map(|()| (c, r)),
         (None, None) => Ok(last),
         _ => Err(invalid("give both cols and rows, or neither".into())),
     }
@@ -252,5 +318,13 @@ mod tests {
         assert!(start_size(Some(100), None, (80, 24)).is_err());
         assert!(start_size(None, Some(30), (80, 24)).is_err());
         assert!(start_size(Some(0), Some(30), (80, 24)).is_err());
+    }
+
+    #[test]
+    fn a_size_above_the_limit_is_invalid() {
+        assert!(check_size(MAX_SIZE, MAX_SIZE).is_ok());
+        assert!(check_size(MAX_SIZE + 1, 24).is_err());
+        assert!(check_size(80, MAX_SIZE + 1).is_err());
+        assert!(start_size(Some(u16::MAX), Some(u16::MAX), (80, 24)).is_err());
     }
 }

@@ -1,10 +1,12 @@
 mod common;
 
 use common::{Kill, Scratch};
+use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
 use nerdr_core_protocol::methods::{
-    Empty, TerminalGet, TerminalList, TerminalRead, TerminalStart, TerminalStop,
+    DisplaySet, Empty, TerminalGet, TerminalList, TerminalRead, TerminalResize, TerminalStart,
+    TerminalStop,
 };
-use nerdr_core_protocol::terminal::{IdParams, ReadParams, StartParams, Terminal};
+use nerdr_core_protocol::terminal::{IdParams, ReadParams, ResizeParams, StartParams, Terminal};
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -387,4 +389,119 @@ fn a_terminal_does_not_inherit_the_cores_blocked_signals() {
         c.wait_for_exit(&t.id).exit.unwrap().signal,
         Some(libc::SIGINT)
     );
+}
+
+fn resize(c: &mut Core, id: &str, cols: u16, rows: u16) -> Result<Terminal, Error> {
+    c.conn.call::<TerminalResize>(&ResizeParams {
+        id: id.into(),
+        cols,
+        rows,
+    })
+}
+
+#[test]
+fn resize_gives_the_program_sigwinch_and_the_new_size() {
+    let mut c = core();
+    let t = c.start(&[
+        "sh",
+        "-c",
+        r#"trap 'echo size=$(stty size)' WINCH; echo ready; while :; do sleep 0.05; done"#,
+    ]);
+    c.wait_for_text(&t.id, "ready");
+    let resized = resize(&mut c, &t.id, 100, 30).unwrap();
+    assert_eq!((resized.cols, resized.rows), (100, 30));
+    c.wait_for_text(&t.id, "size=30 100");
+    assert_eq!((c.get(&t.id).cols, c.get(&t.id).rows), (100, 30));
+    c.stop(&t.id);
+}
+
+#[test]
+fn a_terminal_started_after_a_resize_gets_that_size_by_default() {
+    let mut c = core();
+    let t = c.start(&["sleep", "30"]);
+    resize(&mut c, &t.id, 120, 40).unwrap();
+    let next = c.start(&["sleep", "30"]);
+    assert_eq!((next.cols, next.rows), (120, 40));
+    c.stop(&t.id);
+    c.stop(&next.id);
+}
+
+#[test]
+fn resize_refuses_bad_sizes_unknown_ids_and_exited_terminals() {
+    let mut c = core();
+    let t = c.start(&["sleep", "30"]);
+    assert_eq!(
+        kind(resize(&mut c, &t.id, 0, 24).unwrap_err()),
+        ErrorKind::Invalid
+    );
+    assert_eq!(
+        kind(resize(&mut c, &t.id, 80, 60000).unwrap_err()),
+        ErrorKind::Invalid
+    );
+    assert_eq!(
+        kind(resize(&mut c, "t99", 80, 24).unwrap_err()),
+        ErrorKind::NotFound
+    );
+    c.stop(&t.id);
+
+    let done = c.start(&["true"]);
+    c.wait_for_exit(&done.id);
+    assert_eq!(
+        kind(resize(&mut c, &done.id, 80, 24).unwrap_err()),
+        ErrorKind::Exited
+    );
+    c.stop(&done.id);
+}
+
+fn white_display() -> DisplaySetParams {
+    let white = Rgb {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    DisplaySetParams {
+        colors: Colors {
+            foreground: Some(Rgb { r: 0, g: 0, b: 0 }),
+            background: Some(white),
+            ..Colors::default()
+        },
+        cell_px: None,
+    }
+}
+
+#[test]
+fn display_set_reaches_a_terminal_that_is_already_running() {
+    let mut c = core();
+    let flag = c.scratch.state().join("display-is-set");
+    let script = format!(
+        r#"while [ ! -e {flag} ]; do sleep 0.05; done; stty raw -echo; printf '\033]11;?\007'; printf 'got=%s\n' "$(dd bs=1 count=24 2>/dev/null | od -An -c | tr -d ' \n')""#,
+        flag = flag.display()
+    );
+    let t = c.start(&["sh", "-c", &script]);
+    c.conn.call::<DisplaySet>(&white_display()).unwrap();
+    std::fs::write(&flag, "").unwrap();
+    c.wait_for_text(&t.id, "rgb:ffff/ffff/ffff");
+    c.stop(&t.id);
+}
+
+#[test]
+fn a_terminal_started_after_display_set_answers_from_the_start() {
+    let mut c = core();
+    c.conn.call::<DisplaySet>(&white_display()).unwrap();
+    let t = c.start(&[
+        "sh",
+        "-c",
+        r#"stty raw -echo; printf '\033]11;?\007'; printf 'got=%s\n' "$(dd bs=1 count=24 2>/dev/null | od -An -c | tr -d ' \n')""#,
+    ]);
+    c.wait_for_text(&t.id, "rgb:ffff/ffff/ffff");
+    c.stop(&t.id);
+}
+
+#[test]
+fn display_set_refuses_a_palette_of_more_than_256_colors() {
+    let mut c = core();
+    let mut display = white_display();
+    display.colors.palette = vec![Rgb { r: 0, g: 0, b: 0 }; 257];
+    let error = c.conn.call::<DisplaySet>(&display).unwrap_err();
+    assert_eq!(kind(error), ErrorKind::Invalid);
 }

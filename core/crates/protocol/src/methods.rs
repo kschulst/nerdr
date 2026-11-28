@@ -1,4 +1,7 @@
-use crate::terminal::{IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal};
+use crate::display::DisplaySetParams;
+use crate::terminal::{
+    IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +56,10 @@ methods! {
     TerminalStop "terminal.stop": IdParams => Terminal;
     /// Screen and history as plain text.
     TerminalRead "terminal.read": ReadParams => ReadResult;
+    /// Colors and cell size the core answers the programs' questions with. The latest call applies to every terminal.
+    DisplaySet "display.set": DisplaySetParams => Empty;
+    /// Set a terminal's size. The program gets SIGWINCH.
+    TerminalResize "terminal.resize": ResizeParams => Terminal;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
