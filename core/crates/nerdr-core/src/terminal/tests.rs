@@ -10,8 +10,18 @@ struct Running {
 
 fn start_with(argv: &[&str], env: &[(&str, &str)]) -> Running {
     let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
-    let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let spawned = pty::spawn(&pty::Spec { argv: &argv, cwd: Path::new("/"), cols: 80, rows: 24, env: &env }).unwrap();
+    let env: Vec<(String, String)> = env
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let spawned = pty::spawn(&pty::Spec {
+        argv: &argv,
+        cwd: Path::new("/"),
+        cols: 80,
+        rows: 24,
+        env: &env,
+    })
+    .unwrap();
     let (tx, events) = mpsc::channel();
     let handle = start("t", spawned, 80, 24, move |e| {
         let _ = tx.send(e);
@@ -26,7 +36,12 @@ fn start_sh(script: &str) -> Running {
 impl Running {
     fn read(&self) -> String {
         let (tx, rx) = mpsc::channel();
-        self.handle.send(Command::Read { lines: None, reply: Box::new(move |t| { let _ = tx.send(t); }) });
+        self.handle.send(Command::Read {
+            lines: None,
+            reply: Box::new(move |t| {
+                let _ = tx.send(t);
+            }),
+        });
         rx.recv_timeout(Duration::from_secs(5)).unwrap()
     }
 
@@ -37,7 +52,10 @@ impl Running {
             if text.contains(wanted) {
                 return text;
             }
-            assert!(Instant::now() < end, "never saw {wanted:?}; screen was {text:?}");
+            assert!(
+                Instant::now() < end,
+                "never saw {wanted:?}; screen was {text:?}"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -50,7 +68,10 @@ impl Running {
     }
 
     fn wait_gone(&self) {
-        while !matches!(self.events.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Gone) {}
+        while !matches!(
+            self.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Event::Gone
+        ) {}
     }
 }
 
@@ -68,7 +89,10 @@ fn wait_dead(pid: i32) {
 
 #[test]
 fn a_shell_shows_its_prompt_without_any_input() {
-    let t = start_with(&["sh", "-i"], &[("PS1", "ready> "), ("PATH", "/usr/bin:/bin")]);
+    let t = start_with(
+        &["sh", "-i"],
+        &[("PS1", "ready> "), ("PATH", "/usr/bin:/bin")],
+    );
     t.wait_for_text("ready>");
     t.handle.send(Command::Stop);
     t.wait_gone();
@@ -87,7 +111,10 @@ fn the_exit_code_is_reported() {
     let t = start_sh("echo bye; exit 4");
     let exit = t.exit();
     assert_eq!((exit.code, exit.signal), (Some(4), None));
-    assert!(t.read().contains("bye"), "the last output survives the exit");
+    assert!(
+        t.read().contains("bye"),
+        "the last output survives the exit"
+    );
 }
 
 #[test]
@@ -98,7 +125,10 @@ fn a_signal_is_reported() {
 
 #[test]
 fn the_environment_from_the_spec_reaches_the_program() {
-    let t = start_with(&["sh", "-c", "echo $NERDR_CORE_TERMINAL"], &[("NERDR_CORE_TERMINAL", "t9")]);
+    let t = start_with(
+        &["sh", "-c", "echo $NERDR_CORE_TERMINAL"],
+        &[("NERDR_CORE_TERMINAL", "t9")],
+    );
     t.wait_for_text("t9");
 }
 
@@ -113,7 +143,16 @@ fn exit_is_reported_while_a_background_process_holds_the_pty() {
     let t = start_sh(r#"(trap "" HUP; sleep 30) & echo bg=$!; exit 4"#);
     assert_eq!(t.exit().code, Some(4));
     let text = t.read();
-    let bg: i32 = text.split("bg=").nth(1).unwrap().lines().next().unwrap().trim().parse().unwrap();
+    let bg: i32 = text
+        .split("bg=")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
     t.handle.send(Command::Stop);
     t.wait_gone();
     unsafe { libc::kill(bg, libc::SIGKILL) };
@@ -124,7 +163,16 @@ fn exit_is_reported_while_a_background_process_holds_the_pty() {
 fn stop_hangs_up_the_whole_process_group() {
     let t = start_sh("sleep 30 & echo bg=$!; wait");
     let text = t.wait_for_text("bg=");
-    let bg: i32 = text.split("bg=").nth(1).unwrap().lines().next().unwrap().trim().parse().unwrap();
+    let bg: i32 = text
+        .split("bg=")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
     t.handle.send(Command::Stop);
     t.exit();
     t.wait_gone();
@@ -154,12 +202,17 @@ fn a_program_that_ignores_hangup_is_killed_after_the_deadline() {
 fn an_exited_terminal_whose_handles_are_gone_ends_its_thread() {
     let Running { handle, events } = start_sh("exit 0");
     drop(handle);
-    while !matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Gone) {}
+    while !matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Event::Gone
+    ) {}
 }
 
 #[test]
 fn a_program_that_never_reads_its_input_does_not_stop_its_output() {
-    let t = start_sh(r#"stty raw -echo; i=0; while [ $i -lt 300 ]; do printf '\033[c'; i=$((i+1)); done; echo done-writing; sleep 5"#);
+    let t = start_sh(
+        r#"stty raw -echo; i=0; while [ $i -lt 300 ]; do printf '\033[c'; i=$((i+1)); done; echo done-writing; sleep 5"#,
+    );
     t.wait_for_text("done-writing");
     t.handle.send(Command::Stop);
     t.wait_gone();

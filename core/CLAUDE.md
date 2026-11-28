@@ -23,7 +23,7 @@ before changing behavior, and update it when a decision changes.
 ## Before commit
 
 ```
-cargo test && cargo clippy --all-targets -- -D warnings && cargo build
+cargo fmt --all --check && cargo test && cargo clippy --all-targets -- -D warnings && cargo build
 ```
 
 ## Traps

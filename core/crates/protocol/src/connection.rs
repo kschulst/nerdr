@@ -1,5 +1,6 @@
 use crate::methods::{Hello, HelloParams, HelloResult, Method, PROTOCOL_VERSION};
 use crate::rpc::{JsonRpc, Outcome, Request, Response, RpcError};
+use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -63,13 +64,19 @@ impl Connection {
     }
 
     pub fn call<M: Method>(&mut self, params: &M::Params) -> Result<M::Result, Error> {
+        let value = self.request(M::NAME, serde_json::to_value(params)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// The result as the core sent it, including fields this client does not know.
+    pub fn request(&mut self, method: &str, params: Value) -> Result<Value, Error> {
         let id = self.next_id;
         self.next_id += 1;
         let request = Request {
             jsonrpc: JsonRpc,
             id: Some(id.into()),
-            method: M::NAME.into(),
-            params: serde_json::to_value(params)?,
+            method: method.into(),
+            params,
         };
         let mut line = serde_json::to_string(&request)?;
         line.push('\n');
@@ -87,7 +94,7 @@ impl Connection {
             )));
         }
         match response.outcome {
-            Outcome::Result(value) => Ok(serde_json::from_value(value)?),
+            Outcome::Result(value) => Ok(value),
             Outcome::Error(e) => Err(Error::Rpc(e)),
         }
     }

@@ -1,15 +1,31 @@
-fn main() {
-    match std::env::args().nth(1).as_deref() {
-        Some("--version" | "-V") => println!("nerdr-core {}", env!("CARGO_PKG_VERSION")),
-        Some("server") => {
-            if let Err(e) = nerdr_core::server::run() {
+use nerdr_core::cli::{self, Cmd, USAGE};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let parsed = match cli::parse(&args) {
+        Ok(parsed) => parsed,
+        Err(cli::Usage(message)) => {
+            eprintln!("nerdr-core: {message}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match parsed.cmd {
+        Cmd::Version => {
+            println!("nerdr-core {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        Cmd::Help => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        Cmd::Server => match nerdr_core::server::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
                 eprintln!("nerdr-core: {e}");
-                std::process::exit(1);
+                ExitCode::from(1)
             }
-        }
-        _ => {
-            eprintln!("usage: nerdr-core server | --version");
-            std::process::exit(2);
-        }
+        },
+        _ => cli::run(parsed),
     }
 }

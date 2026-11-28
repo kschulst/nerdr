@@ -16,30 +16,51 @@ pub struct Vt {
     effects: Box<Effects>,
 }
 
-extern "C" fn write_pty(_: GhosttyTerminal, userdata: *mut std::ffi::c_void, data: *const u8, len: usize) {
+extern "C" fn write_pty(
+    _: GhosttyTerminal,
+    userdata: *mut std::ffi::c_void,
+    data: *const u8,
+    len: usize,
+) {
     let effects = unsafe { &mut *(userdata as *mut Effects) };
-    effects.replies.extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
+    effects
+        .replies
+        .extend_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
 }
 
 impl Vt {
     pub fn new(cols: u16, rows: u16) -> Vt {
         let mut term: GhosttyTerminal = ptr::null_mut();
-        let mut effects = Box::new(Effects { replies: Vec::new() });
+        let mut effects = Box::new(Effects {
+            replies: Vec::new(),
+        });
         unsafe {
             let r = ghostty_terminal_new(ptr::null(), &mut term, cols, rows);
             assert_eq!(r, GHOSTTY_SUCCESS, "ghostty_terminal_new");
             let userdata = &mut *effects as *mut Effects as *const std::ffi::c_void;
-            let write: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, *const u8, usize) = write_pty;
+            let write: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, *const u8, usize) =
+                write_pty;
             let limit = SCROLLBACK_MAX_BYTES;
             for (option, value) in [
                 (GHOSTTY_TERMINAL_OPT_USERDATA, userdata),
-                (GHOSTTY_TERMINAL_OPT_WRITE_PTY, write as *const std::ffi::c_void),
-                (GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &limit as *const usize as *const std::ffi::c_void),
+                (
+                    GHOSTTY_TERMINAL_OPT_WRITE_PTY,
+                    write as *const std::ffi::c_void,
+                ),
+                (
+                    GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
+                    &limit as *const usize as *const std::ffi::c_void,
+                ),
             ] {
                 assert_eq!(ghostty_terminal_set(term, option, value), GHOSTTY_SUCCESS);
             }
         }
-        Vt { term, cols, rows, effects }
+        Vt {
+            term,
+            cols,
+            rows,
+            effects,
+        }
     }
 
     /// Returns what the terminal wants written back to the program. The caller drains it.
@@ -66,7 +87,9 @@ impl Vt {
     fn active_selection(&self) -> GhosttySelection {
         let point = |x: u16, y: u32| GhosttyPoint {
             tag: GHOSTTY_POINT_TAG_ACTIVE,
-            value: GhosttyPointValue { coordinate: GhosttyPointCoordinate { x, y } },
+            value: GhosttyPointValue {
+                coordinate: GhosttyPointCoordinate { x, y },
+            },
         };
         let mut selection = GhosttySelection::default();
         unsafe {
@@ -99,7 +122,12 @@ impl Vt {
             let mut buf = vec![0u8; needed];
             if r == GHOSTTY_OUT_OF_SPACE {
                 let mut written = 0usize;
-                let r = ghostty_formatter_format_buf(formatter, buf.as_mut_ptr(), buf.len(), &mut written);
+                let r = ghostty_formatter_format_buf(
+                    formatter,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut written,
+                );
                 assert_eq!(r, GHOSTTY_SUCCESS, "format");
                 buf.truncate(written);
             } else {
@@ -147,7 +175,10 @@ mod tests {
     fn without_lines_it_is_the_visible_screen() {
         let text = numbered(30).text(None);
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!((lines.first().copied(), lines.last().copied()), (Some("line 8"), Some("line 30")));
+        assert_eq!(
+            (lines.first().copied(), lines.last().copied()),
+            (Some("line 8"), Some("line 30"))
+        );
     }
 
     #[test]

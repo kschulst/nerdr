@@ -43,7 +43,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=XDG_CACHE_HOME");
 
     let bindings = fs::read_to_string(manifest.join("src/bindings.rs")).unwrap();
-    let bindings_commit = bindings.lines().next().unwrap_or("").trim_start_matches("// ghostty ");
+    let bindings_commit = bindings
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim_start_matches("// ghostty ");
     assert_eq!(
         bindings_commit, commit,
         "bindings are for ghostty {bindings_commit}, not {commit}: run scripts/gen-ghostty-bindings.sh"
@@ -62,7 +66,9 @@ fn main() {
     let lib = lib_dir.join("libghostty-vt.a");
 
     if !lib.exists() {
-        build(&zig, &version, short, zig_target, &cache, &src, &key, &lib_dir, &lib);
+        build(
+            &zig, &version, short, zig_target, &cache, &src, &key, &lib_dir, &lib,
+        );
     }
 
     println!("cargo:rerun-if-changed={}", lib.display());
@@ -71,11 +77,29 @@ fn main() {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build(zig: &str, version: &str, short: &str, zig_target: &str, cache: &Path, src: &Path, key: &str, lib_dir: &Path, lib: &Path) {
+fn build(
+    zig: &str,
+    version: &str,
+    short: &str,
+    zig_target: &str,
+    cache: &Path,
+    src: &Path,
+    key: &str,
+    lib_dir: &Path,
+    lib: &Path,
+) {
     let deps = cache.join("deps").join(src.file_name().unwrap()).join("p");
-    assert!(deps.is_dir(), "{} missing: run scripts/fetch-ghostty.sh first", deps.display());
-    let zon = fs::read_to_string(src.join("build.zig.zon"))
-        .unwrap_or_else(|_| panic!("{} missing: run scripts/fetch-ghostty.sh first", src.display()));
+    assert!(
+        deps.is_dir(),
+        "{} missing: run scripts/fetch-ghostty.sh first",
+        deps.display()
+    );
+    let zon = fs::read_to_string(src.join("build.zig.zon")).unwrap_or_else(|_| {
+        panic!(
+            "{} missing: run scripts/fetch-ghostty.sh first",
+            src.display()
+        )
+    });
     let minimum = zig::minimum_from_zon(&zon).expect("build.zig.zon has no minimum_zig_version");
     assert!(
         zig::version_at_least(version, minimum),
@@ -99,7 +123,12 @@ fn build(zig: &str, version: &str, short: &str, zig_target: &str, cache: &Path, 
     let status = Command::new(zig)
         .env("ZIG_GLOBAL_CACHE_DIR", &global)
         .current_dir(src)
-        .args(["build", "-Demit-lib-vt", "-Demit-xcframework=false", "-Doptimize=ReleaseFast"])
+        .args([
+            "build",
+            "-Demit-lib-vt",
+            "-Demit-xcframework=false",
+            "-Doptimize=ReleaseFast",
+        ])
         .arg(format!("-Dtarget={zig_target}"))
         .arg("--system")
         .arg(&deps)
@@ -109,7 +138,10 @@ fn build(zig: &str, version: &str, short: &str, zig_target: &str, cache: &Path, 
         .arg(cache.join("zig-cache"))
         .status()
         .unwrap_or_else(|e| panic!("cannot run {zig}: {e}"));
-    assert!(status.success(), "zig build of libghostty-vt failed: {status}");
+    assert!(
+        status.success(),
+        "zig build of libghostty-vt failed: {status}"
+    );
 
     fs::create_dir_all(lib_dir).unwrap();
     let built = prefix.join("lib/libghostty-vt.a");

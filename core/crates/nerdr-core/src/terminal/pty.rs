@@ -31,7 +31,15 @@ pub fn spawn(spec: &Spec) -> io::Result<Spawned> {
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    let r = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) };
+    let r = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut size,
+        )
+    };
     if r != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -134,9 +142,15 @@ fn reap(pid: i32) -> i32 {
 
 pub fn exit_from_status(status: i32) -> Exit {
     if libc::WIFSIGNALED(status) {
-        Exit { code: None, signal: Some(libc::WTERMSIG(status)) }
+        Exit {
+            code: None,
+            signal: Some(libc::WTERMSIG(status)),
+        }
     } else {
-        Exit { code: Some(libc::WEXITSTATUS(status)), signal: None }
+        Exit {
+            code: Some(libc::WEXITSTATUS(status)),
+            signal: None,
+        }
     }
 }
 
@@ -161,7 +175,14 @@ mod tests {
     #[test]
     fn the_master_is_not_inherited_by_later_children() {
         let argv = ["true".to_string()];
-        let spawned = spawn(&Spec { argv: &argv, cwd: Path::new("/"), cols: 80, rows: 24, env: &[] }).unwrap();
+        let spawned = spawn(&Spec {
+            argv: &argv,
+            cwd: Path::new("/"),
+            cols: 80,
+            rows: 24,
+            env: &[],
+        })
+        .unwrap();
         let flags = unsafe { libc::fcntl(spawned.master.as_raw_fd(), libc::F_GETFD) };
         assert_ne!(flags & libc::FD_CLOEXEC, 0);
         let (tx, rx) = mpsc::channel();
@@ -199,7 +220,10 @@ mod tests {
 
     #[test]
     fn waiting_blocks_until_the_child_exits() {
-        let child = Command::new("sh").args(["-c", "sleep 0.3"]).spawn().unwrap();
+        let child = Command::new("sh")
+            .args(["-c", "sleep 0.3"])
+            .spawn()
+            .unwrap();
         let started = std::time::Instant::now();
         wait_without_reaping(child.id() as i32);
         assert!(started.elapsed() >= Duration::from_millis(250));

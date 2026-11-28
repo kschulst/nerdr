@@ -1,5 +1,5 @@
-use serde::de::DeserializeOwned;
 use crate::terminal::{IdParams, ListResult, ReadParams, ReadResult, StartParams, Terminal};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u32 = 1;
