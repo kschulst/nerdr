@@ -417,6 +417,9 @@ nerdr-core/
   `snapshot.h`, so terminals survive core restarts.
 - `exec` and `files` for remote clients; uploads for images.
 - An opaque document store with change events, if clients need to share layout.
+- Measure `terminal.scrollback` with 1000 rows near the history limit, in a release
+  build. Each cell is looked up through the page list, which grows with the history;
+  with a few thousand rows it is flat (~28 ms in debug).
 - `connect` over stdio for SSH. LaunchAgent. Kitty graphics. OSC 133 selections.
   `nerdr-core attach` from a plain terminal.
 
