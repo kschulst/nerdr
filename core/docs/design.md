@@ -73,7 +73,7 @@ with `openpty`; the child gets `setsid`, the PTY as controlling terminal
 (`TIOCSCTTY`) and stdin/stdout/stderr on it, through `Command::pre_exec`. The
 start size comes from the client, so the program does not redraw at once. A
 terminal started without a client (CLI, agents) uses the last size any terminal
-had, else 80×24.
+was given, at start or by a resize, else 80×24.
 
 ### Environment
 
@@ -157,13 +157,32 @@ The core sends screen state, not bytes.
   `(text, style)` runs plus wide-character and wrap information. Hyperlinks
   (OSC 8) are part of the style, so they survive reconnects (herdr-core's attach
   paint loses them).
-- **Attach** sends the full visible screen, cursor and the modes a client needs
+- **Attach** replies with the `Terminal`, and the first `terminal.screen` after the
+  reply is a full one, also when the terminal is quiet. It sends the full visible
+  screen, cursor and the modes a client needs
   (alternate screen, mouse reporting on/off, bracketed paste, cursor shape and
-  blink, focus reporting). Then `screen` events with changed rows only.
-- **Ticks.** Changes are collected and sent at most once per frame (~16 ms).
-- **Backpressure without credits.** Each client connection keeps the latest
-  screen state per attached terminal. A slow client skips intermediate states
-  and gets the newest one. A client too far behind gets a full screen.
+  blink, focus reporting). Then `terminal.screen` notifications with changed rows
+  only. Both are the same `ScreenParams`: `full` starts from an empty screen, and
+  `cursor`, `modes` and `colors` are there when they changed. `Screen::apply` in
+  `nerdr-core-protocol` is how a client reads them.
+- **Ticks.** Changes are collected and sent at most once per frame (~16 ms). The
+  terminal thread makes frames only while someone is attached.
+- **Backpressure without credits.** Each client connection has a slot per attached
+  terminal that holds the latest screen state, and the connection's writer thread
+  diffs it against what it sent last. A slow client skips intermediate states
+  and gets the newest one. What it gets is the difference between the frame it
+  last received and the newest, so a client far behind needs no special case: at
+  most it is every row.
+- **Synchronized output (mode 2026).** A program like Claude Code draws in steps
+  between `CSI ? 2026 h` and `l`. A frame taken in the middle is half a drawing, so the
+  core keeps the frame from when the hold started, and uses libghostty's render hold
+  callback to take it at that moment. After 1 s without `l` the core ends the hold
+  itself, so a program that dies mid-draw cannot freeze the screen.
+- **Cells and clusters.** A run holds cells of one width and one character each; a
+  cell with several characters (a combining mark, or an emoji sequence once the program
+  has asked for grapheme clusters, mode 2027) is a run of its own with `cluster` set.
+  Clients never measure text. Colors a program sets with OSC 4/10/11/12 are
+  `colors`; the client's own theme is not repeated.
 - **Scrollback** is fetched on demand with `terminal.scrollback {id, from,
   count}` when the user scrolls.
 - **Reflow happens only in the core**, so client and core never disagree on
@@ -174,8 +193,10 @@ The core sends screen state, not bytes.
   so a wrong answer gives the wrong theme. A terminal has one answer, so the core
   holds one display: the latest `display.set` from any connection, kept after that
   connection closes, and applied to every terminal, running or new. Without any, the
-  core does not answer OSC 10/11. Once roles exist, the leading control viewer's
-  display applies instead. A program's own OSC overrides win over the display.
+  core does not answer OSC 10/11. A terminal with a leading control viewer (see Size)
+  uses that viewer's display instead, and a `display.set` from another connection
+  does not reach it. A new leader without a display leaves the terminal's display as
+  it is. A program's own OSC overrides win over the display.
   Colors are `#rrggbb`; each call replaces the previous colors as a whole.
 
 ## Input
@@ -208,9 +229,16 @@ the core, and so its children, to run in the user's login session on macOS.
 
 A PTY has one size. Viewers attach with a role:
 
-- `control`: may type and resize. The control viewer that most recently typed or
-  got focus leads the size.
+- `control`: may resize. The control viewer that most recently typed, clicked or got
+  focus leads the size. Moving the pointer and losing focus do not count. A control
+  viewer that attaches leads only while no other control viewer exists. A resize
+  from a control viewer that does not lead is kept and applies when it leads. The
+  reply to `terminal.resize` has the size the terminal has.
 - `observe`: never affects the size (previews on agent cards, thumbnails).
+- `terminal.resize` from a connection that is not attached as `control` is refused
+  with `not_control`.
+- `terminal.input` is accepted from every connection, attached or not, because
+  `send` types without attaching. Only a control viewer's input can take the lead.
 
 With no viewer, a terminal keeps its last size (herdr-core jumps to 200×120,
 which makes programs redraw). A viewer whose pane differs from the terminal size
@@ -252,9 +280,9 @@ streams or credit-based flow control.
 | `terminal.list`, `terminal.get {id}` | `Terminal`: id, title, cwd, pid, foreground process, status, labels, size, started, exit |
 | `terminal.stop {id}` | stop |
 | `terminal.label {id, set, remove}` | labels |
-| `terminal.attach {id, role}`, `terminal.detach {id}` | full screen, then `screen` events |
+| `terminal.attach {id, role}`, `terminal.detach {id}` | the `Terminal`, then a full `terminal.screen`, then changes. Attaching again changes the role |
 | `terminal.input {id, events}` | key, text, paste, mouse, focus |
-| `terminal.resize {id, cols, rows}` | control role only once roles exist; 1 to 1000 each; `exited` for an exited terminal |
+| `terminal.resize {id, cols, rows}` | `control` role only (`not_control`); 1 to 1000 each; `exited` for an exited terminal |
 | `terminal.scrollback {id, from, count}` | history rows |
 | `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
 | `terminal.wait {id, status, timeout}` | wait for a status, so agents stop polling |

@@ -1,6 +1,21 @@
 {
   "components": {
     "schemas": {
+      "AttachParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "id",
+          "role"
+        ],
+        "type": "object"
+      },
       "CellPx": {
         "properties": {
           "height": {
@@ -18,6 +33,67 @@
           "width",
           "height"
         ],
+        "type": "object"
+      },
+      "Color": {
+        "anyOf": [
+          {
+            "description": "An index into the 256-color palette.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "$ref": "#/components/schemas/Rgb"
+          }
+        ],
+        "description": "A color the program chose. The client resolves a palette index with its own theme."
+      },
+      "ColorOverrides": {
+        "description": "The program's own OSC 4, 10, 11 and 12 changes. The client's theme, which the core\ngot from `display.set`, is not repeated here.",
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "palette": {
+            "additionalProperties": false,
+            "description": "Palette index to color.",
+            "patternProperties": {
+              "^\\d+$": {
+                "$ref": "#/components/schemas/Rgb"
+              }
+            },
+            "type": "object"
+          }
+        },
         "type": "object"
       },
       "Colors": {
@@ -62,6 +138,47 @@
           }
         },
         "type": "object"
+      },
+      "Cursor": {
+        "properties": {
+          "blinking": {
+            "type": "boolean"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/CursorShape",
+            "default": "block"
+          },
+          "visible": {
+            "description": "False when the program hid it or it is outside the screen.",
+            "type": "boolean"
+          },
+          "x": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "CursorShape": {
+        "enum": [
+          "block",
+          "bar",
+          "underline",
+          "block_hollow"
+        ],
+        "type": "string"
       },
       "DisplaySetParams": {
         "properties": {
@@ -485,6 +602,31 @@
         ],
         "type": "object"
       },
+      "Line": {
+        "description": "What follows the last run, up to the right edge, is empty with the default style.",
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            },
+            "type": "array"
+          },
+          "wrapped": {
+            "description": "The line continues on the next row (soft wrap).",
+            "type": "boolean"
+          },
+          "y": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "y"
+        ],
+        "type": "object"
+      },
       "ListResult": {
         "properties": {
           "terminals": {
@@ -509,6 +651,28 @@
           "num_lock"
         ],
         "type": "string"
+      },
+      "Modes": {
+        "description": "What the program has asked of the terminal. Kitty keyboard flags and the mouse format\nare not here: the core encodes input.",
+        "properties": {
+          "alternate_screen": {
+            "type": "boolean"
+          },
+          "bracketed_paste": {
+            "type": "boolean"
+          },
+          "focus": {
+            "type": "boolean"
+          },
+          "mouse": {
+            "description": "Some mouse tracking is on: clicks and the wheel go to the program, not to selection\nand scrollback.",
+            "type": "boolean"
+          },
+          "reverse_video": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
       },
       "MouseAction": {
         "description": "A drag is `motion` with the button held; a wheel step is `press` of a `wheel_*` button.",
@@ -639,11 +803,188 @@
         "description": "A color as `#rrggbb`.",
         "type": "string"
       },
+      "Role": {
+        "description": "How a connection takes part in a terminal.",
+        "oneOf": [
+          {
+            "const": "control",
+            "description": "May resize. The control viewer that most recently typed or got focus decides the size.",
+            "type": "string"
+          },
+          {
+            "const": "observe",
+            "description": "Sees the screen and never affects the size.",
+            "type": "string"
+          }
+        ]
+      },
+      "Run": {
+        "description": "Cells with the same style next to each other. Every cell is `width` columns wide\nand one character, unless `cluster` is set: then `text` is the characters of one cell.\nThe core decides what a cell is, so clients never measure text.",
+        "properties": {
+          "bg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blink": {
+            "type": "boolean"
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "cluster": {
+            "type": "boolean"
+          },
+          "faint": {
+            "type": "boolean"
+          },
+          "fg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inverse": {
+            "description": "Foreground and background are not swapped here; the client does it.",
+            "type": "boolean"
+          },
+          "invisible": {
+            "type": "boolean"
+          },
+          "italic": {
+            "type": "boolean"
+          },
+          "link": {
+            "description": "The OSC 8 hyperlink the text belongs to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overline": {
+            "type": "boolean"
+          },
+          "strikethrough": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "underline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Underline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "underline_color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "description": "Columns per cell: 1, or 2 for wide characters such as CJK and emoji.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "ScreenParams": {
+        "description": "The `terminal.screen` notification: the screen of a terminal, or what changed on it.",
+        "properties": {
+          "colors": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColorOverrides"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always there on a full screen; otherwise only when it changed."
+          },
+          "full": {
+            "description": "Start from an empty screen of this size. Without it, only the listed rows change.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "description": "Each line replaces the row at `y`. A full screen leaves out empty rows.",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "type": "array"
+          },
+          "modes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Modes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
       "StartParams": {
         "properties": {
           "cols": {
             "default": null,
-            "description": "Both or neither. Without them the terminal gets the size the last one had, else 80x24.",
+            "description": "Both or neither. Without them the terminal gets the size the last terminal was given (at start or by a resize), else 80x24.",
             "format": "uint16",
             "maximum": 65535,
             "minimum": 0,
@@ -755,6 +1096,16 @@
           "started"
         ],
         "type": "object"
+      },
+      "Underline": {
+        "enum": [
+          "single",
+          "double",
+          "curly",
+          "dotted",
+          "dashed"
+        ],
+        "type": "string"
       }
     }
   },
@@ -806,7 +1157,7 @@
           "required": false,
           "schema": {
             "default": null,
-            "description": "Both or neither. Without them the terminal gets the size the last one had, else 80x24.",
+            "description": "Both or neither. Without them the terminal gets the size the last terminal was given (at start or by a resize), else 80x24.",
             "format": "uint16",
             "maximum": 65535,
             "minimum": 0,
@@ -1061,7 +1412,63 @@
           "$ref": "#/components/schemas/Empty"
         }
       }
+    },
+    {
+      "description": "Start watching a terminal with a role. Attaching again changes the role.",
+      "name": "terminal.attach",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "role",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Stop watching a terminal. Not an error when the connection was not attached.",
+      "name": "terminal.detach",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Empty"
+        }
+      }
     }
   ],
-  "openrpc": "1.3.2"
+  "openrpc": "1.3.2",
+  "x-notifications": [
+    {
+      "description": "The screen of an attached terminal: all of it, or the rows that changed since the last one.",
+      "name": "terminal.screen",
+      "params": {
+        "$ref": "#/components/schemas/ScreenParams"
+      }
+    }
+  ]
 }

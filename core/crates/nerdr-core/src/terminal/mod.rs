@@ -2,10 +2,13 @@ pub mod display;
 mod input;
 mod keys;
 pub mod pty;
+mod render;
 mod stop;
 mod thread;
+mod tick;
 pub mod vt;
 
+use crate::screen::Frame;
 use display::Display;
 use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::terminal::Exit;
@@ -30,11 +33,14 @@ pub enum Command {
         rows: u16,
     },
     Display(Arc<Display>),
+    /// Make a `Frame` per tick while someone watches, and none otherwise.
+    Watch(bool),
     Stop,
     Exited(Exit),
 }
 
 pub enum Event {
+    Screen(Arc<Frame>),
     Exited(Exit),
     Gone,
 }

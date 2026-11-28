@@ -2,6 +2,7 @@ use crate::dirs;
 use crate::env;
 use crate::hub::{ConnId, Hub, HubMsg, Outgoing};
 use crate::log;
+use crate::outlet::{flush, Sent, Slots};
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{paths, ErrorKind, RpcError};
 use serde_json::Value;
@@ -13,6 +14,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
 
 /// A client that never sends a newline must not be able to fill the memory.
@@ -178,10 +180,12 @@ fn serve(conn: ConnId, stream: UnixStream, hub: Sender<HubMsg>) {
         return;
     };
     let (out, out_rx) = channel();
+    let slots = Arc::new(Slots::default());
     if hub
         .send(HubMsg::Connected {
             conn,
             out: out.clone(),
+            slots: slots.clone(),
         })
         .is_err()
     {
@@ -190,7 +194,7 @@ fn serve(conn: ConnId, stream: UnixStream, hub: Sender<HubMsg>) {
     log::line(format!("connection {conn} opened"));
     let writer = thread::Builder::new()
         .name(format!("conn-{conn}-w"))
-        .spawn(move || write_loop(write_half, out_rx));
+        .spawn(move || write_loop(write_half, out_rx, &slots));
     if writer.is_ok() {
         read_loop(conn, stream, &hub, &out);
     }
@@ -246,21 +250,27 @@ fn reply_error(out: &Sender<Outgoing>, id: Value, kind: ErrorKind, message: &str
     }));
 }
 
-fn write_loop(stream: UnixStream, rx: Receiver<Outgoing>) {
+fn write_loop(stream: UnixStream, rx: Receiver<Outgoing>, slots: &Slots) {
     let mut out = BufWriter::new(&stream);
+    let mut sent = Sent::new();
     while let Ok(first) = rx.recv() {
+        // Before the replies are drained: a screen taken here was put after the reply that
+        // precedes it was queued, so the drain below always finds that reply.
+        let pending = slots.take();
         let mut next = Some(first);
-        while let Some(Outgoing::Response(response)) = next {
-            let written = serde_json::to_writer(&mut out, &response)
-                .map_err(std::io::Error::from)
-                .and_then(|()| out.write_all(b"\n"));
-            if written.is_err() {
-                let _ = stream.shutdown(Shutdown::Both);
-                return;
+        while let Some(message) = next {
+            if let Outgoing::Response(response) = message {
+                let written = serde_json::to_writer(&mut out, &response)
+                    .map_err(std::io::Error::from)
+                    .and_then(|()| out.write_all(b"\n"));
+                if written.is_err() {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    return;
+                }
             }
             next = rx.try_recv().ok();
         }
-        if out.flush().is_err() {
+        if flush(pending, &mut sent, &mut out).is_err() || out.flush().is_err() {
             let _ = stream.shutdown(Shutdown::Both);
             return;
         }

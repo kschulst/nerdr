@@ -1,10 +1,11 @@
 use crate::log;
+use crate::outlet::{Outlet, Slots};
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    Discover, DisplaySet, Empty, Hello, HelloResult, Method, TerminalGet, TerminalInput,
-    TerminalList, TerminalRead, TerminalResize, TerminalStart, TerminalStop, METHODS,
-    PROTOCOL_VERSION,
+    Discover, DisplaySet, Empty, Hello, HelloResult, Method, TerminalAttach, TerminalDetach,
+    TerminalGet, TerminalInput, TerminalList, TerminalRead, TerminalResize, TerminalStart,
+    TerminalStop, METHODS, PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
@@ -14,19 +15,34 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 
 pub type ConnId = u64;
 
 pub enum HubMsg {
-    Connected { conn: ConnId, out: Sender<Outgoing> },
-    Request { conn: ConnId, request: Request },
-    Disconnected { conn: ConnId },
-    Terminal { id: u64, event: Event },
+    Connected {
+        conn: ConnId,
+        out: Sender<Outgoing>,
+        slots: Arc<Slots>,
+    },
+    Request {
+        conn: ConnId,
+        request: Request,
+    },
+    Disconnected {
+        conn: ConnId,
+    },
+    Terminal {
+        id: u64,
+        event: Event,
+    },
     Signal(i32),
 }
 
 pub enum Outgoing {
     Response(Response),
+    /// The connection's `Slots` have screens to send.
+    Screens,
 }
 
 /// Movable, so a terminal thread or a waiting call can answer later without
@@ -59,6 +75,7 @@ impl Responder {
 
 struct Conn {
     out: Sender<Outgoing>,
+    outlet: Outlet,
     greeted: bool,
 }
 
@@ -78,10 +95,11 @@ impl Hub {
 
     pub fn handle(&mut self, msg: HubMsg) {
         match msg {
-            HubMsg::Connected { conn, out } => {
+            HubMsg::Connected { conn, out, slots } => {
                 self.conns.insert(
                     conn,
                     Conn {
+                        outlet: Outlet::new(slots, out.clone()),
                         out,
                         greeted: false,
                     },
@@ -96,6 +114,7 @@ impl Hub {
             }
             HubMsg::Disconnected { conn } => {
                 self.conns.remove(&conn);
+                self.terminals.disconnect(conn);
             }
             HubMsg::Terminal { id, event } => self.terminals.event(id, event),
             HubMsg::Signal(signal) => {
@@ -149,15 +168,28 @@ impl Hub {
             },
             DisplaySet::NAME => reply.send(
                 params_of::<DisplaySet>(params)
-                    .and_then(|p| self.terminals.set_display(p))
+                    .and_then(|p| self.terminals.set_display(conn, p))
                     .map(|()| Empty {}),
             ),
-            TerminalResize::NAME => reply
-                .send(params_of::<TerminalResize>(params).and_then(|p| self.terminals.resize(p))),
+            TerminalResize::NAME => reply.send(
+                params_of::<TerminalResize>(params).and_then(|p| self.terminals.resize(conn, p)),
+            ),
             TerminalInput::NAME => match params_of::<TerminalInput>(params) {
-                Ok(p) => self.terminals.input(p, reply),
+                Ok(p) => self.terminals.input(conn, p, reply),
                 Err(e) => reply.send::<()>(Err(e)),
             },
+            TerminalAttach::NAME => match params_of::<TerminalAttach>(params) {
+                Ok(p) => {
+                    let outlet = self.conns[&conn].outlet.clone();
+                    self.terminals.attach(conn, outlet, p, reply)
+                }
+                Err(e) => reply.send::<()>(Err(e)),
+            },
+            TerminalDetach::NAME => reply.send(
+                params_of::<TerminalDetach>(params)
+                    .and_then(|p| self.terminals.detach(conn, p))
+                    .map(|()| Empty {}),
+            ),
             TerminalStop::NAME => match params_of::<TerminalStop>(params) {
                 Ok(p) => self.terminals.stop(p, reply),
                 Err(e) => reply.send::<()>(Err(e)),
@@ -229,7 +261,11 @@ mod tests {
         fn new() -> Client {
             let mut hub = Hub::new(PathBuf::from("/nonexistent.sock"), channel().0);
             let (out, rx) = channel();
-            hub.handle(HubMsg::Connected { conn: 1, out });
+            hub.handle(HubMsg::Connected {
+                conn: 1,
+                out,
+                slots: Arc::default(),
+            });
             Client { hub, conn: 1, rx }
         }
 
@@ -248,7 +284,9 @@ mod tests {
 
         fn call(&mut self, method: &str, params: Value) -> Outcome {
             self.send(Some(json!(7)), method, params);
-            let Outgoing::Response(r) = self.rx.try_recv().expect("a reply");
+            let Ok(Outgoing::Response(r)) = self.rx.try_recv() else {
+                panic!("expected a reply");
+            };
             assert_eq!(r.id, json!(7));
             r.outcome
         }

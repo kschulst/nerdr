@@ -4,10 +4,12 @@ use common::{Kill, Scratch};
 use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent, Mod};
 use nerdr_core_protocol::methods::{
-    DisplaySet, Empty, TerminalGet, TerminalInput, TerminalList, TerminalRead, TerminalResize,
-    TerminalStart, TerminalStop,
+    DisplaySet, Empty, TerminalAttach, TerminalGet, TerminalInput, TerminalList, TerminalRead,
+    TerminalResize, TerminalStart, TerminalStop,
 };
-use nerdr_core_protocol::terminal::{IdParams, ReadParams, ResizeParams, StartParams, Terminal};
+use nerdr_core_protocol::terminal::{
+    AttachParams, IdParams, ReadParams, ResizeParams, Role, StartParams, Terminal,
+};
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -393,6 +395,10 @@ fn a_terminal_does_not_inherit_the_cores_blocked_signals() {
 }
 
 fn resize(c: &mut Core, id: &str, cols: u16, rows: u16) -> Result<Terminal, Error> {
+    c.conn.call::<TerminalAttach>(&AttachParams {
+        id: id.into(),
+        role: Role::Control,
+    })?;
     c.conn.call::<TerminalResize>(&ResizeParams {
         id: id.into(),
         cols,

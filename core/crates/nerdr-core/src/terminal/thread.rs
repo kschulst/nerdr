@@ -1,10 +1,13 @@
 use super::pty::{self, Group};
 use super::stop::{Step, Stopping};
+use super::tick::{Tick, Ticker};
 use super::vt::Vt;
 use super::{Command, Event};
+use crate::screen::Frame;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::Arc;
 use std::time::Instant;
 
 const READ_CHUNK: usize = 64 * 1024;
@@ -18,6 +21,10 @@ struct Terminal {
     cols: u16,
     rows: u16,
     cell_px: (u32, u32),
+    watching: bool,
+    ticker: Ticker,
+    /// The last frame sent, so a tick that changed nothing sends nothing.
+    sent: Option<Arc<Frame>>,
 }
 
 enum Read {
@@ -43,6 +50,9 @@ pub fn run(
         cols,
         rows,
         cell_px,
+        watching: false,
+        ticker: Ticker::default(),
+        sent: None,
     };
     let mut stopping: Option<Stopping> = None;
 
@@ -56,11 +66,17 @@ pub fn run(
             match command {
                 Command::Read { lines, reply } => reply(t.vt.text(lines)),
                 Command::Resize { cols, rows } => t.resize(cols, rows),
+                Command::Watch(on) => {
+                    t.watching = on;
+                    t.sent = None;
+                    t.ticker.touch();
+                }
                 Command::Display(display) => {
                     t.cell_px = display.cell_px;
                     let replies = t.vt.set_display(&display);
                     t.out.append(replies);
                     t.set_pty_size();
+                    t.ticker.touch();
                 }
                 Command::Input { events, reply } => {
                     let result = t.vt.input(&events);
@@ -96,6 +112,13 @@ pub fn run(
         }
 
         t.write_out();
+        if t.watching {
+            match t.ticker.due(Instant::now()) {
+                Tick::Now => t.send_frame(&mut notify),
+                Tick::Wait(d) => timeout = poll_timeout(timeout, d.as_millis() as i32 + 1),
+                Tick::Idle => {}
+            }
+        }
         let mut fds = [
             libc::pollfd {
                 fd: wake.as_raw_fd(),
@@ -133,7 +156,21 @@ impl Terminal {
         (self.cols, self.rows) = (cols, rows);
         let replies = self.vt.resize(cols, rows);
         self.out.append(replies);
+        self.ticker.touch();
         self.set_pty_size();
+    }
+
+    fn send_frame(&mut self, notify: &mut impl FnMut(Event)) {
+        let frame = self.vt.frame(Instant::now());
+        // An open hold has no output to wake the loop when its deadline passes.
+        if self.vt.holding() {
+            self.ticker.touch();
+        }
+        if self.sent.as_ref().is_some_and(|s| Arc::ptr_eq(s, &frame)) {
+            return;
+        }
+        self.sent = Some(frame.clone());
+        notify(Event::Screen(frame));
     }
 
     fn set_pty_size(&self) {
@@ -152,6 +189,7 @@ impl Terminal {
         if n > 0 {
             let replies = self.vt.feed(&buf[..n as usize]);
             self.out.append(replies);
+            self.ticker.touch();
             return Read::Data;
         }
         // EIO is how a closed slave looks on Linux; macOS reads 0.
@@ -190,6 +228,15 @@ impl Terminal {
                 return;
             }
         }
+    }
+}
+
+/// Poll's timeout is -1 for none, so the smaller of two means the smaller non-negative one.
+fn poll_timeout(current: i32, wanted: i32) -> i32 {
+    if current < 0 {
+        wanted
+    } else {
+        current.min(wanted)
     }
 }
 

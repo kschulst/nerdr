@@ -68,9 +68,12 @@ impl Running {
     }
 
     fn exit(&self) -> Exit {
-        match self.events.recv_timeout(Duration::from_secs(5)).unwrap() {
-            Event::Exited(exit) => exit,
-            Event::Gone => panic!("gone before exit"),
+        loop {
+            match self.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Exited(exit) => return exit,
+                Event::Gone => panic!("gone before exit"),
+                Event::Screen(_) => {}
+            }
         }
     }
 
@@ -273,4 +276,71 @@ fn the_leader_stays_unreaped_until_the_terminal_is_gone() {
     t.handle.send(Command::Stop);
     t.wait_gone();
     assert_eq!(waitable(&mut info), -1, "reaped once the terminal is gone");
+}
+
+fn first_row(frame: &Frame) -> String {
+    frame.lines[0]
+        .runs
+        .iter()
+        .map(|r| r.text.as_str())
+        .collect()
+}
+
+fn next_screen(r: &Running, wait: Duration) -> Option<Arc<Frame>> {
+    let end = Instant::now() + wait;
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        match r.events.recv_timeout(left) {
+            Ok(Event::Screen(frame)) => return Some(frame),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+#[test]
+fn a_watched_terminal_sends_its_screen_and_then_only_when_it_changes() {
+    let r = start_sh("echo hello; sleep 30");
+    r.wait_for_text("hello");
+    r.handle.send(Command::Watch(true));
+    let frame = next_screen(&r, Duration::from_secs(5)).expect("a screen");
+    assert_eq!(first_row(&frame), "hello");
+    assert!(next_screen(&r, Duration::from_millis(200)).is_none());
+    r.handle.send(Command::Stop);
+    r.wait_gone();
+}
+
+#[test]
+fn a_terminal_nobody_watches_sends_no_screens() {
+    let r = start_sh("echo hello; sleep 30");
+    r.wait_for_text("hello");
+    assert!(next_screen(&r, Duration::from_millis(200)).is_none());
+    r.handle.send(Command::Watch(true));
+    assert!(next_screen(&r, Duration::from_secs(5)).is_some());
+    r.handle.send(Command::Watch(false));
+    r.handle.send(Command::Stop);
+    r.wait_gone();
+}
+
+#[test]
+fn a_flood_gives_fewer_screens_than_ticks_and_the_last_one_is_whole() {
+    let r = start_sh("seq 1 3000; sleep 30");
+    r.handle.send(Command::Watch(true));
+    r.wait_for_text("3000");
+    let mut last = None;
+    let mut count = 0;
+    while let Some(frame) = next_screen(&r, Duration::from_millis(200)) {
+        last = Some(frame);
+        count += 1;
+    }
+    let last = last.expect("a screen");
+    assert!(count < 200, "{count} screens");
+    let text: Vec<String> = last
+        .lines
+        .iter()
+        .map(|l| l.runs.iter().map(|r| r.text.as_str()).collect())
+        .collect();
+    assert!(text.iter().any(|l| l == "3000"), "{text:?}");
+    r.handle.send(Command::Stop);
+    r.wait_gone();
 }
