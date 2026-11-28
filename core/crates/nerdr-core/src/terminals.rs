@@ -340,13 +340,13 @@ impl Terminals {
             .iter()
             .any(takes_the_lead)
             .then(|| entry.viewers.activity(conn));
-        entry.handle.send(Command::Input {
-            events: params.events,
-            reply: Box::new(move |result| reply.send(result.map(|()| Empty {}).map_err(rpc_error))),
-        });
         if let Some(change) = change {
             self.apply(number, change);
         }
+        self.entries[&number].handle.send(Command::Input {
+            events: params.events,
+            reply: Box::new(move |result| reply.send(result.map(|()| Empty {}).map_err(rpc_error))),
+        });
     }
 
     pub fn stop(&mut self, params: IdParams, reply: Responder) {
@@ -371,7 +371,9 @@ impl Terminals {
                     for outlet in entry.outlets.values() {
                         outlet.put(number, frame.clone(), false);
                     }
-                    entry.latest = Some(frame);
+                    if !entry.viewers.is_empty() {
+                        entry.latest = Some(frame);
+                    }
                 }
             }
             Event::Gone => {

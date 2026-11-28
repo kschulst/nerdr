@@ -115,7 +115,13 @@ pub fn run(
         t.write_out();
         if t.watching {
             match t.ticker.due(Instant::now()) {
-                Tick::Now => t.send_frame(&mut notify),
+                Tick::Now => {
+                    t.send_frame(&mut notify);
+                    // An open hold touched the ticker again, and no output will wake the loop.
+                    if let Tick::Wait(d) = t.ticker.due(Instant::now()) {
+                        timeout = poll_timeout(timeout, d.as_millis() as i32 + 1);
+                    }
+                }
                 Tick::Wait(d) => timeout = poll_timeout(timeout, d.as_millis() as i32 + 1),
                 Tick::Idle => {}
             }
@@ -163,7 +169,6 @@ impl Terminal {
 
     fn send_frame(&mut self, notify: &mut impl FnMut(Event)) {
         let frame = self.vt.frame(Instant::now());
-        // An open hold has no output to wake the loop when its deadline passes.
         if self.vt.holding() {
             self.ticker.touch();
         }

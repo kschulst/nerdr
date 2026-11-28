@@ -273,6 +273,20 @@ fn typing_moves_the_lead_and_the_size_with_it() {
 }
 
 #[test]
+fn a_new_leader_has_its_size_before_the_key_that_gave_it_the_lead() {
+    let mut c = core();
+    let t = start(&mut c.conn, "read x; stty size; sleep 30");
+    let mut b = c.another();
+    attach(&mut c.conn, &t.id, Role::Control);
+    attach(&mut b, &t.id, Role::Control);
+    resize(&mut c.conn, &t.id, 100, 30).unwrap();
+    resize(&mut b, &t.id, 60, 20).unwrap();
+    type_text(&mut b, &t.id, "\n");
+    wait_for_text(&mut c.conn, &t.id, "20 60");
+    c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
+}
+
+#[test]
 fn input_from_an_observer_is_accepted_and_does_not_move_the_lead() {
     let mut c = core();
     let t = start(&mut c.conn, "read x; echo got-$x; sleep 30");
