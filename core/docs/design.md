@@ -183,11 +183,22 @@ The core sends screen state, not bytes.
 Clients send events; the core encodes them with libghostty, which knows the
 modes the program asked for.
 
-- `key {key, mods}` for keys that are not plain text
-- `text` for typed or IME-committed text
-- `paste` (bracketed when the program asked, newlines as the terminal does it)
-- `mouse` (press, release, drag, motion, wheel, with cell position)
-- `focus` (gained, lost)
+- `key {key, mods, action, text, unshifted}` for keys that are not plain text. `key`
+  is a W3C `KeyboardEvent.code` name (`Enter`, `KeyC`, `ArrowUp`), which clients
+  already have. `text` is what the key types on the user's layout, and `unshifted` the
+  character without modifiers (US layout by default).
+- `text` for typed or IME-committed text, written as UTF-8 and never bracketed
+- `paste` (bracketed when the program asked, newlines as the terminal does it). A
+  paste that could run commands is refused with `unsafe_paste`; the client asks the
+  user and sends it again with `allow_unsafe`.
+- `mouse` (press, release, motion, with cell position). A drag is `motion` with the
+  button held, a wheel step is `press` of a `wheel_*` button. Without mouse tracking
+  nothing is sent, so the wheel does not become arrow keys; it is scrollback in the
+  client.
+- `focus` (gained, lost), sent only when the program asked for focus reports
+
+A `terminal.input` call is all or nothing: if one event is refused, none is written.
+The reply means the events are queued for the PTY, not that the program read them.
 
 Images reach Claude Code without anything new: Ctrl+V makes Claude read the
 clipboard itself, and a dropped or pasted file path is a `paste`. That requires
@@ -216,7 +227,7 @@ streams or credit-based flow control.
   version. A mismatch is a clear error (`version`). Every other method except
   `rpc.discover` is refused until a `hello` has succeeded (`invalid_request`).
 - Errors: JSON-RPC error with `data.kind` (stable string, such as `not_found`,
-  `invalid`, `exited`) and `data.hint`.
+  `invalid`, `exited`, `unsafe_paste`) and `data.hint`.
 - An OpenRPC document is generated from the Rust types in
   `nerdr-core-protocol`, served by `rpc.discover`, and checked in under
   `schema/`. A test with `schemars` as a dev-dependency generates it and fails

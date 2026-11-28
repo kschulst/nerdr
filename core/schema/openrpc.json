@@ -153,6 +153,338 @@
         ],
         "type": "object"
       },
+      "InputEvent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/KeyEvent",
+            "properties": {
+              "type": {
+                "const": "key",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Typed or IME-committed text, written as UTF-8 and never bracketed.",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "const": "text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Bracketed when the program asked for it. Text that could run commands is\nrefused with `unsafe_paste` unless `allow_unsafe` is set.",
+            "properties": {
+              "allow_unsafe": {
+                "default": false,
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "const": "paste",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "type": "object"
+          },
+          {
+            "$ref": "#/components/schemas/MouseEvent",
+            "properties": {
+              "type": {
+                "const": "mouse",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Sent only to a program that asked for focus reports.",
+            "properties": {
+              "focused": {
+                "type": "boolean"
+              },
+              "type": {
+                "const": "focus",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "focused"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "InputParams": {
+        "properties": {
+          "events": {
+            "description": "Encoded in order. If one is refused, none of them is written.",
+            "items": {
+              "$ref": "#/components/schemas/InputEvent"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "events"
+        ],
+        "type": "object"
+      },
+      "Key": {
+        "enum": [
+          "Backquote",
+          "Backslash",
+          "BracketLeft",
+          "BracketRight",
+          "Comma",
+          "Digit0",
+          "Digit1",
+          "Digit2",
+          "Digit3",
+          "Digit4",
+          "Digit5",
+          "Digit6",
+          "Digit7",
+          "Digit8",
+          "Digit9",
+          "Equal",
+          "IntlBackslash",
+          "IntlRo",
+          "IntlYen",
+          "KeyA",
+          "KeyB",
+          "KeyC",
+          "KeyD",
+          "KeyE",
+          "KeyF",
+          "KeyG",
+          "KeyH",
+          "KeyI",
+          "KeyJ",
+          "KeyK",
+          "KeyL",
+          "KeyM",
+          "KeyN",
+          "KeyO",
+          "KeyP",
+          "KeyQ",
+          "KeyR",
+          "KeyS",
+          "KeyT",
+          "KeyU",
+          "KeyV",
+          "KeyW",
+          "KeyX",
+          "KeyY",
+          "KeyZ",
+          "Minus",
+          "Period",
+          "Quote",
+          "Semicolon",
+          "Slash",
+          "AltLeft",
+          "AltRight",
+          "Backspace",
+          "CapsLock",
+          "ContextMenu",
+          "ControlLeft",
+          "ControlRight",
+          "Enter",
+          "MetaLeft",
+          "MetaRight",
+          "ShiftLeft",
+          "ShiftRight",
+          "Space",
+          "Tab",
+          "Convert",
+          "KanaMode",
+          "NonConvert",
+          "Delete",
+          "End",
+          "Help",
+          "Home",
+          "Insert",
+          "PageDown",
+          "PageUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "ArrowUp",
+          "NumLock",
+          "Numpad0",
+          "Numpad1",
+          "Numpad2",
+          "Numpad3",
+          "Numpad4",
+          "Numpad5",
+          "Numpad6",
+          "Numpad7",
+          "Numpad8",
+          "Numpad9",
+          "NumpadAdd",
+          "NumpadBackspace",
+          "NumpadClear",
+          "NumpadClearEntry",
+          "NumpadComma",
+          "NumpadDecimal",
+          "NumpadDivide",
+          "NumpadEnter",
+          "NumpadEqual",
+          "NumpadMemoryAdd",
+          "NumpadMemoryClear",
+          "NumpadMemoryRecall",
+          "NumpadMemoryStore",
+          "NumpadMemorySubtract",
+          "NumpadMultiply",
+          "NumpadParenLeft",
+          "NumpadParenRight",
+          "NumpadSubtract",
+          "NumpadSeparator",
+          "NumpadUp",
+          "NumpadDown",
+          "NumpadRight",
+          "NumpadLeft",
+          "NumpadBegin",
+          "NumpadHome",
+          "NumpadEnd",
+          "NumpadInsert",
+          "NumpadDelete",
+          "NumpadPageUp",
+          "NumpadPageDown",
+          "Escape",
+          "F1",
+          "F2",
+          "F3",
+          "F4",
+          "F5",
+          "F6",
+          "F7",
+          "F8",
+          "F9",
+          "F10",
+          "F11",
+          "F12",
+          "F13",
+          "F14",
+          "F15",
+          "F16",
+          "F17",
+          "F18",
+          "F19",
+          "F20",
+          "F21",
+          "F22",
+          "F23",
+          "F24",
+          "F25",
+          "Fn",
+          "FnLock",
+          "PrintScreen",
+          "ScrollLock",
+          "Pause",
+          "BrowserBack",
+          "BrowserFavorites",
+          "BrowserForward",
+          "BrowserHome",
+          "BrowserRefresh",
+          "BrowserSearch",
+          "BrowserStop",
+          "Eject",
+          "LaunchApp1",
+          "LaunchApp2",
+          "LaunchMail",
+          "MediaPlayPause",
+          "MediaSelect",
+          "MediaStop",
+          "MediaTrackNext",
+          "MediaTrackPrevious",
+          "Power",
+          "Sleep",
+          "AudioVolumeDown",
+          "AudioVolumeMute",
+          "AudioVolumeUp",
+          "WakeUp",
+          "Copy",
+          "Cut",
+          "Paste"
+        ],
+        "type": "string"
+      },
+      "KeyAction": {
+        "enum": [
+          "press",
+          "repeat",
+          "release"
+        ],
+        "type": "string"
+      },
+      "KeyEvent": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/KeyAction",
+            "default": "press"
+          },
+          "key": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "mods": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Mod"
+            },
+            "type": "array"
+          },
+          "text": {
+            "default": null,
+            "description": "What the key types on the user's layout. Needed for Kitty's associated text and\nfor layouts that are not US.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unshifted": {
+            "default": null,
+            "description": "The key's character without modifiers. Defaults to the US layout's.",
+            "maxLength": 1,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
       "ListResult": {
         "properties": {
           "terminals": {
@@ -164,6 +496,85 @@
         },
         "required": [
           "terminals"
+        ],
+        "type": "object"
+      },
+      "Mod": {
+        "enum": [
+          "shift",
+          "ctrl",
+          "alt",
+          "super",
+          "caps_lock",
+          "num_lock"
+        ],
+        "type": "string"
+      },
+      "MouseAction": {
+        "description": "A drag is `motion` with the button held; a wheel step is `press` of a `wheel_*` button.",
+        "enum": [
+          "press",
+          "release",
+          "motion"
+        ],
+        "type": "string"
+      },
+      "MouseButton": {
+        "enum": [
+          "left",
+          "right",
+          "middle",
+          "wheel_up",
+          "wheel_down",
+          "wheel_left",
+          "wheel_right",
+          "back",
+          "forward"
+        ],
+        "type": "string"
+      },
+      "MouseEvent": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/MouseAction"
+          },
+          "button": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MouseButton"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Absent for motion with no button held."
+          },
+          "col": {
+            "description": "0-based cell on the visible screen.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mods": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Mod"
+            },
+            "type": "array"
+          },
+          "row": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "col",
+          "row"
         ],
         "type": "object"
       },
@@ -617,6 +1028,37 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Keys, text, paste, mouse and focus, encoded for the modes the program asked for.",
+      "name": "terminal.input",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "events",
+          "required": true,
+          "schema": {
+            "description": "Encoded in order. If one is refused, none of them is written.",
+            "items": {
+              "$ref": "#/components/schemas/InputEvent"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Empty"
         }
       }
     }

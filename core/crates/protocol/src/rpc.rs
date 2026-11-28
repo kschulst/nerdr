@@ -73,6 +73,8 @@ pub enum ErrorKind {
     Invalid,
     NotFound,
     Exited,
+    /// A paste that could run commands, refused until the client sets `allow_unsafe`.
+    UnsafePaste,
     Version,
     Internal,
     /// A kind from a newer core.

@@ -1,5 +1,6 @@
 pub mod connection;
 pub mod display;
+pub mod input;
 pub mod methods;
 pub mod paths;
 pub mod rpc;

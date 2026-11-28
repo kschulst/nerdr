@@ -1,4 +1,5 @@
 use crate::display::DisplaySetParams;
+use crate::input::InputParams;
 use crate::terminal::{
     IdParams, ListResult, ReadParams, ReadResult, ResizeParams, StartParams, Terminal,
 };
@@ -60,6 +61,8 @@ methods! {
     DisplaySet "display.set": DisplaySetParams => Empty;
     /// Set a terminal's size. The program gets SIGWINCH.
     TerminalResize "terminal.resize": ResizeParams => Terminal;
+    /// Keys, text, paste, mouse and focus, encoded for the modes the program asked for.
+    TerminalInput "terminal.input": InputParams => Empty;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -2,9 +2,10 @@ mod common;
 
 use common::{Kill, Scratch};
 use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
+use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent, Mod};
 use nerdr_core_protocol::methods::{
-    DisplaySet, Empty, TerminalGet, TerminalList, TerminalRead, TerminalResize, TerminalStart,
-    TerminalStop,
+    DisplaySet, Empty, TerminalGet, TerminalInput, TerminalList, TerminalRead, TerminalResize,
+    TerminalStart, TerminalStop,
 };
 use nerdr_core_protocol::terminal::{IdParams, ReadParams, ResizeParams, StartParams, Terminal};
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
@@ -504,4 +505,86 @@ fn display_set_refuses_a_palette_of_more_than_256_colors() {
     display.colors.palette = vec![Rgb { r: 0, g: 0, b: 0 }; 257];
     let error = c.conn.call::<DisplaySet>(&display).unwrap_err();
     assert_eq!(kind(error), ErrorKind::Invalid);
+}
+
+fn key(key: Key, mods: &[Mod]) -> InputEvent {
+    InputEvent::Key(KeyEvent {
+        key,
+        mods: mods.to_vec(),
+        action: KeyAction::Press,
+        text: None,
+        unshifted: None,
+    })
+}
+
+impl Core {
+    fn input(&mut self, id: &str, events: Vec<InputEvent>) -> Result<Empty, Error> {
+        let params = InputParams {
+            id: id.into(),
+            events,
+        };
+        self.conn.call::<TerminalInput>(&params)
+    }
+}
+
+#[test]
+fn ctrl_c_kills_the_foreground_program() {
+    let mut core = core();
+    let id = core.start(&["sh", "-c", "echo ready; sleep 30"]).id;
+    core.wait_for_text(&id, "ready");
+    core.input(&id, vec![key(Key::KeyC, &[Mod::Ctrl])]).unwrap();
+    let t = core.wait_for_exit(&id);
+    let exit = t.exit.unwrap();
+    assert!(
+        exit.signal == Some(libc::SIGINT) || exit.code == Some(130),
+        "{exit:?}"
+    );
+}
+
+#[test]
+fn text_and_enter_reach_the_program() {
+    let mut core = core();
+    let id = core.start(&["sh", "-c", "read l; echo got:$l"]).id;
+    let events = vec![
+        InputEvent::Text { text: "hei".into() },
+        key(Key::Enter, &[]),
+    ];
+    core.input(&id, events).unwrap();
+    core.wait_for_text(&id, "got:hei");
+}
+
+#[test]
+fn a_refused_paste_gets_its_own_error_and_a_retry_with_allow_unsafe_goes_through() {
+    let mut core = core();
+    let id = core.start(&["sh", "-c", "read l; echo got:$l"]).id;
+    let paste = |allow_unsafe| InputEvent::Paste {
+        text: "a\nb".into(),
+        allow_unsafe,
+    };
+    let err = core.input(&id, vec![paste(false)]).unwrap_err();
+    assert_eq!(kind(err), ErrorKind::UnsafePaste);
+    core.input(&id, vec![paste(true)]).unwrap();
+    core.wait_for_text(&id, "got:a");
+}
+
+#[test]
+fn input_to_an_exited_terminal_is_exited_and_to_an_unknown_one_not_found() {
+    let mut core = core();
+    let id = core.start(&["true"]).id;
+    core.wait_for_exit(&id);
+    let err = core.input(&id, vec![key(Key::Enter, &[])]).unwrap_err();
+    assert_eq!(kind(err), ErrorKind::Exited);
+    let err = core.input("t99", vec![]).unwrap_err();
+    assert_eq!(kind(err), ErrorKind::NotFound);
+}
+
+#[test]
+fn a_bad_key_name_is_invalid() {
+    let mut core = core();
+    let id = core.start(&["sleep", "30"]).id;
+    let bad = serde_json::json!({"id": id, "events": [{"type": "key", "key": "enter"}]});
+    match core.conn.request("terminal.input", bad) {
+        Err(Error::Rpc(e)) => assert_eq!(e.data.kind, ErrorKind::Invalid),
+        other => panic!("{other:?}"),
+    }
 }
