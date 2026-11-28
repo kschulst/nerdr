@@ -38,9 +38,14 @@ pub fn socket_path() -> Result<PathBuf, PathError> {
     resolve(&|k| std::env::var_os(k), unsafe { getuid() })
 }
 
-fn resolve(env: &dyn Fn(&str) -> Option<OsString>, uid: u32) -> Result<PathBuf, PathError> {
-    let get = |k: &str| env(k).filter(|v| !v.is_empty());
-    let session = match get("NERDR_CORE_SESSION") {
+/// Validated here so the state directory and the socket never disagree about
+/// which names are allowed.
+pub fn session() -> Result<String, PathError> {
+    session_from(&|k| std::env::var_os(k))
+}
+
+fn session_from(env: &dyn Fn(&str) -> Option<OsString>) -> Result<String, PathError> {
+    let session = match env("NERDR_CORE_SESSION").filter(|v| !v.is_empty()) {
         Some(s) => s.to_string_lossy().into_owned(),
         None => "default".to_string(),
     };
@@ -49,9 +54,16 @@ fn resolve(env: &dyn Fn(&str) -> Option<OsString>, uid: u32) -> Result<PathBuf, 
         && session
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
-    if !valid {
-        return Err(PathError::BadSession(session));
+    if valid {
+        Ok(session)
+    } else {
+        Err(PathError::BadSession(session))
     }
+}
+
+fn resolve(env: &dyn Fn(&str) -> Option<OsString>, uid: u32) -> Result<PathBuf, PathError> {
+    let get = |k: &str| env(k).filter(|v| !v.is_empty());
+    let session = session_from(env)?;
     let file = format!("{session}.sock");
     let path = if let Some(p) = get("NERDR_CORE_SOCKET") {
         PathBuf::from(p)
@@ -126,6 +138,15 @@ mod tests {
             path(&[("NERDR_CORE_SOCKET", &with_len(104))]),
             Err(PathError::TooLong(_))
         ));
+    }
+
+    #[test]
+    fn session_defaults_and_validates_like_the_socket_path() {
+        let env = |k: &str| (k == "NERDR_CORE_SESSION").then(|| OsString::from("work"));
+        assert_eq!(session_from(&env), Ok("work".to_string()));
+        assert_eq!(session_from(&|_| None), Ok("default".to_string()));
+        let bad = |_: &str| Some(OsString::from("a/b"));
+        assert_eq!(session_from(&bad), Err(PathError::BadSession("a/b".into())));
     }
 
     #[test]

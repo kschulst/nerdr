@@ -33,14 +33,19 @@ decision changes, and say why in the commit.
 ## Architecture
 
 ```
-terminal thread (one per terminal)    hub (one thread)               client thread (one per connection)
+terminal thread (one per terminal)    hub (one thread)               reader thread (one per connection)
  · owns the PTY and its libghostty     · terminals, labels, status     · reads JSON lines → hub
-   terminal                            · routes requests               · writes replies and events
- · poll() on the PTY fd and a          · fans events out to            · holds a "latest screen" slot per
-   command channel                       subscribers                     attached terminal, not a queue
- · parses output, answers queries
+   terminal                            · routes requests               writer thread (one per connection)
+ · poll() on the PTY fd and a          · fans events out to            · writes replies and events
+   command channel                       subscribers                   · holds a "latest screen" slot per
+ · parses output, answers queries                                        attached terminal, not a queue
  · produces changed rows per tick
 ```
+
+- A connection has a reader and a writer because one thread cannot wait for a
+  request and write events at the same time. The hub never writes to a socket;
+  it sends to the writer's channel, so a slow client cannot stall it. A reply
+  can come later and from another thread (`terminal.wait`, `terminal.read`).
 
 - Plain threads and channels, no async runtime. `libc` gives `openpty`, `poll`,
   `waitpid`.
@@ -185,7 +190,8 @@ herdr-core's line mode; no binary frames, because screen state needs no byte
 streams or credit-based flow control.
 
 - `hello {version}` first; the reply has the protocol version and the core's
-  version. A mismatch is a clear error.
+  version. A mismatch is a clear error (`version`). Every other method except
+  `rpc.discover` is refused until a `hello` has succeeded (`invalid_request`).
 - Errors: JSON-RPC error with `data.kind` (stable string, such as `not_found`,
   `invalid`, `exited`) and `data.hint`.
 - An OpenRPC document is generated from the Rust types in
@@ -231,7 +237,14 @@ call, and `--json` prints the result.
 - Socket: `NERDR_CORE_SOCKET` if set; else `$XDG_RUNTIME_DIR/nerdr-core/<session>.sock`;
   else `/tmp/nerdr-core-<uid>/<session>.sock` in a `0700` directory.
 - Session: `NERDR_CORE_SESSION`, default `default`.
-- State and logs: `~/.local/state/nerdr-core/<session>/`.
+- State and logs: `$XDG_STATE_HOME/nerdr-core/<session>/` when `XDG_STATE_HOME`
+  is absolute, else `~/.local/state/nerdr-core/<session>/`. The log is `core.log`;
+  the previous one is kept as `core.log.old`. The core's stdout and stderr go
+  there, so panics are logged too.
+- Lock: `<socket>.lock`, held for the life of the core. A second core on the
+  same socket exits with code 1; with the lock held, an existing socket file is
+  stale and is replaced. The socket's directory must be ours with mode `0700`,
+  or the core refuses to start.
 - Keep socket paths short: macOS allows 104 bytes.
 - `socket_path()` lives in `nerdr-core-protocol`, so every client finds the
   socket by the same rule (nerdr-app's copy of herdr-core's rule drifted).
@@ -239,7 +252,11 @@ call, and `--json` prints the result.
 ## Lifecycle
 
 - Version 1: a client (nerdr, or any `nerdr-core` CLI command) starts the core in
-  the background when it is not running, with the cleaned environment.
+  the background when it is not running, with the cleaned environment. It runs
+  `nerdr-core server` in its own session (`setsid`) so closing the client's
+  terminal does not kill it, with `/` as working directory so it does not hold
+  a directory that is later deleted. The core cleans its own environment, so
+  one started by hand is clean too.
 - Later: a LaunchAgent, once terminals live in the core day to day.
 - Restarting the core ends its terminals in version 1. While this is an
   experiment, real work runs in tmux beside it.
