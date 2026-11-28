@@ -46,6 +46,11 @@ pub enum Cmd {
     Stop {
         id: String,
     },
+    /// Hidden: a test client that draws a terminal on the one it runs in.
+    View {
+        id: String,
+        control: bool,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,6 +67,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     let mut json = false;
     let mut lines = None;
     let mut enter = false;
+    let mut control = false;
     let mut positional: Vec<String> = Vec::new();
     let is_start = name == "start";
     let mut i = 0;
@@ -76,6 +82,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
         match arg {
             "--json" => json = true,
             "--enter" if name == "send" => enter = true,
+            "--control" if name == "view" => control = true,
             "--lines" if name == "read" => {
                 i += 1;
                 let Some(n) = rest.get(i).and_then(|n| n.parse().ok()) else {
@@ -134,6 +141,10 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
         "stop" => Cmd::Stop {
             id: one_id(positional)?,
         },
+        "view" => Cmd::View {
+            id: one_id(positional)?,
+            control,
+        },
         other => return usage(format!("unknown command {other}")),
     };
     Ok(Cli { json, cmd })
@@ -186,6 +197,9 @@ pub fn table(terminals: &[Terminal]) -> String {
 }
 
 pub fn run(cli: Cli) -> ExitCode {
+    if let Cmd::View { id, control } = &cli.cmd {
+        return crate::view::run(id, *control);
+    }
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => return fail(&format!("nerdr-core: {e}")),
@@ -238,7 +252,9 @@ fn println_json(value: &Value) {
 fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
     let Cli { json, cmd } = cli;
     match cmd {
-        Cmd::Server | Cmd::Version | Cmd::Help => unreachable!("handled before connecting"),
+        Cmd::Server | Cmd::Version | Cmd::Help | Cmd::View { .. } => {
+            unreachable!("handled before connecting")
+        }
         Cmd::Ls => {
             let value = conn.request(TerminalList::NAME, json!({}))?;
             if json {
@@ -392,6 +408,21 @@ mod tests {
         );
         assert!(parse(&words(&["send", "t1"])).is_err());
         assert!(parse(&words(&["send", "t1", "a", "b"])).is_err());
+    }
+
+    #[test]
+    fn view_takes_an_id_and_control() {
+        let view = |control| Cli {
+            json: false,
+            cmd: Cmd::View {
+                id: "t1".into(),
+                control,
+            },
+        };
+        assert_eq!(parsed("view t1"), view(false));
+        assert_eq!(parsed("view --control t1"), view(true));
+        assert!(parse(&args("view")).is_err());
+        assert!(parse(&args("ls --control")).is_err());
     }
 
     #[test]

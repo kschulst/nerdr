@@ -303,6 +303,9 @@ streams or credit-based flow control.
 is text and optionally Enter through `terminal.input`. Every command is one API
 call, and `--json` prints the result.
 
+`nerdr-core view <id> [--control]` is a hidden test client, not the `attach` from "Later": it
+draws a terminal's screen on the terminal it runs in, and takes no input.
+
 ## Paths
 
 - Socket: `NERDR_CORE_SOCKET` if set; else `$XDG_RUNTIME_DIR/nerdr-core/<session>.sock`;

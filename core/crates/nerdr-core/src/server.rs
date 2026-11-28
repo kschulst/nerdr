@@ -35,7 +35,7 @@ const STOP_SIGNALS: [i32; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
 /// Blocked before any thread starts, so every thread inherits the mask and only
 /// the `signals` thread receives them, through `sigwait`.
-fn stop_signal_set() -> libc::sigset_t {
+pub(crate) fn stop_signal_set() -> libc::sigset_t {
     // SAFETY: the set is initialised by sigemptyset before use.
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
