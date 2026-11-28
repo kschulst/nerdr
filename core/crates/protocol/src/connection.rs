@@ -56,7 +56,7 @@ pub struct Connection {
     next_id: u64,
     notifications: VecDeque<Notification>,
     /// Kept across calls so a read timeout in the middle of a line loses nothing.
-    partial: String,
+    partial: Vec<u8>,
 }
 
 impl Connection {
@@ -71,7 +71,7 @@ impl Connection {
             writer: stream,
             next_id: 1,
             notifications: VecDeque::new(),
-            partial: String::new(),
+            partial: Vec::new(),
         })
     }
 
@@ -129,10 +129,15 @@ impl Connection {
     }
 
     fn read_message(&mut self) -> Result<Message, Error> {
-        if self.reader.read_line(&mut self.partial)? == 0 {
+        if self.reader.read_until(b'\n', &mut self.partial)? == 0 {
             return Err(Error::Closed);
         }
-        let line = std::mem::take(&mut self.partial);
+        if self.partial.last() != Some(&b'\n') {
+            return Err(Error::Closed);
+        }
+        let bytes = std::mem::take(&mut self.partial);
+        let line = String::from_utf8(bytes)
+            .map_err(|e| Error::Protocol(format!("the core sent invalid UTF-8: {e}")))?;
         let value: Value = serde_json::from_str(&line)?;
         if value.get("method").is_some() && value.get("id").is_none() {
             Ok(Message::Notification(serde_json::from_value(value)?))

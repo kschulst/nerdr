@@ -150,3 +150,28 @@ fn waiting_for_a_notification_reports_a_closed_connection() {
     conn.request("x", serde_json::json!({})).ok();
     assert!(matches!(conn.notification(), Err(Error::Closed)));
 }
+
+#[test]
+fn a_timeout_in_the_middle_of_a_multibyte_character_loses_nothing() {
+    let (mut server, client) = UnixStream::pair().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let mut conn = Connection::new(client).unwrap();
+    let line =
+        "{\"jsonrpc\":\"2.0\",\"method\":\"terminal.screen\",\"params\":{\"text\":\"æøå\"}}\n";
+    let bytes = line.as_bytes();
+    let split = line.find('ø').unwrap() + 1;
+    server.write_all(&bytes[..split]).unwrap();
+    assert!(matches!(
+        conn.notification(),
+        Err(Error::Io(e)) if matches!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        )
+    ));
+    server.write_all(&bytes[split..]).unwrap();
+    let n = conn.notification().unwrap();
+    assert_eq!(n.method, "terminal.screen");
+    assert_eq!(n.params["text"], "æøå");
+}
