@@ -1,6 +1,6 @@
 use crate::dirs;
 use nerdr_core_protocol::{paths, Connection, Error};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -16,8 +16,14 @@ pub enum StartError {
     Path(String),
     Io(io::Error),
     Hello(Error),
-    Exited { status: String, log: PathBuf },
-    Timeout { log: PathBuf },
+    Exited {
+        status: String,
+        message: String,
+        log: PathBuf,
+    },
+    Timeout {
+        log: PathBuf,
+    },
 }
 
 impl std::fmt::Display for StartError {
@@ -26,7 +32,18 @@ impl std::fmt::Display for StartError {
             StartError::Path(e) => write!(f, "{e}"),
             StartError::Io(e) => write!(f, "{e}"),
             StartError::Hello(e) => write!(f, "hello failed: {e}"),
-            StartError::Exited { status, log } => write!(
+            StartError::Exited {
+                status,
+                message,
+                log,
+            } if !message.is_empty() => {
+                write!(
+                    f,
+                    "the core exited with {status} before listening: {message} (log: {})",
+                    log.display()
+                )
+            }
+            StartError::Exited { status, log, .. } => write!(
                 f,
                 "the core exited with {status} before listening; see {}",
                 log.display()
@@ -68,6 +85,7 @@ pub fn connect_or_start(exe: &Path) -> Result<(Connection, Option<Child>), Start
                 Ok(conn) => Ok((conn, Some(child))),
                 Err(_) => Err(StartError::Exited {
                     status: status.to_string(),
+                    message: read_stderr(&mut child),
                     log: log_path(),
                 }),
             };
@@ -79,6 +97,16 @@ pub fn connect_or_start(exe: &Path) -> Result<(Connection, Option<Child>), Start
         }
         std::thread::sleep(POLL_INTERVAL);
     }
+}
+
+/// The core's stderr is this pipe until it redirects to the log, so what it
+/// wrote before that is only here.
+fn read_stderr(child: &mut Child) -> String {
+    let mut text = String::new();
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = pipe.read_to_string(&mut text);
+    }
+    text.trim().to_string()
 }
 
 fn not_listening(e: &io::Error) -> bool {
@@ -110,7 +138,7 @@ fn spawn(exe: &Path) -> io::Result<Child> {
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     // SAFETY: setsid is async-signal-safe, which is what pre_exec requires.
     unsafe {
         command.pre_exec(|| {
