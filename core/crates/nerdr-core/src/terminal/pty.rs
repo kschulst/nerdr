@@ -11,11 +11,28 @@ pub struct Spec<'a> {
     pub cols: u16,
     pub rows: u16,
     pub env: &'a [(String, String)],
+    pub cell_px: (u32, u32),
 }
 
 pub struct Spawned {
     pub master: OwnedFd,
     pub pid: i32,
+}
+
+fn winsize(cols: u16, rows: u16, (cell_w, cell_h): (u32, u32)) -> libc::winsize {
+    let pixels = |cells: u16, cell: u32| (cells as u32 * cell).min(u16::MAX as u32) as u16;
+    libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: pixels(cols, cell_w),
+        ws_ypixel: pixels(rows, cell_h),
+    }
+}
+
+/// The OS sends SIGWINCH to the foreground group when the size changes.
+pub fn set_size(master: &OwnedFd, cols: u16, rows: u16, cell_px: (u32, u32)) {
+    let size = winsize(cols, rows, cell_px);
+    unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) };
 }
 
 fn cloexec(fd: &OwnedFd) {
@@ -24,12 +41,7 @@ fn cloexec(fd: &OwnedFd) {
 
 pub fn spawn(spec: &Spec) -> io::Result<Spawned> {
     let (mut master, mut slave) = (0, 0);
-    let mut size = libc::winsize {
-        ws_row: spec.rows,
-        ws_col: spec.cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
+    let mut size = winsize(spec.cols, spec.rows, spec.cell_px);
     let r = unsafe {
         libc::openpty(
             &mut master,
@@ -191,6 +203,7 @@ mod tests {
             cols: 80,
             rows: 24,
             env: &[],
+            cell_px: (0, 0),
         })
         .unwrap();
         let flags = unsafe { libc::fcntl(spawned.master.as_raw_fd(), libc::F_GETFD) };

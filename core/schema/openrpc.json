@@ -1,6 +1,89 @@
 {
   "components": {
     "schemas": {
+      "CellPx": {
+        "properties": {
+          "height": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "width": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "Colors": {
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Without a foreground and a background the core does not answer OSC 10 and 11."
+          },
+          "palette": {
+            "description": "Up to 256. Entry `i` replaces palette color `i`; the rest keep the default.",
+            "items": {
+              "$ref": "#/components/schemas/Rgb"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "DisplaySetParams": {
+        "properties": {
+          "cell_px": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CellPx"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size reports in pixels are 0 without it."
+          },
+          "colors": {
+            "$ref": "#/components/schemas/Colors",
+            "default": {},
+            "description": "Replaces the previous colors as a whole: a color left out is unset."
+          }
+        },
+        "type": "object"
+      },
       "Empty": {
         "type": "object"
       },
@@ -115,6 +198,35 @@
           "text"
         ],
         "type": "object"
+      },
+      "ResizeParams": {
+        "properties": {
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "Rgb": {
+        "description": "A color as `#rrggbb`.",
+        "type": "string"
       },
       "StartParams": {
         "properties": {
@@ -428,6 +540,83 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/ReadResult"
+        }
+      }
+    },
+    {
+      "description": "Colors and cell size the core answers the programs' questions with. The latest call applies to every terminal.",
+      "name": "display.set",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cell_px",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CellPx"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size reports in pixels are 0 without it."
+          }
+        },
+        {
+          "name": "colors",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Colors",
+            "default": {},
+            "description": "Replaces the previous colors as a whole: a color left out is unset."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Empty"
+        }
+      }
+    },
+    {
+      "description": "Set a terminal's size. The program gets SIGWINCH.",
+      "name": "terminal.resize",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
         }
       }
     }

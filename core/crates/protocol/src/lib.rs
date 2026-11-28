@@ -1,4 +1,5 @@
 pub mod connection;
+pub mod display;
 pub mod methods;
 pub mod paths;
 pub mod rpc;

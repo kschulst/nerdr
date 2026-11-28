@@ -1,8 +1,10 @@
+pub mod display;
 pub mod pty;
 mod stop;
 mod thread;
 pub mod vt;
 
+use display::Display;
 use nerdr_core_protocol::terminal::Exit;
 use pty::{Group, Spawned};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -14,6 +16,11 @@ pub enum Command {
         lines: Option<u32>,
         reply: Box<dyn FnOnce(String) + Send>,
     },
+    Resize {
+        cols: u16,
+        rows: u16,
+    },
+    Display(Arc<Display>),
     Stop,
     Exited(Exit),
 }
@@ -43,6 +50,7 @@ pub fn start(
     spawned: Spawned,
     cols: u16,
     rows: u16,
+    display: &Display,
     notify: impl FnMut(Event) + Send + 'static,
 ) -> Handle {
     let mut ends = [0; 2];
@@ -67,12 +75,14 @@ pub fn start(
         for_watcher.send(Command::Exited(exit))
     });
     let group = Group::new(spawned.pid);
+    let display = display.clone();
     std::thread::Builder::new()
         .name(format!("terminal-{id}"))
         .spawn(move || {
             thread::run(
                 spawned.master,
-                vt::Vt::new(cols, rows),
+                vt::Vt::new(cols, rows, &display),
+                (cols, rows, display.cell_px),
                 rx,
                 wake_rx,
                 group,

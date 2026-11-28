@@ -169,9 +169,14 @@ The core sends screen state, not bytes.
 - **Reflow happens only in the core**, so client and core never disagree on
   wrapped lines (nerdr-app's main rendering bug with two emulators).
 - **Display facts.** A client sends `display.set {colors, cell_px}` on connect
-  and whenever they change. The core uses them to answer OSC 10/11/4 and size
-  reports. Claude Code asks for the background color to pick light or dark, so a
-  wrong answer gives the wrong theme.
+  and whenever they change. The core uses them to answer OSC 10/11/4, `CSI ? 996 n`
+  and size reports. Claude Code asks for the background color to pick light or dark,
+  so a wrong answer gives the wrong theme. A terminal has one answer, so the core
+  holds one display: the latest `display.set` from any connection, kept after that
+  connection closes, and applied to every terminal, running or new. Without any, the
+  core does not answer OSC 10/11. Once roles exist, the leading control viewer's
+  display applies instead. A program's own OSC overrides win over the display.
+  Colors are `#rrggbb`; each call replaces the previous colors as a whole.
 
 ## Input
 
@@ -231,14 +236,14 @@ streams or credit-based flow control.
 | Method | Purpose |
 |---|---|
 | `hello {version}` | handshake |
-| `display.set {colors, cell_px}` | theme and cell size for this connection |
+| `display.set {colors, cell_px}` | theme and cell size, applied to every terminal |
 | `terminal.start {command, cwd, cols, rows, labels}` → `Terminal` | start |
 | `terminal.list`, `terminal.get {id}` | `Terminal`: id, title, cwd, pid, foreground process, status, labels, size, started, exit |
 | `terminal.stop {id}` | stop |
 | `terminal.label {id, set, remove}` | labels |
 | `terminal.attach {id, role}`, `terminal.detach {id}` | full screen, then `screen` events |
 | `terminal.input {id, events}` | key, text, paste, mouse, focus |
-| `terminal.resize {id, cols, rows}` | control role only |
+| `terminal.resize {id, cols, rows}` | control role only once roles exist; 1 to 1000 each; `exited` for an exited terminal |
 | `terminal.scrollback {id, from, count}` | history rows |
 | `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
 | `terminal.wait {id, status, timeout}` | wait for a status, so agents stop polling |

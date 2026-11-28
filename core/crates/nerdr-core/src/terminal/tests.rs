@@ -21,11 +21,12 @@ fn start_with(argv: &[&str], env: &[(&str, &str)]) -> Running {
         cols: 80,
         rows: 24,
         env: &env,
+        cell_px: (0, 0),
     })
     .unwrap();
     let pid = spawned.pid;
     let (tx, events) = mpsc::channel();
-    let handle = start("t", spawned, 80, 24, move |e| {
+    let handle = start("t", spawned, 80, 24, &Display::default(), move |e| {
         let _ = tx.send(e);
     });
     Running {

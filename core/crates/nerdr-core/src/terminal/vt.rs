@@ -1,3 +1,4 @@
+use super::display::Display;
 use ghostty_sys::*;
 use std::ptr;
 
@@ -6,7 +7,13 @@ const SCROLLBACK_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 struct Effects {
     replies: Vec<u8>,
+    size: GhosttySizeReportSize,
+    scheme: Option<GhosttyColorScheme>,
 }
+
+/// Below this perceived luminance a background counts as dark.
+const DARK_BELOW: f64 = 0.5;
+const REPORT_COLOR_SCHEME_MODE: GhosttyMode = 2031;
 
 /// One libghostty terminal. Lives and dies on the terminal thread.
 pub struct Vt {
@@ -14,6 +21,31 @@ pub struct Vt {
     cols: u16,
     rows: u16,
     effects: Box<Effects>,
+}
+
+extern "C" fn report_size(
+    _: GhosttyTerminal,
+    userdata: *mut std::ffi::c_void,
+    out: *mut GhosttySizeReportSize,
+) -> bool {
+    let effects = unsafe { &*(userdata as *const Effects) };
+    unsafe { *out = effects.size };
+    true
+}
+
+extern "C" fn report_scheme(
+    _: GhosttyTerminal,
+    userdata: *mut std::ffi::c_void,
+    out: *mut GhosttyColorScheme,
+) -> bool {
+    let effects = unsafe { &*(userdata as *const Effects) };
+    match effects.scheme {
+        Some(scheme) => {
+            unsafe { *out = scheme };
+            true
+        }
+        None => false,
+    }
 }
 
 extern "C" fn write_pty(
@@ -29,10 +61,12 @@ extern "C" fn write_pty(
 }
 
 impl Vt {
-    pub fn new(cols: u16, rows: u16) -> Vt {
+    pub fn new(cols: u16, rows: u16, display: &Display) -> Vt {
         let mut term: GhosttyTerminal = ptr::null_mut();
         let mut effects = Box::new(Effects {
             replies: Vec::new(),
+            size: GhosttySizeReportSize::default(),
+            scheme: None,
         });
         unsafe {
             let r = ghostty_terminal_new(ptr::null(), &mut term, cols, rows);
@@ -40,12 +74,27 @@ impl Vt {
             let userdata = &mut *effects as *mut Effects as *const std::ffi::c_void;
             let write: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, *const u8, usize) =
                 write_pty;
+            let size: extern "C" fn(
+                GhosttyTerminal,
+                *mut std::ffi::c_void,
+                *mut GhosttySizeReportSize,
+            ) -> bool = report_size;
+            let scheme: extern "C" fn(
+                GhosttyTerminal,
+                *mut std::ffi::c_void,
+                *mut GhosttyColorScheme,
+            ) -> bool = report_scheme;
             let limit = SCROLLBACK_MAX_BYTES;
             for (option, value) in [
                 (GHOSTTY_TERMINAL_OPT_USERDATA, userdata),
                 (
                     GHOSTTY_TERMINAL_OPT_WRITE_PTY,
                     write as *const std::ffi::c_void,
+                ),
+                (GHOSTTY_TERMINAL_OPT_SIZE, size as *const std::ffi::c_void),
+                (
+                    GHOSTTY_TERMINAL_OPT_COLOR_SCHEME,
+                    scheme as *const std::ffi::c_void,
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
@@ -55,12 +104,129 @@ impl Vt {
                 assert_eq!(ghostty_terminal_set(term, option, value), GHOSTTY_SUCCESS);
             }
         }
-        Vt {
+        let mut vt = Vt {
             term,
             cols,
             rows,
             effects,
+        };
+        vt.effects.size.columns = cols;
+        vt.effects.size.rows = rows;
+        vt.apply_display(display);
+        vt
+    }
+
+    /// Replies are for the PTY, as with `feed`.
+    pub fn resize(&mut self, cols: u16, rows: u16) -> &mut Vec<u8> {
+        if (cols, rows) != (self.cols, self.rows) {
+            self.cols = cols;
+            self.rows = rows;
+            self.effects.size.columns = cols;
+            self.effects.size.rows = rows;
+            self.resize_term();
         }
+        &mut self.effects.replies
+    }
+
+    pub fn set_display(&mut self, display: &Display) -> &mut Vec<u8> {
+        let before = self.effects.scheme;
+        self.apply_display(display);
+        let reporting = {
+            let mut config = GhosttyTerminalModeConfig {
+                mode: REPORT_COLOR_SCHEME_MODE,
+                value: false,
+            };
+            let r = unsafe {
+                ghostty_terminal_get(
+                    self.term,
+                    GHOSTTY_TERMINAL_DATA_MODE,
+                    &mut config as *mut _ as *mut std::ffi::c_void,
+                )
+            };
+            r == GHOSTTY_SUCCESS && config.value
+        };
+        if let (true, Some(scheme)) = (reporting, self.effects.scheme) {
+            if before != Some(scheme) {
+                let mut buf = [0u8; 16];
+                let mut written = 0usize;
+                let r = unsafe {
+                    ghostty_color_scheme_report_encode(
+                        scheme,
+                        buf.as_mut_ptr(),
+                        buf.len(),
+                        &mut written,
+                    )
+                };
+                assert_eq!(r, GHOSTTY_SUCCESS, "color scheme report");
+                self.effects.replies.extend_from_slice(&buf[..written]);
+            }
+        }
+        &mut self.effects.replies
+    }
+
+    fn apply_display(&mut self, display: &Display) {
+        fn set(
+            term: GhosttyTerminal,
+            option: GhosttyTerminalOption,
+            value: *const GhosttyColorRgb,
+        ) {
+            let r = unsafe { ghostty_terminal_set(term, option, value.cast()) };
+            assert_eq!(r, GHOSTTY_SUCCESS, "color option {option}");
+        }
+        let or_null =
+            |c: &Option<GhosttyColorRgb>| c.as_ref().map_or(ptr::null(), |c| c as *const _);
+        set(
+            self.term,
+            GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND,
+            or_null(&display.foreground),
+        );
+        set(
+            self.term,
+            GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND,
+            or_null(&display.background),
+        );
+        set(
+            self.term,
+            GHOSTTY_TERMINAL_OPT_COLOR_CURSOR,
+            or_null(&display.cursor),
+        );
+        if display.palette.is_empty() {
+            set(self.term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, ptr::null());
+        } else {
+            let mut palette = [GhosttyColorRgb::default(); 256];
+            unsafe { ghostty_color_palette_default(palette.as_mut_ptr()) };
+            let n = display.palette.len().min(256);
+            palette[..n].copy_from_slice(&display.palette[..n]);
+            set(
+                self.term,
+                GHOSTTY_TERMINAL_OPT_COLOR_PALETTE,
+                palette.as_ptr(),
+            );
+        }
+        self.effects.scheme = display.background.map(|bg| {
+            if unsafe { ghostty_color_perceived_luminance(&bg) } < DARK_BELOW {
+                GHOSTTY_COLOR_SCHEME_DARK
+            } else {
+                GHOSTTY_COLOR_SCHEME_LIGHT
+            }
+        });
+        self.effects.size.cell_width = display.cell_px.0;
+        self.effects.size.cell_height = display.cell_px.1;
+        self.resize_term();
+    }
+
+    fn resize_term(&mut self) {
+        let size = self.effects.size;
+        let r = unsafe {
+            ghostty_terminal_resize(
+                self.term,
+                self.cols,
+                self.rows,
+                size.cell_width,
+                size.cell_height,
+            )
+        };
+        assert_eq!(r, GHOSTTY_SUCCESS, "ghostty_terminal_resize");
     }
 
     pub fn feed(&mut self, bytes: &[u8]) -> &mut Vec<u8> {
@@ -158,13 +324,13 @@ mod tests {
 
     #[test]
     fn device_attributes_are_answered_without_a_client() {
-        let mut vt = Vt::new(80, 24);
+        let mut vt = Vt::new(80, 24, &Display::default());
         let reply = vt.feed(b"\x1b[c").clone();
         assert!(reply.starts_with(b"\x1b[?"), "{reply:?}");
     }
 
     fn numbered(n: u32) -> Vt {
-        let mut vt = Vt::new(80, 24);
+        let mut vt = Vt::new(80, 24, &Display::default());
         for i in 1..=n {
             vt.feed(format!("line {i}\r\n").as_bytes());
         }
@@ -189,7 +355,7 @@ mod tests {
 
     #[test]
     fn a_soft_wrapped_line_is_one_line() {
-        let mut vt = Vt::new(20, 5);
+        let mut vt = Vt::new(20, 5, &Display::default());
         let long = "word ".repeat(10);
         vt.feed(long.trim_end().as_bytes());
         vt.feed(b"\r\nnext");
@@ -199,7 +365,7 @@ mod tests {
 
     #[test]
     fn a_hard_line_break_stays() {
-        let mut vt = Vt::new(20, 5);
+        let mut vt = Vt::new(20, 5, &Display::default());
         vt.feed(b"one\r\ntwo");
         assert_eq!(vt.text(Some(10)), "one\ntwo");
     }
@@ -209,5 +375,110 @@ mod tests {
         let text = numbered(30).text(Some(1000));
         assert_eq!(text.lines().count(), 30);
         assert!(text.starts_with("line 1\n"));
+    }
+
+    fn rgb(r: u8, g: u8, b: u8) -> GhosttyColorRgb {
+        GhosttyColorRgb { r, g, b }
+    }
+
+    fn themed(bg: GhosttyColorRgb) -> Display {
+        Display {
+            foreground: Some(rgb(0x10, 0x20, 0x30)),
+            background: Some(bg),
+            cell_px: (9, 18),
+            ..Display::default()
+        }
+    }
+
+    fn answer(vt: &mut Vt, query: &[u8]) -> String {
+        String::from_utf8(std::mem::take(vt.feed(query))).unwrap()
+    }
+
+    const WHITE: GhosttyColorRgb = GhosttyColorRgb {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    const BLACK: GhosttyColorRgb = GhosttyColorRgb { r: 0, g: 0, b: 0 };
+
+    #[test]
+    fn without_a_display_the_background_is_not_answered() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        assert_eq!(answer(&mut vt, b"\x1b]11;?\x07"), "");
+    }
+
+    #[test]
+    fn the_displays_colors_answer_osc_10_11_and_4() {
+        let mut display = themed(WHITE);
+        display.palette = vec![rgb(0, 0, 0), rgb(0xff, 0, 0)];
+        let mut vt = Vt::new(80, 24, &display);
+        assert_eq!(
+            answer(&mut vt, b"\x1b]11;?\x07"),
+            "\x1b]11;rgb:ffff/ffff/ffff\x07"
+        );
+        assert_eq!(
+            answer(&mut vt, b"\x1b]10;?\x1b\\"),
+            "\x1b]10;rgb:1010/2020/3030\x1b\\"
+        );
+        assert_eq!(
+            answer(&mut vt, b"\x1b]4;1;?\x07"),
+            "\x1b]4;1;rgb:ffff/0000/0000\x07"
+        );
+    }
+
+    #[test]
+    fn the_programs_own_background_wins_over_the_display() {
+        let mut vt = Vt::new(80, 24, &themed(WHITE));
+        vt.feed(b"\x1b]11;#000000\x07");
+        assert_eq!(
+            answer(&mut vt, b"\x1b]11;?\x07"),
+            "\x1b]11;rgb:0000/0000/0000\x07"
+        );
+    }
+
+    #[test]
+    fn size_reports_follow_resize_and_the_cell_size() {
+        let mut vt = Vt::new(80, 24, &themed(BLACK));
+        vt.resize(100, 30);
+        assert_eq!(answer(&mut vt, b"\x1b[18t"), "\x1b[8;30;100t");
+        assert_eq!(answer(&mut vt, b"\x1b[16t"), "\x1b[6;18;9t");
+        assert_eq!(answer(&mut vt, b"\x1b[14t"), "\x1b[4;540;900t");
+    }
+
+    #[test]
+    fn a_display_set_after_the_terminal_started_changes_the_answers() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        vt.set_display(&themed(WHITE));
+        assert_eq!(
+            answer(&mut vt, b"\x1b]11;?\x07"),
+            "\x1b]11;rgb:ffff/ffff/ffff\x07"
+        );
+    }
+
+    #[test]
+    fn the_color_scheme_query_follows_the_background() {
+        let mut vt = Vt::new(80, 24, &themed(WHITE));
+        assert_eq!(answer(&mut vt, b"\x1b[?996n"), "\x1b[?997;2n");
+        vt.set_display(&themed(BLACK));
+        assert_eq!(answer(&mut vt, b"\x1b[?996n"), "\x1b[?997;1n");
+    }
+
+    #[test]
+    fn a_program_that_asked_for_scheme_changes_hears_about_them() {
+        let mut vt = Vt::new(80, 24, &themed(WHITE));
+        vt.feed(b"\x1b[?2031h");
+        vt.effects.replies.clear();
+        assert_eq!(vt.set_display(&themed(WHITE)).len(), 0);
+        let reply = vt.set_display(&themed(BLACK)).clone();
+        assert_eq!(reply, b"\x1b[?997;1n");
+    }
+
+    #[test]
+    fn an_unchanged_size_does_nothing() {
+        let mut vt = Vt::new(80, 24, &themed(WHITE));
+        vt.feed(b"\x1b[?2048h");
+        let replies = vt.effects.replies.len();
+        vt.resize(80, 24);
+        assert_eq!(vt.effects.replies.len(), replies);
     }
 }
