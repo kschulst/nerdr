@@ -1,0 +1,12 @@
+pub mod connection;
+pub mod methods;
+pub mod paths;
+pub mod rpc;
+
+#[cfg(test)]
+mod schema;
+
+pub use connection::{Connection, Error};
+pub use methods::{Method, METHODS, PROTOCOL_VERSION};
+pub use paths::socket_path;
+pub use rpc::{ErrorKind, RpcError};

@@ -1,0 +1,82 @@
+{
+  "components": {
+    "schemas": {
+      "Empty": {
+        "type": "object"
+      },
+      "HelloParams": {
+        "properties": {
+          "version": {
+            "description": "Protocol version the client speaks.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "HelloResult": {
+        "properties": {
+          "core_version": {
+            "description": "Version of the nerdr-core binary.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Protocol version the core speaks.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "core_version"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "nerdr-core",
+    "version": "1"
+  },
+  "methods": [
+    {
+      "description": "Handshake. The first call on a connection.",
+      "name": "hello",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "version",
+          "required": true,
+          "schema": {
+            "description": "Protocol version the client speaks.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/HelloResult"
+        }
+      }
+    },
+    {
+      "description": "The OpenRPC document describing this API.",
+      "name": "rpc.discover",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": true
+      }
+    }
+  ],
+  "openrpc": "1.3.2"
+}

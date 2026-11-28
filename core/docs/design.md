@@ -190,8 +190,12 @@ streams or credit-based flow control.
   `invalid`, `exited`) and `data.hint`.
 - An OpenRPC document is generated from the Rust types in
   `nerdr-core-protocol`, served by `rpc.discover`, and checked in under
-  `schema/`. `schema/released.openrpc.json` is the last release; a test fails on
-  any change that would break a client of it.
+  `schema/`. A test with `schemars` as a dev-dependency generates it and fails
+  when the checked-in file is stale, so the protocol crate still depends only on
+  `serde` and `serde_json`. `schema/released.openrpc.json` is the last release;
+  a test fails on any change that would break a client of it. It starts empty
+  and is first filled at the first release, so the API can still change shape
+  until then.
 - Later, `hello` can negotiate binary encoding for screen updates or frames for
   byte streams, if measurement shows JSON is too slow. Then the wire format gets
   documented next to the schema (nerdr-app had to reverse-engineer herdr-core's).
