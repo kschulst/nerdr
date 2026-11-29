@@ -7,7 +7,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
   workflow_call:
 
 permissions:
@@ -19,6 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y tmux
+      # Kjernen bygger libghostty med Zig én gang per Ghostty-commit, i cachen
+      # build.rs leser. Versjonen er minimumet Ghostty krever i build.zig.zon.
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nerdr-core/ghostty
+          key: ghostty-${{ runner.os }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
+      - run: core/scripts/fetch-ghostty.sh
+      - run: cargo fmt --check -p nerdr-core -p nerdr-core-protocol -p ghostty-sys
       - run: cargo test --locked
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo build --locked

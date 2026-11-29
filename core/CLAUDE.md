@@ -7,9 +7,10 @@ before changing behavior, and update it when a decision changes.
 
 ## Rules
 
-- English everywhere in this repo: names, comments, docs, CLI output, errors.
+- English everywhere under `core/`: names, comments, docs, CLI output, errors.
+  The rest of the repo is Norwegian.
 - Comments explain why, not what. New code starts with no comments.
-- Nothing here depends on nerdr. `nerdr-core-protocol` depends only on `serde`
+- Nothing under `core/` depends on the nerdr crates. `nerdr-core-protocol` depends only on `serde`
   and `serde_json`, so clients build without Zig.
 - All crates `publish = false`. No crates.io.
 - Few dependencies. Plain threads, no async runtime.
@@ -23,7 +24,8 @@ before changing behavior, and update it when a decision changes.
 ## Before commit
 
 ```
-cargo fmt --all --check && cargo test && cargo clippy --all-targets -- -D warnings && cargo build
+cargo fmt --check -p nerdr-core -p nerdr-core-protocol -p ghostty-sys
+cargo test && cargo clippy --all-targets -- -D warnings && cargo build
 ```
 
 ## Traps
@@ -37,7 +39,6 @@ cargo fmt --all --check && cargo test && cargo clippy --all-targets -- -D warnin
 - Never run a bare `nerdr-core server` from an agent shell for the real
   session: that core and every terminal in it would take the agent's
   environment.
-- Local only for now: no remotes, no pushing.
 - First build on a machine needs Zig (version from Ghostty's `build.zig.zon`) and
-  `scripts/fetch-ghostty.sh`. libghostty is built once per Ghostty commit into
+  `core/scripts/fetch-ghostty.sh`. libghostty is built once per Ghostty commit into
   `~/.cache/nerdr-core/ghostty`, shared by all worktrees. Do not delete that cache.
