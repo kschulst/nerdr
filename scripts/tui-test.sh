@@ -113,6 +113,11 @@ terminaler() {
       print "$t->{id}\t$s\t$t->{cwd}\t", ($t->{labels}{"nerdr.sett"} // ""), "\n";
     }'
 }
+# Kolonner og rader til terminalen, som kjernen har dem.
+storrelse() {
+  kjerne ls --json | perl -MJSON::PP -e 'local $/; my $l = decode_json(<STDIN>);
+    for my $t (@{$l->{terminals}}) { print "$t->{cols}x$t->{rows}\n" if $t->{id} eq $ARGV[0] }' "$1"
+}
 # Id-en til terminalen med sesjonen.
 id_for() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $1; exit }'; }
 mappe_til() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $3; exit }'; }
@@ -205,6 +210,9 @@ sjekk "gamma står under alfa, og uten oppgave er repoet tittelen" linje_har 10 
 sjekk "◐ til gamma er grønn" gronn_glyf 9
 sjekk "alfa vises til høyre med fargene og dialogen fra kjernen" har 'Do you want to proceed\?'
 sjekk "og den røde teksten har fargen sin" linje_med_farger_har 4 '38;2;217;119;87m● Claude'
+sjekk "og fet tekst og grønn bakgrunn" linje_med_farger_har 4 '1mfet'
+sjekk "bredden på tegnene fra kjernen holder, så teksten etter et bredt tegn står der den skal" har '漢字 x'
+sjekk "alfa får størrelsen til boksen" er 70x16 storrelse "$ALFA"
 # Spør om bakgrunnen til den får svar, også en terminal nerdr ikke viser.
 cat > "$KONFIG/bakgrunn.sh" << 'SLUTT'
 stty -echo -icanon min 0 time 5

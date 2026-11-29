@@ -1,6 +1,6 @@
 //! De fem popupene og søkemenyene.
 
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -99,6 +99,13 @@ pub(super) fn boks(buf: &mut Buffer, område: Rect, bredde: u16, høyde: u16, ti
     let bredde = boks.width;
     let ramme = Style::new().fg(ORANSJE);
     buf.set_style(boks, Style::reset());
+    // Panen under kan ha ruter med tvunget bredde, og de skal ikke gjelde for
+    // teksten i popupen.
+    for y in boks.top()..boks.bottom() {
+        for x in boks.left()..boks.right() {
+            buf[(x, y)].set_diff_option(CellDiffOption::None);
+        }
+    }
     for y in boks.top()..boks.bottom() {
         let (v, fyll, h) = match y {
             y if y == boks.top() => ("╭", "─", "╮"),

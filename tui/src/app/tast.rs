@@ -168,13 +168,12 @@ impl App {
         let (Some(innhold), Some(pane)) = (self.innhold(), self.aktiv().map(|p| p.id.clone())) else { return };
         self.aktiv_pane.markering = None;
         self.kopiert = None;
-        self.aktiv_pane.kopimodus = Some(Kopimodus::ny(pane, &innhold, self.aktiv_pane.markør));
+        self.aktiv_pane.kopimodus = Some(Kopimodus::ny(pane, &innhold, self.markør()));
     }
 
     pub(crate) fn innhold(&self) -> Option<Innhold> {
         let pane = self.aktiv()?;
-        let bilde = self.bilde.as_slice();
-        Some(Innhold::ny(bilde, self.aktiv_pane.historie, self.aktiv_pane.rull, pane.bredde, pane.høyde))
+        Some(Innhold::ny(self.synlige(), self.aktiv_pane.historie, self.aktiv_pane.rull, pane.bredde, pane.høyde))
     }
 
     pub(crate) fn kopitast(&mut self, k: KeyEvent) -> bool {
@@ -194,7 +193,7 @@ impl App {
     /// Teksten tas fra det som står på skjermen, så det er ingen historikk.
     pub(crate) fn kopier(&mut self, markering: Markering) {
         let Some(bredde) = self.aktiv().map(|t| t.bredde) else { return };
-        let tekst = markering.tekst(&self.bilde, 0, bredde);
+        let tekst = markering.tekst(self.synlige(), 0, bredde);
         if !tekst.is_empty() && self.ut.kopier(&tekst) {
             self.kopiert = Some(Instant::now());
         }

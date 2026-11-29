@@ -1,6 +1,6 @@
 //! Farger, tonene av dem og stilene tegningen bruker.
 
-use nerdr_kjerne::sgr::{Farge, Stil};
+use nerdr_core_protocol::screen::{Color as KjerneFarge, Style as KjerneStil};
 use ratatui::style::{Color, Modifier, Style};
 use std::sync::OnceLock;
 use crate::palett::{Rgb, bland};
@@ -90,17 +90,19 @@ pub(super) fn musestil() -> Style {
     tonet(None, UNDER_MUSEN_ANDEL).map_or(Style::new(), |c| Style::new().bg(c))
 }
 
-pub(super) fn stil(s: Stil) -> Style {
+/// Stilen kjernen gir en celle. Fargen programmet ikke har valgt, er
+/// terminalens egen.
+pub(super) fn stil(s: &KjerneStil) -> Style {
     let mut stil = Style::new().fg(farge(s.fg)).bg(farge(s.bg));
     for (på, m) in [
-        (s.fet, Modifier::BOLD),
-        (s.svak, Modifier::DIM),
-        (s.kursiv, Modifier::ITALIC),
-        (s.understrek, Modifier::UNDERLINED),
+        (s.bold, Modifier::BOLD),
+        (s.faint, Modifier::DIM),
+        (s.italic, Modifier::ITALIC),
+        (s.underline.is_some(), Modifier::UNDERLINED),
         (s.blink, Modifier::SLOW_BLINK),
-        (s.invers, Modifier::REVERSED),
-        (s.skjult, Modifier::HIDDEN),
-        (s.overstrek, Modifier::CROSSED_OUT),
+        (s.inverse, Modifier::REVERSED),
+        (s.invisible, Modifier::HIDDEN),
+        (s.strikethrough, Modifier::CROSSED_OUT),
     ] {
         if på {
             stil = stil.add_modifier(m);
@@ -109,10 +111,58 @@ pub(super) fn stil(s: Stil) -> Style {
     stil
 }
 
-pub(super) fn farge(f: Farge) -> Color {
+fn farge(f: Option<KjerneFarge>) -> Color {
     match f {
-        Farge::Standard => Color::Reset,
-        Farge::Indeks(i) => Color::Indexed(i),
-        Farge::Rgb(r, g, b) => Color::Rgb(r, g, b),
+        None => Color::Reset,
+        Some(KjerneFarge::Palette(i)) => Color::Indexed(i),
+        Some(KjerneFarge::Rgb(rgb)) => Color::Rgb(rgb.r, rgb.g, rgb.b),
+    }
+}
+
+#[cfg(test)]
+mod tester {
+    use super::*;
+    use nerdr_core_protocol::display::Rgb as KjerneRgb;
+    use nerdr_core_protocol::screen::Underline;
+
+    #[test]
+    fn uten_farge_er_terminalens_egen() {
+        assert_eq!(stil(&KjerneStil::default()), Style::new().fg(Color::Reset).bg(Color::Reset));
+    }
+
+    #[test]
+    fn palett_og_rgb() {
+        let s = KjerneStil { fg: Some(KjerneFarge::Palette(208)), bg: Some(KjerneFarge::Rgb(KjerneRgb { r: 1, g: 2, b: 3 })), ..KjerneStil::default() };
+        let stil = stil(&s);
+        assert_eq!((stil.fg, stil.bg), (Some(Color::Indexed(208)), Some(Color::Rgb(1, 2, 3))));
+    }
+
+    #[test]
+    fn alle_flaggene_og_alle_understrekene() {
+        let s = KjerneStil {
+            bold: true,
+            faint: true,
+            italic: true,
+            blink: true,
+            inverse: true,
+            invisible: true,
+            strikethrough: true,
+            underline: Some(Underline::Curly),
+            ..KjerneStil::default()
+        };
+        let m = stil(&s).add_modifier;
+        for flagg in [
+            Modifier::BOLD,
+            Modifier::DIM,
+            Modifier::ITALIC,
+            Modifier::SLOW_BLINK,
+            Modifier::REVERSED,
+            Modifier::HIDDEN,
+            Modifier::CROSSED_OUT,
+            Modifier::UNDERLINED,
+        ] {
+            assert!(m.contains(flagg), "{flagg:?}");
+        }
+        assert!(!stil(&KjerneStil::default()).add_modifier.contains(Modifier::BOLD));
     }
 }

@@ -21,6 +21,7 @@ mod knapper;
 pub use knapper::*;
 mod pane;
 use pane::*;
+pub(crate) use pane::skjerm_utsnitt;
 mod popup;
 pub use popup::*;
 pub use treff::Mål;
@@ -117,7 +118,7 @@ pub fn alt(f: &mut Frame, app: &App) {
             f.set_cursor_position(markør);
         }
         None => {
-            if let (Fokus::Pane, Some((x, y)), 0, Some(boks)) = (app.fokus, app.aktiv_pane.markør, app.aktiv_pane.rull, aktiv_boks(app, &bokser)) {
+            if let (Fokus::Pane, Some((x, y)), 0, Some(boks)) = (app.fokus, app.markør(), app.aktiv_pane.rull, aktiv_boks(app, &bokser)) {
                 let i = boks.innhold;
                 if x < i.width && y < i.height {
                     f.set_cursor_position((i.x + x, i.y + y));

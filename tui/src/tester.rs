@@ -5,6 +5,7 @@ mod agenter;
 mod hendelser;
 mod klikk;
 mod lukke;
+mod panen;
 mod plass;
 mod popup;
 mod tilkobling;
@@ -17,6 +18,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nerdr_core_protocol::rpc::{JsonRpc, Notification, RpcError};
+use nerdr_core_protocol::screen::{Row, Run, Style};
 use nerdr_core_protocol::terminal::{self as kjernen, State, Status};
 use nerdr_kjerne::kobling::Melding;
 use nerdr_kjerne::register::Samtale;
@@ -25,6 +27,7 @@ use ratatui::Terminal as Skjerm;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Size;
+use ratatui::text::Span;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -258,6 +261,25 @@ impl Prøve {
             .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string())
             .collect()
     }
+}
+
+/// Radene til en skjerm med celler på én kolonne, og to for brede tegn, som
+/// kjernen sender dem.
+pub fn rader(linjer: &[&str]) -> Vec<Row> {
+    linjer
+        .iter()
+        .map(|linje| {
+            let mut runs: Vec<Run> = Vec::new();
+            for c in linje.chars() {
+                let bredde = Span::raw(c.to_string()).width().max(1) as u8;
+                match runs.last_mut() {
+                    Some(run) if run.width == bredde => run.text.push(c),
+                    _ => runs.push(Run { text: c.to_string(), width: bredde, cluster: false, style: Style::default() }),
+                }
+            }
+            Row { runs, wrapped: false }
+        })
+        .collect()
 }
 
 pub fn for_lenge_siden(tid: Duration) -> Instant {

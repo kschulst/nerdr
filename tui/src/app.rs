@@ -1,12 +1,11 @@
 //! Tilstanden til nerdr og hendelsesløkka.
 
-use nerdr_core_protocol::screen::Screen;
 use nerdr_core_protocol::terminal::Terminal as KjerneTerminal;
 use nerdr_kjerne::register::Samtale;
-use nerdr_kjerne::sgr::Linje;
 use nerdr_kjerne::terminaler::Terminal;
 use nerdr_kjerne::{git, konfigkatalog};
 use ratatui::DefaultTerminal;
+use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::execute;
 use ratatui::crossterm::event::{Event, KeyEventKind};
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
@@ -107,12 +106,14 @@ pub(crate) struct App {
     /// Terminalen som vises til høyre, og som nerdr er koblet til.
     pub(crate) vist: Option<String>,
     pub(crate) forrige_vindu: Option<String>,
-    /// Skjermene til terminalene nerdr er koblet til, slik kjernen sender dem.
-    /// nerdr kobler ikke fra en terminal den har vist, fordi kjernen ikke
-    /// sender skjermen på nytt når samme tilkobling kobler til igjen.
-    pub(crate) skjermer: HashMap<String, Screen>,
-    /// Det samme som linjer med stil, til markeringen og kopimodus.
-    pub(crate) bilde: Vec<Linje>,
+    /// Terminalen nerdr er koblet til som `control`. Er det en annen enn
+    /// `vist`, er `terminal.detach` på vei.
+    pub(crate) festet: Option<String>,
+    /// Terminalen og størrelsen nerdr sist ba om, så en tegning med samme boks
+    /// ikke gir et nytt kall.
+    pub(crate) sendt_størrelse: Option<(String, (u16, u16))>,
+    /// Formen på markøren nerdr sist ba terminalen om.
+    pub(crate) markørform: SetCursorStyle,
     /// Tilstanden til terminalen som vises.
     pub(crate) aktiv_pane: AktivPane,
 
@@ -172,8 +173,9 @@ impl App {
             liste_følger: true,
             vist: None,
             forrige_vindu: None,
-            skjermer: HashMap::new(),
-            bilde: Vec::new(),
+            festet: None,
+            sendt_størrelse: None,
+            markørform: SetCursorStyle::DefaultUserShape,
             aktiv_pane: AktivPane::default(),
             fokus: Fokus::Liste,
             prefiks: crate::taster::Prefiks::fra_miljø().unwrap_or_default(),
@@ -242,6 +244,11 @@ impl App {
                 execute!(terminal.backend_mut(), BeginSynchronizedUpdate)?;
                 terminal.draw(|f| tegn::alt(f, self))?;
                 execute!(terminal.backend_mut(), EndSynchronizedUpdate)?;
+                let form = self.ønsket_markørform();
+                if form != self.markørform {
+                    execute!(terminal.backend_mut(), form)?;
+                    self.markørform = form;
+                }
                 tegne = false;
             }
 
@@ -264,12 +271,13 @@ impl App {
     }
 
     /// Regner ut det tegningen og museklikkene bygger på, fra størrelsen på
-    /// terminalen.
+    /// terminalen, og gir terminalen som vises, størrelsen til boksen.
     pub(crate) fn forbered_tegning(&mut self, størrelse: Size) {
         self.utseende.bredde = crate::utseende::Bredde::nærmest(self.liste_bredde);
         let liste = if self.liste_stripe { tegn::stripebredde(self.utseende.paner) } else { self.liste_bredde };
         self.skjerm = Rect::new(0, 0, størrelse.width, størrelse.height);
         self.visning = tegn::visning(størrelse, liste, self.utseende.paner);
+        self.synk_størrelse();
         let rader = tegn::menyrader(self);
         if let Some(popup) = &mut self.popup {
             let antall = popup.antall_treff();

@@ -44,6 +44,7 @@ fn en_terminal_med_status_fra_claude_code_er_en_claude_uten_etiketter() {
 #[test]
 fn avsluttet_uten_feil_stoppes_og_får_ikke_kort() {
     let mut p = starter();
+    p.skjerm();
     p.kalt();
     exited(&mut p, "t1", json!({ "code": 0 }));
     assert_eq!(p.kalt(), [("terminal.stop", json!({ "id": "t1" }))]);
@@ -55,6 +56,7 @@ fn avsluttet_uten_feil_stoppes_og_får_ikke_kort() {
 #[test]
 fn avsluttet_med_feil_står_som_kort_til_det_lukkes() {
     let mut p = starter();
+    p.skjerm();
     p.kalt();
     exited(&mut p, "t1", json!({ "code": 127 }));
     assert!(p.kalt().is_empty());
@@ -75,6 +77,7 @@ fn avsluttet_med_feil_står_som_kort_til_det_lukkes() {
 fn en_terminal_som_ikke_er_fra_nerdr_ryddes_aldri() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Idle);
+    p.skjerm();
     p.kalt();
     exited(&mut p, "t1", json!({ "code": 0 }));
     assert!(p.kalt().is_empty());

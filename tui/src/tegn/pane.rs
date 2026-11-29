@@ -1,9 +1,11 @@
 //! Panene i vinduet og rammene mellom dem.
 
-use nerdr_kjerne::sgr::Linje;
-use ratatui::buffer::Buffer;
+use nerdr_core_protocol::screen::{Row, Screen};
+use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::Span;
+use std::num::NonZeroU16;
 use crate::{App, Fokus, markering};
 use crate::bokser::Boks;
 use super::*;
@@ -108,12 +110,12 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
         .collect();
     for boks in bokser {
         if app.vist.as_ref() == Some(&boks.pane) {
-            tegn_bilde(buf, boks.innhold, &app.bilde);
+            tegn_skjerm(buf, boks.innhold, &app.aktiv_pane.skjerm);
         }
         let i = boks.innhold;
         let topp = app.aktiv_pane.historie as i64 - app.aktiv_pane.rull as i64;
         if let Some(markering) = app.vist_markering().filter(|m| m.pane == boks.pane) {
-            for (y, rad) in (0..i.height).zip(&app.bilde) {
+            for (y, rad) in (0..i.height).zip(app.synlige()) {
                 let innhold = markering::innhold(rad);
                 for x in markering.kolonner(topp + y as i64, i.width).into_iter().flatten().filter(|&x| x < innhold) {
                     // Snudd, så det som allerede er invertert, også synes markert.
@@ -161,14 +163,47 @@ pub(super) fn aktiv_boks<'a>(app: &App, bokser: &'a [Boks]) -> Option<&'a Boks> 
     bokser.iter().find(|b| b.pane == aktiv.id)
 }
 
-pub(super) fn tegn_bilde(buf: &mut Buffer, område: Rect, bilde: &[Linje]) {
-    for (y, linje) in (område.top()..område.bottom()).zip(bilde) {
-        let mut x = område.x;
-        for bit in linje {
-            if x >= område.right() {
-                break;
+/// Første rad av `skjerm` som vises i en boks på `høyde` rader. Er skjermen
+/// høyere enn boksen, er det radene som ender ved markøren, som i
+/// `nerdr-core view`.
+pub(crate) fn skjerm_utsnitt(skjerm: &Screen, høyde: u16) -> usize {
+    if skjerm.rows.len() <= høyde as usize {
+        return 0;
+    }
+    (skjerm.cursor.y as usize + 1).saturating_sub(høyde as usize).min(skjerm.rows.len() - høyde as usize)
+}
+
+/// Tegner skjermen celle for celle. Bredden på hver celle er den kjernen har
+/// regnet ut, så et tegn `unicode-width` måler annerledes, flytter ikke resten
+/// av raden. Det som ikke får plass, utelates, og en bred celle deles aldri.
+pub(super) fn tegn_skjerm(buf: &mut Buffer, område: Rect, skjerm: &Screen) {
+    let første = skjerm_utsnitt(skjerm, område.height);
+    for (y, rad) in (område.top()..område.bottom()).zip(skjerm.rows.iter().skip(første)) {
+        tegn_rad(buf, område, y, rad);
+    }
+}
+
+fn tegn_rad(buf: &mut Buffer, område: Rect, y: u16, rad: &Row) {
+    let mut x = område.x;
+    for run in &rad.runs {
+        let bredde = u16::from(run.width.max(1));
+        let stil = stil(&run.style);
+        let tegn = match run.cluster {
+            true => vec![run.text.as_str()],
+            false => run.text.char_indices().map(|(i, c)| &run.text[i..i + c.len_utf8()]).collect(),
+        };
+        for celle in tegn {
+            if x + bredde > område.right() {
+                return;
             }
-            x = buf.set_stringn(x, y, &bit.tekst, (område.right() - x) as usize, stil(bit.stil)).0;
+            let rute = &mut buf[(x, y)];
+            rute.set_symbol(celle).set_style(stil);
+            // Bare der ratatui måler annerledes enn kjernen. En tvunget bredde
+            // blir stående på ruta, også når en popup tegner over den.
+            if let Some(bredde) = NonZeroU16::new(bredde).filter(|b| Span::raw(celle).width() != b.get() as usize) {
+                rute.set_diff_option(CellDiffOption::ForcedWidth(bredde));
+            }
+            x += bredde;
         }
     }
 }
@@ -219,5 +254,73 @@ pub(super) fn tegn_rammer(buf: &mut Buffer, bokser: &[Boks], lyse: &[&Boks]) {
             let lys = rammer.iter().any(|(r, lys)| *lys && på_kanten(r) && (vannrett(r, y, x, x) || loddrett(r, x, y, y)));
             buf[(x, y)].set_symbol(tegn).set_style(rammestil(lys));
         }
+    }
+}
+
+#[cfg(test)]
+mod tester {
+    use super::*;
+    use crate::tester::rader;
+    use nerdr_core_protocol::screen::{Cursor, Run, Style as KjerneStil};
+
+    fn skjerm(rader: Vec<Row>, markør_y: u16) -> Screen {
+        Screen { cols: 10, rows: rader, cursor: Cursor { y: markør_y, ..Cursor::default() }, ..Screen::default() }
+    }
+
+    fn tegn(skjerm: &Screen, bredde: u16, høyde: u16) -> Buffer {
+        let område = Rect::new(2, 1, bredde, høyde);
+        let mut buf = Buffer::empty(Rect::new(0, 0, bredde + 4, høyde + 2));
+        tegn_skjerm(&mut buf, område, skjerm);
+        buf
+    }
+
+    #[test]
+    fn en_bred_celle_har_bredden_fra_kjernen_og_neste_kolonne_er_tom() {
+        let buf = tegn(&skjerm(rader(&["漢x"]), 0), 6, 1);
+        assert_eq!(buf[(2, 1)].symbol(), "漢");
+        assert_eq!(buf[(3, 1)].symbol(), " ");
+        assert_eq!(buf[(4, 1)].symbol(), "x");
+    }
+
+    #[test]
+    fn et_tegn_ratatui_måler_annerledes_enn_kjernen_får_kjernens_bredde() {
+        // `unicode-width` regner et enkelt tegn som smalt, og kjernen sier to.
+        let run = Run { text: "a".into(), width: 2, cluster: false, style: KjerneStil::default() };
+        let buf = tegn(&skjerm(vec![Row { runs: vec![run, Run { text: "b".into(), width: 1, cluster: false, style: KjerneStil::default() }], wrapped: false }], 0), 6, 1);
+        assert_eq!(buf[(2, 1)].diff_option, CellDiffOption::ForcedWidth(NonZeroU16::new(2).unwrap()));
+        assert_eq!(buf[(4, 1)].symbol(), "b", "neste celle starter etter bredden fra kjernen");
+        assert_eq!(buf[(4, 1)].diff_option, CellDiffOption::None);
+    }
+
+    #[test]
+    fn et_cluster_er_ett_symbol() {
+        let run = Run { text: "👨‍👩‍👧".into(), width: 2, cluster: true, style: KjerneStil::default() };
+        let buf = tegn(&skjerm(vec![Row { runs: vec![run], wrapped: false }], 0), 6, 1);
+        assert_eq!(buf[(2, 1)].symbol(), "👨‍👩‍👧");
+    }
+
+    #[test]
+    fn en_bred_celle_som_ikke_får_plass_i_siste_kolonne_utelates() {
+        let buf = tegn(&skjerm(rader(&["abc漢"]), 0), 4, 1);
+        assert_eq!(buf[(4, 1)].symbol(), "c");
+        assert_eq!(buf[(5, 1)].symbol(), " ", "bare én kolonne igjen");
+    }
+
+    #[test]
+    fn fargene_og_attributtene_følger_cellen() {
+        let run = Run { text: "a".into(), width: 1, cluster: false, style: KjerneStil { bold: true, ..KjerneStil::default() } };
+        let buf = tegn(&skjerm(vec![Row { runs: vec![run], wrapped: false }], 0), 2, 1);
+        assert!(buf[(2, 1)].modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn en_skjerm_høyere_enn_boksen_viser_radene_som_ender_ved_markøren() {
+        let rader_ = rader(&["0", "1", "2", "3", "4"]);
+        assert_eq!(skjerm_utsnitt(&skjerm(rader_.clone(), 4), 3), 2);
+        assert_eq!(skjerm_utsnitt(&skjerm(rader_.clone(), 1), 3), 0);
+        assert_eq!(skjerm_utsnitt(&skjerm(rader_.clone(), 4), 5), 0);
+        let buf = tegn(&skjerm(rader_, 4), 2, 3);
+        assert_eq!(buf[(2, 1)].symbol(), "2");
+        assert_eq!(buf[(2, 3)].symbol(), "4");
     }
 }
