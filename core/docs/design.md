@@ -227,7 +227,10 @@ The core sends screen state, not bytes.
   `cursor`, `modes` and `colors` are there when they changed. `Screen::apply` in
   `nerdr-core-protocol` is how a client reads them.
 - **Ticks.** Changes are collected and sent at most once per frame (~16 ms). The
-  terminal thread makes frames only while someone is attached.
+  terminal thread makes frames only while someone is attached. The frame counts from
+  when the last screen was done, not begun. A read from a macOS PTY gives about 1 KB,
+  so a screen that took longer than a frame to make would otherwise leave one read of
+  output between screens, and a program that writes a lot would wait on its writes.
 - **Backpressure without credits.** Each client connection has a slot per attached
   terminal that holds the latest screen state, and the connection's writer thread
   diffs it against what it sent last. A slow client skips intermediate states
