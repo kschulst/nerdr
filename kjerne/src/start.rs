@@ -7,12 +7,13 @@
 //! går den gjennom `sh -c` eller `zsh -c`, som ikke leser skallets
 //! oppstartsfil, og en `claude`-funksjon der ville blitt hoppet over.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 use crate::kontroll::sitat;
-use crate::{paner, tmux};
+use crate::{paner, terminaler, tmux};
 
 /// Alltid den samme mappa, så Claude Code bare spør første gang om du stoler
 /// på den, og samtalene står samlet.
@@ -70,6 +71,38 @@ pub fn claude(valg: Valg) -> String {
         ut += &format!(" {}", sitat(prompt));
     }
     ut
+}
+
+/// Argumentene til `terminal.start`. Et innlogget, interaktivt skall leser
+/// oppstartsfila, så en `claude`-funksjon der virker, og argumentene når
+/// `claude` som `"$@"` uten å siteres.
+pub fn kommando(valg: Valg) -> Vec<String> {
+    let skall = env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+    kommando_med(&skall, valg)
+}
+
+fn kommando_med(skall: &str, valg: Valg) -> Vec<String> {
+    let mut ut: Vec<String> =
+        [skall, "-l", "-i", "-c", r#"claude "$@""#, "claude"].into_iter().map(String::from).collect();
+    if let Some(id) = valg.samtale {
+        ut.extend(["--resume".into(), id.into()]);
+    }
+    if let Some(navn) = valg.navn {
+        ut.extend(["-n".into(), navn.into()]);
+    }
+    ut.extend(valg.prompt.map(String::from));
+    ut
+}
+
+/// Etikettene på en terminal nerdr starter for en Claude.
+pub fn etiketter(sesjon: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([(terminaler::SESJON.into(), sesjon.into()), (terminaler::CLAUDE.into(), "1".into())])
+}
+
+/// Navnet til mappa, med `-2`, `-3` og så videre til det ikke er tatt.
+pub fn ledig_sesjonsnavn(mappe: &Path, tatt: &[&str]) -> String {
+    let navn = sesjonsnavn(mappe);
+    (1..).map(|n| nummerert(&navn, n)).find(|n| !tatt.contains(&n.as_str())).expect("uendelig iterator")
 }
 
 /// Svarer med pane-id-en, eller med en feil når sesjonen finnes.
@@ -135,6 +168,34 @@ mod tester {
         let prompt = "it's $HOME, `ls` og \"to\"\nlinjer \\ ! *";
         let kommando = claude(Valg { navn: Some("ticket 11 postadresse"), prompt: Some(prompt), ..Valg::default() });
         assert_eq!(argumenter(&kommando), ["-n", "ticket 11 postadresse", prompt]);
+    }
+
+    #[test]
+    fn kommandoen_gir_argumentene_uendret_til_claude() {
+        let prompt = "it's $HOME, `ls` og \"to\"\nlinjer \\ ! *";
+        let valg = Valg { samtale: Some("abc"), navn: Some("ticket 11"), prompt: Some(prompt) };
+        let kommando = kommando_med("/bin/zsh", valg);
+        assert_eq!(kommando[..4], ["/bin/zsh", "-l", "-i", "-c"]);
+        let skript = kommando[4].replacen("claude", r"printf '%s\0'", 1);
+        let ut = std::process::Command::new("sh").args(["-c", &skript]).args(&kommando[5..]).output().unwrap();
+        let args: Vec<String> = String::from_utf8(ut.stdout).unwrap().split_terminator('\0').map(String::from).collect();
+        assert_eq!(args, ["--resume", "abc", "-n", "ticket 11", prompt]);
+        assert_eq!(kommando_med("sh", Valg::default()).len(), 6);
+    }
+
+    #[test]
+    fn etikettene_har_sesjon_og_claude() {
+        let e = etiketter("nerdr-2");
+        assert_eq!(e.get(terminaler::SESJON).map(String::as_str), Some("nerdr-2"));
+        assert!(e.contains_key(terminaler::CLAUDE));
+    }
+
+    #[test]
+    fn navnet_hopper_over_dem_som_er_tatt() {
+        let mappe = Path::new("/h/git/api");
+        assert_eq!(ledig_sesjonsnavn(mappe, &[]), "api");
+        assert_eq!(ledig_sesjonsnavn(mappe, &["api", "api-2", "annet"]), "api-3");
+        assert_eq!(ledig_sesjonsnavn(mappe, &["api-2"]), "api");
     }
 
     #[test]
