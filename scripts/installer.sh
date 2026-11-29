@@ -21,7 +21,6 @@ bygg_selv() {
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) maal=aarch64-apple-darwin ;;
   Darwin-x86_64) maal=x86_64-apple-darwin ;;
-  Linux-x86_64) maal=x86_64-unknown-linux-gnu ;;
   *)
     echo "nerdr: det finnes ingen ferdig binær for $(uname -s) $(uname -m)." >&2
     bygg_selv

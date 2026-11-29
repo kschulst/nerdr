@@ -4,7 +4,7 @@ nerdr gir deg oversikt over Claude Code-sesjonene dine. Du ser hvilke
 Claude-er som spør om noe og hvilke som er ferdige, og går inn i den du vil.
 nerdr er et TUI mot `nerdr-core`, som kjører terminalene og holder dem i live
 mens nerdr er lukket. Den gjør ingen nettverkskall og oppdaterer seg ikke
-selv. Den virker bare med Claude Code, på macOS og Linux.
+selv. Den virker bare med Claude Code, på macOS. Linux er ikke prøvd.
 
 ![nerdr](docs/nerdr.png)
 
@@ -12,7 +12,7 @@ selv. Den virker bare med Claude Code, på macOS og Linux.
 
 - [Claude Code](https://claude.com/claude-code)
 - `nerdr-core`, som nerdr starter selv når den trengs
-- macOS eller Linux
+- macOS
 
 ## Installere
 
