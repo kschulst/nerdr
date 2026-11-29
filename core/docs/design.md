@@ -11,9 +11,10 @@ decision changes, and say why in the commit.
 
 ## Principles
 
-- **A runtime, not a multiplexer.** The core knows terminals with labels. It has
-  no sessions, windows, tabs, splits or layout. Clients own all of that and
-  every view that is not a terminal (chat, diff, PR lists).
+- **A runtime, not a multiplexer.** The core knows terminals with labels,
+  grouped in named sessions. A session is a group and a name, not a layout: the
+  core has no windows, tabs, splits, order or sizes for it. Clients own all of
+  that and every view that is not a terminal (chat, diff, PR lists).
 - **The core takes what is hard and what must outlive clients:** processes,
   PTYs, terminal emulation, status, events. Clients control the rest.
 - **Start with what we know we need.** Something moves into the core only when
@@ -36,10 +37,10 @@ decision changes, and say why in the commit.
 ```
 terminal thread (one per terminal)    hub (one thread)               reader thread (one per connection)
  · owns the PTY and its libghostty     · terminals, labels, status     · reads JSON lines → hub
-   terminal                            · routes requests               writer thread (one per connection)
- · poll() on the PTY fd and a          · fans events out to            · writes replies and events
-   command channel                       subscribers                   · holds a "latest screen" slot per
- · parses output, answers queries                                        attached terminal, not a queue
+   terminal                            · sessions and their names      writer thread (one per connection)
+ · poll() on the PTY fd and a          · routes requests               · writes replies and events
+   command channel                     · fans events out to            · holds a "latest screen" slot per
+ · parses output, answers queries        subscribers                     attached terminal, not a queue
  · produces changed rows per tick
 ```
 
@@ -68,7 +69,8 @@ status, stop, events) and `terminal.*` for terminal-only ones.
 
 ### Starting
 
-`terminal.start` takes command, cwd, cols, rows and labels. `cwd` is required: the
+`terminal.start` takes command, cwd, cols, rows and labels, and optionally a
+session (see Sessions) and `env` (see Environment). `cwd` is required: the
 core runs in `/`, so a default would never be the directory the caller means. The PTY is created
 with `openpty`; the child gets `setsid`, the PTY as controlling terminal
 (`TIOCSCTTY`) and stdin/stdout/stderr on it, through `Command::pre_exec`. The
@@ -76,11 +78,47 @@ start size comes from the client, so the program does not redraw at once. A
 terminal started without a client (CLI, agents) uses the last size any terminal
 was given, at start or by a resize, else 80×24.
 
+### Sessions
+
+Every terminal is in one session from start until it is removed, and
+`Terminal.session` never changes. A session has an id, `s1`, `s2` and so on,
+never reused within one core, and a name to show. It exists while it has a
+terminal, exited ones included, and is gone with its last terminal. Clients keep
+the id; the name can change.
+
+It is in the core because two clients must agree on it. A client that picked the
+name from `terminal.list` raced another one: two starts at once got the same
+name and ended up in one session. The hub picks the name in the same step as it
+makes the session, so no other call comes between.
+
+- `terminal.start {session}` joins a session that exists; an unknown id is
+  `not_found`. `{session_name}` makes a new one with that name, or with `-2`,
+  `-3` and so on after it, the first that no session has (`api`, `api-2`).
+  With neither, the name is the last part of `cwd` (`/` for `/`), made unique
+  the same way. Both together are `invalid`. A start that fails makes no session
+  and uses no id.
+- A name is not blank and has no control characters, because clients show it on
+  one line. Names are unique among the sessions that exist.
+- `session.rename {id, name}` refuses a name another session has with
+  `name_taken`, rather than adding a number: the user chose that name. Its own
+  name is not an error and gives no event.
+- `events.session` has the whole session when it is made, before the `started`
+  of its first terminal, and when it gets a new name. `events.session_removed
+  {id}` follows the `removed` of its last terminal.
+- `terminal.list` and the reply to `events.subscribe` carry `sessions` next to
+  `terminals`, so a client gets the names in the same step as the terminals.
+
+A session holds no layout: no splits, windows, order of terminals, active
+terminal or size. A client that wants one keeps it itself, keyed by session id.
+
+A session here is not the core's own session, `NERDR_CORE_SESSION` (see Paths),
+which picks the socket and so which core a client reaches.
+
 ### Environment
 
 The core inherits the environment of whoever started it, and every terminal
-inherits the core's. So on start the core removes variables that describe the
-place it was started from:
+inherits the core's unless the client gives one. So on start the core removes
+variables that describe the place it was started from:
 
 - `CLAUDECODE`, `CLAUDE_CODE_*`. Inherited `CLAUDE_CODE_CHILD_SESSION` makes
   every later Claude a sub-session that saves no transcript, so `--continue`
@@ -99,9 +137,18 @@ place it was started from:
 Everything else is kept, `PATH` above all. It is a deny list on purpose: an
 allow list drops things people need without telling them.
 
+`terminal.start {env}` is the environment the terminal starts from instead of
+the core's. The core's environment is the one it had when it was started, and it
+grows stale: a `PATH` or token changed in the user's shell since then never
+reaches it. A client can give the environment the user has now. The deny list
+applies to it too, because those variables describe the terminal the client runs
+in, not a terminal in the core. A name that is empty or has `=` or NUL, or a
+value with NUL, is `invalid`. The program is looked up in that environment's
+`PATH`. Without `env` the terminal gets the core's.
+
 Each terminal gets `TERM=xterm-256color`, `COLORTERM=truecolor`,
-`NERDR_CORE_TERMINAL=<id>` and `NERDR_CORE_SOCKET=<path>`, so a program inside
-knows which terminal it is and reaches its own core.
+`NERDR_CORE_TERMINAL=<id>` and `NERDR_CORE_SOCKET=<path>` on top of either, so a
+program inside knows which terminal it is and reaches its own core.
 
 ### Emulation: libghostty-vt
 
@@ -296,7 +343,7 @@ streams or credit-based flow control.
   version. A mismatch is a clear error (`version`). Every other method except
   `rpc.discover` is refused until a `hello` has succeeded (`invalid_request`).
 - Errors: JSON-RPC error with `data.kind` (stable string, such as `not_found`,
-  `invalid`, `exited`, `unsafe_paste`) and `data.hint`.
+  `invalid`, `exited`, `unsafe_paste`, `name_taken`) and `data.hint`.
 - An OpenRPC document is generated from the Rust types in
   `nerdr-core-protocol`, served by `rpc.discover`, and checked in under
   `schema/`. A test with `schemars` as a dev-dependency generates it and fails
@@ -317,8 +364,8 @@ streams or credit-based flow control.
 |---|---|
 | `hello {version}` | handshake |
 | `display.set {colors, cell_px}` | theme and cell size, applied to every terminal |
-| `terminal.start {command, cwd, cols, rows, labels}` → `Terminal` | start |
-| `terminal.list`, `terminal.get {id}` | `Terminal`: id, title, cwd, start_cwd, pid, foreground process, status, labels, size, started, exit. `title` is the last OSC 0/2 the program sent. `cwd` is where the program is now, from OSC 7 (also OSC 9 and 1337) once the program has sent one, otherwise from the OS for the foreground process group, checked once a second; `start_cwd` is where it started and never changes |
+| `terminal.start {command, cwd, cols, rows, labels, session, session_name, env}` → `Terminal` | start, in a new session or `session`; see Sessions and Environment |
+| `terminal.list` → `{terminals, sessions}`, `terminal.get {id}` | `Terminal`: id, session, title, cwd, start_cwd, pid, foreground process, status, labels, size, started, exit. `title` is the last OSC 0/2 the program sent. `cwd` is where the program is now, from OSC 7 (also OSC 9 and 1337) once the program has sent one, otherwise from the OS for the foreground process group, checked once a second; `start_cwd` is where it started and never changes |
 | `terminal.stop {id}` | stop |
 | `terminal.label {id, set, remove}` → `Terminal` | labels. A key is not empty and has no `=`, and is not in both `set` and `remove` (`invalid`, nothing changes). Removing a key the terminal lacks is not an error. Allowed on an exited terminal |
 | `terminal.attach {id, role}`, `terminal.detach {id}` | the `Terminal`, then a full `terminal.screen`, then changes. Attaching again changes the role |
@@ -327,11 +374,17 @@ streams or credit-based flow control.
 | `terminal.scrollback {id, from, count}` → `{from, rows, start, end}` | history rows by number |
 | `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
 | `terminal.wait {id, status, timeout_ms, since_input}` → `Terminal` | wait for one of the states in `status`, so agents stop polling |
-| `events.subscribe` → `{terminals}` | notifications for every terminal from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `foreground`, `bell`, `status`, `labels` (all labels after the change), `size`. The others carry the id and what changed. The reply lists the terminals as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
+| `session.list` → `{sessions}` | `Session`: id, name |
+| `session.rename {id, name}` → `Session` | new name; `name_taken` if another session has it |
+| `events.subscribe` → `{terminals, sessions}` | notifications for every terminal and session from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `foreground`, `bell`, `status`, `labels` (all labels after the change), `size`, `session` (the whole `Session`, made or renamed) and `session_removed`. The others carry the id and what changed. The reply lists the terminals and sessions as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
 
 ### CLI
 
-`nerdr-core server | ls | start | read | send | stop | label | wait`. `wait <id> --status
+`nerdr-core server | ls | start | read | send | stop | label | wait | sessions | rename`.
+`ls` shows each terminal's session by name, `sessions` the ids and names, and
+`rename <session id> <name>` gives a session a new name. `start [--session ID |
+--session-name NAME] [--env]` joins or names a session, and `--env` gives the
+core the environment of the shell it runs in. `wait <id> --status
 idle[,done...] [--timeout SECONDS] [--since-input]` prints the status it reached; use
 `--since-input` after `send`. `label <id> [key=value]... [--remove key]...` prints the labels after the change, and `ls` shows them, and the title. `send`
 is a `paste` and optionally Enter through `terminal.input`. Every command is one API

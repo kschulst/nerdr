@@ -10,6 +10,8 @@ pub struct Spec<'a> {
     pub cwd: &'a Path,
     pub cols: u16,
     pub rows: u16,
+    /// Replaces the core's environment when set. `env` goes on top either way.
+    pub base_env: Option<&'a [(String, String)]>,
     pub env: &'a [(String, String)],
     pub cell_px: (u32, u32),
 }
@@ -61,9 +63,11 @@ pub fn spawn(spec: &Spec) -> io::Result<Spawned> {
     cloexec(&slave);
 
     let mut command = Command::new(&spec.argv[0]);
+    command.args(&spec.argv[1..]).current_dir(spec.cwd);
+    if let Some(base) = spec.base_env {
+        command.env_clear().envs(base.iter().map(|(k, v)| (k, v)));
+    }
     command
-        .args(&spec.argv[1..])
-        .current_dir(spec.cwd)
         .envs(spec.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::from(slave.try_clone()?))
         .stdout(Stdio::from(slave.try_clone()?))
@@ -224,6 +228,7 @@ mod tests {
             cwd: Path::new("/"),
             cols: 80,
             rows: 24,
+            base_env: None,
             env: &[],
             cell_px: (0, 0),
         })

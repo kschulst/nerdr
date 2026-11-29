@@ -12,7 +12,6 @@ use nerdr_core_protocol::terminal::{
     AttachParams, IdParams, ReadParams, ResizeParams, Role, StartParams, Terminal,
 };
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
-use std::collections::BTreeMap;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
@@ -49,7 +48,7 @@ fn start(conn: &mut Connection, script: &str) -> Terminal {
         cwd: "/tmp".into(),
         cols: None,
         rows: None,
-        labels: BTreeMap::new(),
+        ..Default::default()
     })
     .unwrap()
 }
@@ -407,7 +406,7 @@ fn a_client_that_stops_reading_holds_up_nothing_and_catches_up() {
             cwd: "/tmp".into(),
             cols: Some(1000),
             rows: Some(50),
-            labels: BTreeMap::new(),
+            ..Default::default()
         })
         .unwrap();
 

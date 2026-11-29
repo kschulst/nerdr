@@ -5,7 +5,6 @@ use nerdr_core_protocol::methods::{TerminalRead, TerminalScrollback, TerminalSta
 use nerdr_core_protocol::screen::{Row, ScrollbackParams};
 use nerdr_core_protocol::terminal::{ReadParams, StartParams};
 use nerdr_core_protocol::{Error, ErrorKind};
-use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 fn text(row: &Row) -> String {
@@ -24,7 +23,7 @@ fn history_in_pages_is_what_terminal_read_gives() {
             cwd: "/tmp".into(),
             cols: Some(40),
             rows: Some(10),
-            labels: BTreeMap::new(),
+            ..Default::default()
         })
         .unwrap();
     let id = terminal.id;
@@ -78,7 +77,7 @@ fn more_than_a_thousand_rows_is_invalid() {
             cwd: "/tmp".into(),
             cols: None,
             rows: None,
-            labels: BTreeMap::new(),
+            ..Default::default()
         })
         .unwrap()
         .id;

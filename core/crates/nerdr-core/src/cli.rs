@@ -1,9 +1,10 @@
 use crate::autostart::connect_or_start;
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
 use nerdr_core_protocol::methods::{
-    EventsSubscribe, Method, TerminalInput, TerminalLabel, TerminalList, TerminalRead,
-    TerminalStart, TerminalStop, TerminalWait,
+    EventsSubscribe, Method, SessionList, SessionRename, TerminalInput, TerminalLabel,
+    TerminalList, TerminalRead, TerminalStart, TerminalStop, TerminalWait,
 };
+use nerdr_core_protocol::session::{RenameParams, Session, SessionListResult};
 use nerdr_core_protocol::terminal::{
     Exit, IdParams, LabelParams, ListResult, ReadParams, ReadResult, StartParams, State, Status,
     Terminal, WaitParams,
@@ -16,12 +17,14 @@ use std::process::ExitCode;
 
 pub const USAGE: &str = "usage: nerdr-core server
        nerdr-core ls [--json]
-       nerdr-core start [--json] [--] <command> [args...]
+       nerdr-core start [--json] [--session ID | --session-name NAME] [--env] [--] <command> [args...]
        nerdr-core read [--json] <id> [--lines N]
        nerdr-core send [--json] <id> [<text>] [--enter]
        nerdr-core stop [--json] <id>
        nerdr-core label [--json] <id> [key=value]... [--remove key]...
        nerdr-core wait [--json] <id> --status idle[,done...] [--timeout SECONDS] [--since-input]
+       nerdr-core sessions [--json]
+       nerdr-core rename [--json] <session id> <name>
        nerdr-core events
        nerdr-core --version";
 
@@ -37,8 +40,17 @@ pub enum Cmd {
     Version,
     Help,
     Ls,
+    /// `env` gives the core this shell's environment.
     Start {
         command: Vec<String>,
+        session: Option<String>,
+        session_name: Option<String>,
+        env: bool,
+    },
+    Sessions,
+    Rename {
+        id: String,
+        name: String,
     },
     Read {
         id: String,
@@ -89,6 +101,9 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     let mut enter = false;
     let mut control = false;
     let mut since_input = false;
+    let mut session = None;
+    let mut session_name = None;
+    let mut env = false;
     let mut status: Option<Vec<State>> = None;
     let mut timeout_ms = None;
     let mut remove: Vec<String> = Vec::new();
@@ -106,6 +121,19 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
         match arg {
             "--json" => json = true,
             "--enter" if name == "send" => enter = true,
+            "--env" if is_start => env = true,
+            "--session" | "--session-name" if is_start => {
+                i += 1;
+                let Some(value) = rest.get(i) else {
+                    return usage(format!("{arg} needs a value"));
+                };
+                let slot = if arg == "--session" {
+                    &mut session
+                } else {
+                    &mut session_name
+                };
+                *slot = Some(value.clone());
+            }
             "--since-input" if name == "wait" => since_input = true,
             "--status" if name == "wait" => {
                 i += 1;
@@ -167,8 +195,22 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             Cmd::Ls
         }
         "start" if positional.is_empty() => return usage("start needs a command"),
+        "start" if session.is_some() && session_name.is_some() => {
+            return usage("give --session or --session-name, not both");
+        }
         "start" => Cmd::Start {
             command: positional,
+            session,
+            session_name,
+            env,
+        },
+        "sessions" => {
+            no_args(&positional)?;
+            Cmd::Sessions
+        }
+        "rename" => match <[String; 2]>::try_from(positional) {
+            Ok([id, name]) => Cmd::Rename { id, name },
+            Err(_) => return usage("rename takes a session id and a name"),
         },
         "read" => Cmd::Read {
             id: one_id(positional)?,
@@ -279,15 +321,23 @@ fn one_line(s: &str) -> String {
         .collect()
 }
 
-pub fn table(terminals: &[Terminal]) -> String {
-    if terminals.is_empty() {
+pub fn table(list: &ListResult) -> String {
+    if list.terminals.is_empty() {
         return String::new();
     }
-    let rows: Vec<[String; 8]> = terminals
+    let session_name = |id: &str| {
+        list.sessions
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(id.to_string(), |s| one_line(&s.name))
+    };
+    let rows: Vec<[String; 9]> = list
+        .terminals
         .iter()
         .map(|t| {
             [
                 t.id.clone(),
+                session_name(&t.session),
                 t.pid.to_string(),
                 state(t.exit.as_ref()),
                 status_text(t.status.as_ref()),
@@ -299,10 +349,10 @@ pub fn table(terminals: &[Terminal]) -> String {
         })
         .collect();
     let header = [
-        "ID", "PID", "STATE", "STATUS", "CWD", "TITLE", "LABELS", "COMMAND",
+        "ID", "SESSION", "PID", "STATE", "STATUS", "CWD", "TITLE", "LABELS", "COMMAND",
     ]
     .map(String::from);
-    let mut widths = [0; 7];
+    let mut widths = [0; 8];
     for (col, w) in widths.iter_mut().enumerate() {
         *w = std::iter::once(&header)
             .chain(&rows)
@@ -312,10 +362,10 @@ pub fn table(terminals: &[Terminal]) -> String {
     }
     let mut out = String::new();
     for row in std::iter::once(&header).chain(&rows) {
-        for (cell, w) in row[..7].iter().zip(widths) {
+        for (cell, w) in row[..8].iter().zip(widths) {
             out.push_str(&format!("{cell:<w$}  "));
         }
-        out.push_str(&row[7]);
+        out.push_str(&row[8]);
         out.push('\n');
     }
     out
@@ -387,17 +437,47 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
                 return Ok(());
             }
             let list: ListResult = from_value(value)?;
-            print(&table(&list.terminals));
+            print(&table(&list));
         }
-        Cmd::Start { command } => {
+        Cmd::Sessions => {
+            let value = conn.request(SessionList::NAME, json!({}))?;
+            if json {
+                println_json(&value);
+                return Ok(());
+            }
+            let list: SessionListResult = from_value(value)?;
+            for s in &list.sessions {
+                print(&format!("{}  {}\n", s.id, one_line(&s.name)));
+            }
+        }
+        Cmd::Rename { id, name } => {
+            let value = conn.request(SessionRename::NAME, to_value(&RenameParams { id, name })?)?;
+            if json {
+                println_json(&value);
+                return Ok(());
+            }
+            let s: Session = from_value(value)?;
+            print(&format!("{}  {}\n", s.id, one_line(&s.name)));
+        }
+        Cmd::Start {
+            command,
+            session,
+            session_name,
+            env,
+        } => {
             let cwd = std::env::current_dir()
                 .map_err(|e| Failure::Usage(format!("cannot read the current directory: {e}")))?;
             let params = StartParams {
                 command,
                 cwd: cwd.to_string_lossy().into_owned(),
-                cols: None,
-                rows: None,
-                labels: Default::default(),
+                session,
+                session_name,
+                env: env.then(|| {
+                    std::env::vars_os()
+                        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                        .collect()
+                }),
+                ..Default::default()
             };
             let value = conn.request(TerminalStart::NAME, to_value(&params)?)?;
             if json {
@@ -523,6 +603,9 @@ mod tests {
             json,
             cmd: Cmd::Start {
                 command: command.iter().map(|s| s.to_string()).collect(),
+                session: None,
+                session_name: None,
+                env: false,
             },
         }
     }
@@ -610,7 +693,7 @@ mod tests {
     fn table_shows_labels_before_the_command() {
         let mut t = terminal("t1", None);
         t.labels = BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())]);
-        let out = table(&[t]);
+        let out = table(&list(vec![t]));
         let row = out.lines().nth(1).unwrap();
         assert!(row.contains("a=1,b=2  sleep 9"), "{row}");
     }
@@ -650,6 +733,7 @@ mod tests {
     fn terminal(id: &str, exit: Option<Exit>) -> Terminal {
         Terminal {
             id: id.into(),
+            session: "s1".into(),
             command: vec!["sleep".into(), "9".into()],
             cwd: "/tmp".into(),
             start_cwd: "/tmp".into(),
@@ -663,6 +747,72 @@ mod tests {
             foreground: None,
             status: None,
         }
+    }
+
+    fn list(terminals: Vec<Terminal>) -> ListResult {
+        ListResult {
+            terminals,
+            sessions: vec![Session {
+                id: "s1".into(),
+                name: "api".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn start_takes_a_session_or_a_name_for_one_and_the_environment() {
+        let Cmd::Start {
+            command,
+            session,
+            session_name,
+            env,
+        } = parsed("start --session s2 --env zsh --session x").cmd
+        else {
+            panic!("not a start")
+        };
+        assert_eq!(command, ["zsh", "--session", "x"]);
+        assert_eq!(
+            (session.as_deref(), session_name, env),
+            (Some("s2"), None, true)
+        );
+        let Cmd::Start { session_name, .. } = parsed("start --session-name api zsh").cmd else {
+            panic!("not a start")
+        };
+        assert_eq!(session_name.as_deref(), Some("api"));
+        for bad in [
+            "start --session s1 --session-name api zsh",
+            "start --session",
+            "ls --session s1",
+            "ls --env",
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn rename_takes_a_session_and_a_name() {
+        assert_eq!(
+            parsed("rename s1 web").cmd,
+            Cmd::Rename {
+                id: "s1".into(),
+                name: "web".into()
+            }
+        );
+        assert!(parse(&args("rename s1")).is_err());
+        assert!(parse(&args("rename s1 a b")).is_err());
+    }
+
+    #[test]
+    fn table_shows_the_session_by_name() {
+        let out = table(&list(vec![terminal("t1", None)]));
+        assert!(
+            out.lines().next().unwrap().starts_with("ID  SESSION  PID"),
+            "{out}"
+        );
+        assert!(
+            out.lines().nth(1).unwrap().starts_with("t1  api      42"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -686,8 +836,8 @@ mod tests {
 
     #[test]
     fn table_aligns_columns_and_is_empty_without_terminals() {
-        assert_eq!(table(&[]), "");
-        let t = table(&[
+        assert_eq!(table(&list(vec![])), "");
+        let t = table(&list(vec![
             terminal("t1", None),
             terminal(
                 "t10",
@@ -696,7 +846,7 @@ mod tests {
                     signal: None,
                 }),
             ),
-        ]);
+        ]));
         let lines: Vec<&str> = t.lines().collect();
         assert_eq!(lines.len(), 3);
         let column = lines[0].find("COMMAND").unwrap();
@@ -749,7 +899,7 @@ mod tests {
             app: None,
             changed: 0,
         });
-        let out = table(&[t]);
+        let out = table(&list(vec![t]));
         assert!(
             out.lines().next().unwrap().contains("STATE    STATUS"),
             "{out}"

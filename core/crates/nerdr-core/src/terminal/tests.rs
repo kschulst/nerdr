@@ -20,6 +20,7 @@ fn start_with(argv: &[&str], env: &[(&str, &str)]) -> Running {
         cwd: Path::new("/"),
         cols: 80,
         rows: 24,
+        base_env: None,
         env: &env,
         cell_px: (0, 0),
     })

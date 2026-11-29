@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 
 const REMOVED: &[&str] = &[
@@ -31,6 +32,21 @@ pub fn removed(name: &OsStr) -> bool {
         return false;
     };
     REMOVED.contains(&name) || REMOVED_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
+/// A client's environment describes the terminal the client runs in, as the core's did when it started.
+pub fn from_client(env: BTreeMap<String, String>) -> Result<Vec<(String, String)>, String> {
+    for (name, value) in &env {
+        if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
+            return Err(format!(
+                "env variable {name:?} has an empty name, or an '=' or NUL byte where it cannot"
+            ));
+        }
+    }
+    Ok(env
+        .into_iter()
+        .filter(|(name, _)| !removed(OsStr::new(name)))
+        .collect())
 }
 
 /// Must run before any thread starts: `remove_var` is not safe against
@@ -72,6 +88,28 @@ mod tests {
             "AI_AGENT",
         ] {
             assert!(removed(OsStr::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_clients_environment_loses_the_same_variables() {
+        let env = BTreeMap::from([
+            ("PATH".to_string(), "/client/bin".to_string()),
+            ("TMUX".to_string(), "x".to_string()),
+            ("CLAUDE_CODE_CHILD_SESSION".to_string(), "1".to_string()),
+            ("NERDR_CORE_SOCKET".to_string(), "/elsewhere".to_string()),
+        ]);
+        assert_eq!(
+            from_client(env).unwrap(),
+            [("PATH".to_string(), "/client/bin".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_name_or_value_the_os_cannot_take_is_refused() {
+        for (name, value) in [("", "x"), ("A=B", "x"), ("A\0", "x"), ("A", "x\0y")] {
+            let env = BTreeMap::from([(name.to_string(), value.to_string())]);
+            assert!(from_client(env).is_err(), "{name:?}={value:?}");
         }
     }
 
