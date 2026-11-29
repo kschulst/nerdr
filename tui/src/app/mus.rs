@@ -283,8 +283,9 @@ impl App {
             return true;
         }
         let topp = self.punkt(0, 0).0;
-        if let Some(markering) = &self.aktiv_pane.markering
-            && self.ut.kopier(&markering.tekst(&self.bilde, topp, i.width))
+        let tekst = self.aktiv_pane.markering.as_ref().map(|m| m.tekst(self.synlige(), topp, i.width));
+        if let Some(tekst) = tekst
+            && self.ut.kopier(&tekst)
         {
             self.kopiert = Some(Instant::now());
         }

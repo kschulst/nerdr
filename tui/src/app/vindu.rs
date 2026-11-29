@@ -1,10 +1,12 @@
 //! Terminalen som vises, fanene i sesjonen og fokuset.
 
 use super::App;
+use nerdr_core_protocol::screen::{CursorShape, Row};
 use nerdr_kjerne::terminaler::Terminal;
+use ratatui::crossterm::cursor::SetCursorStyle;
 use serde_json::json;
 use std::time::Instant;
-use crate::{AktivPane, Fokus, Lukke, Svar, bokser, nå_ms};
+use crate::{AktivPane, Fokus, Lukke, Svar, bokser, nå_ms, tegn};
 use crate::agent::Agent;
 use crate::bokser::Boks;
 use crate::popup::Popup;
@@ -54,27 +56,89 @@ impl App {
         }
     }
 
-    /// Viser terminalen `id`. nerdr kobler seg til den som observatør første
-    /// gang, og så sender kjernen skjermen.
+    /// Viser terminalen `id`. nerdr kobler fra den forrige og til denne som
+    /// `control`, og så sender kjernen skjermen.
     pub(crate) fn vis(&mut self, id: String) {
         if self.vist.as_ref() == Some(&id) {
             return;
         }
         self.forrige_vindu = self.vist.replace(id.clone()).filter(|forrige| self.rå.iter().any(|t| &t.id == forrige));
+        self.koble_fra();
         // En terminal som er avsluttet, har ingen skjerm å vise.
-        if !self.skjermer.contains_key(&id) && self.rå.iter().any(|t| t.id == id && t.exit.is_none()) {
-            self.skjermer.insert(id.clone(), Default::default());
-            self.kall("terminal.attach", json!({ "id": id, "role": "observe" }), Svar::Ingenting);
+        if self.rå.iter().any(|t| t.id == id && t.exit.is_none()) {
+            self.kall("terminal.attach", json!({ "id": id, "role": "control" }), Svar::Ingenting);
+            self.festet = Some(id);
         }
         self.nullstill_aktiv();
-        self.les_bilde();
     }
 
     /// Når ingen terminal skal vises.
     pub(crate) fn vis_ingen(&mut self) {
         self.vist = None;
+        self.koble_fra();
         self.nullstill_aktiv();
-        self.les_bilde();
+    }
+
+    fn koble_fra(&mut self) {
+        if let Some(id) = self.festet.take() {
+            // En terminal som er stoppet, avsluttet eller borte, kobles fra av
+            // seg selv, og kjernen svarer `not_found` på en som er fjernet.
+            let lever = self.rå.iter().any(|t| t.id == id && t.exit.is_none()) && !self.stoppet.contains(&id);
+            if lever {
+                self.kall("terminal.detach", json!({ "id": id }), Svar::Ingenting);
+            }
+        }
+        self.sendt_størrelse = None;
+    }
+
+    /// Terminalen som vises, får størrelsen til boksen. Sendes bare når boksen
+    /// eller terminalen har endret seg. Kjernen holder en størrelse fra en
+    /// annen viewer til denne leder, så nerdr trenger ikke sende den på nytt.
+    pub(crate) fn synk_størrelse(&mut self) {
+        let Some(id) = self.festet.clone().filter(|f| self.vist.as_ref() == Some(f)) else { return };
+        let Some(boks) = self.bokser().into_iter().next() else { return };
+        let (bredde, høyde) = (boks.innhold.width, boks.innhold.height);
+        if bredde == 0 || høyde == 0 || self.sendt_størrelse.as_ref() == Some(&(id.clone(), (bredde, høyde))) {
+            return;
+        }
+        self.kall("terminal.resize", json!({ "id": id, "cols": bredde, "rows": høyde }), Svar::Ingenting);
+        self.sendt_størrelse = Some((id, (bredde, høyde)));
+    }
+
+    /// Radene som vises i boksen. Er skjermen høyere enn boksen, er det radene
+    /// som ender ved markøren, som i `nerdr-core view`.
+    pub(crate) fn synlige(&self) -> &[Row] {
+        let rader = &self.aktiv_pane.skjerm.rows;
+        &rader[self.første_rad().min(rader.len())..]
+    }
+
+    /// Første rad av skjermen som vises.
+    pub(crate) fn første_rad(&self) -> usize {
+        let høyde = self.bokser().first().map_or(0, |b| b.innhold.height);
+        tegn::skjerm_utsnitt(&self.aktiv_pane.skjerm, høyde)
+    }
+
+    /// Markøren i boksen, når programmet viser den.
+    pub(crate) fn markør(&self) -> Option<(u16, u16)> {
+        let m = self.aktiv_pane.skjerm.cursor;
+        let y = (m.y as usize).checked_sub(self.første_rad())?;
+        m.visible.then_some((m.x, y as u16))
+    }
+
+    /// Formen programmet vil ha, så lenge tastene går dit.
+    pub(crate) fn ønsket_markørform(&self) -> SetCursorStyle {
+        if self.fokus != Fokus::Pane || self.popup.is_some() || self.aktiv_pane.rull > 0 {
+            return SetCursorStyle::DefaultUserShape;
+        }
+        let m = self.aktiv_pane.skjerm.cursor;
+        match (m.shape, m.blinking) {
+            (CursorShape::Block, true) => SetCursorStyle::BlinkingBlock,
+            (CursorShape::Block | CursorShape::BlockHollow, false) | (CursorShape::BlockHollow, _) => SetCursorStyle::SteadyBlock,
+            (CursorShape::Underline, true) => SetCursorStyle::BlinkingUnderScore,
+            (CursorShape::Underline, false) => SetCursorStyle::SteadyUnderScore,
+            (CursorShape::Bar, true) => SetCursorStyle::BlinkingBar,
+            (CursorShape::Bar, false) => SetCursorStyle::SteadyBar,
+        }
     }
 
     pub(crate) fn velg(&mut self, t: Terminal) {

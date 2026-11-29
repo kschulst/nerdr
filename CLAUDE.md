@@ -8,15 +8,13 @@ tmux eier terminalene, og nerdr kobler seg til som en klient i control mode.
 - `kjerne/` vet ikke hvordan noe vises: tilkoblingen til nerdr-core
   (`kobling`), terminalene slik nerdr ser dem (`terminaler`), registeret
   (`register`), hva som venter på deg (`merke`), tidligere samtaler
-  (`samtaler`), repoet og branchen (`git`), farger og stil i linjer (`sgr`) og
-  å starte en Claude (`start`).
+  (`samtaler`), repoet og branchen (`git`) og å starte en Claude (`start`).
 - `tui/` er binæren. `main.rs` har argumentene, hendelsene og svartypene,
   `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
   etter hva som utløser dem: `hendelser.rs` svarene og varslene fra kjernen,
   `vindu.rs` terminalen som vises og fanene, `tast.rs` tastene og kopimodus,
   `mus.rs` musen, `liste.rs` rekkefølgen i lista og `handling.rs` handlingene
-  og nye Claude-er. `agent.rs` er hva et kort i agentlista er, `bilde.rs`
-  skjermen fra kjernen som linjer, `kommandoer.rs` `liste`, `samtaler` og
+  og nye Claude-er. `agent.rs` er hva et kort i agentlista er, `kommandoer.rs` `liste`, `samtaler` og
   `ny`, `ny.rs` mappevelgeren, `handlinger.rs` handlingene bak `:`,
   `utseende.rs` valgene i innstillingene, `innstillinger.rs` fila de og
   bredden på lista lagres i, og `palett.rs` fargene til terminalen, som

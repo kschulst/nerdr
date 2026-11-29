@@ -1,6 +1,5 @@
 mod agent;
 mod app;
-mod bilde;
 mod bokser;
 mod forklar;
 mod grupper;
@@ -33,11 +32,13 @@ use kopimodus::Kopimodus;
 use nerdr_kjerne::kobling::{self, Melding};
 use nerdr_kjerne::{konfigkatalog, start};
 use markering::Markering;
+use nerdr_core_protocol::screen::Screen;
 use omverden::Kjerne;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
     EnableFocusChange, EnableMouseCapture, Event,
 };
+use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::execute;
 
 enum Hendelse {
@@ -75,7 +76,9 @@ enum Fokus {
 /// hele structen nullstilles samlet.
 #[derive(Default)]
 struct AktivPane {
-    markør: Option<(u16, u16)>,
+    /// Skjermen slik kjernen har sendt den, med markøren og det programmet har
+    /// bedt om.
+    skjerm: Screen,
     /// Linjer i historikken til panen, og hvor mange av dem visningen er rullet
     /// opp. 0 er bunnen, slik panen står.
     historie: u32,
@@ -178,7 +181,7 @@ fn kjør() -> io::Result<()> {
     execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste, EnableFocusChange)?;
     let mut app = App::ny(Box::new(Kjerne::ny(kobling, konfigkatalog())), prosjekter_tx);
     let res = app.løkke(&mut terminal, &rx);
-    let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste, DisableFocusChange);
+    let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste, DisableFocusChange, SetCursorStyle::DefaultUserShape);
     ratatui::restore();
 
     res?;

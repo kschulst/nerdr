@@ -93,24 +93,27 @@ fn tittelen_blir_oppgaven_på_kortet() {
 }
 
 #[test]
-fn den_valgte_kobles_til_som_observatør_én_gang() {
+fn den_valgte_kobles_til_som_control_og_byttet_kobler_fra_den_forrige() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Idle);
     p.claude("t2", State::Working);
     let kall = p.kalt();
     let attach: Vec<_> = kall.iter().filter(|(m, _)| m.ends_with("tach")).collect();
     assert_eq!(attach.len(), 1);
-    assert_eq!(attach[0].1, json!({ "id": "t1", "role": "observe" }));
+    assert_eq!(attach[0].1, json!({ "id": "t1", "role": "control" }));
 
     // t2 jobber og står over t1, som er ledig.
     p.app.bla(-1);
     assert_eq!(
         p.kalt().into_iter().filter(|(m, _)| m.ends_with("tach")).collect::<Vec<_>>(),
-        [("terminal.attach", json!({ "id": "t2", "role": "observe" }))]
+        [("terminal.detach", json!({ "id": "t1" })), ("terminal.attach", json!({ "id": "t2", "role": "control" }))]
     );
-    // Tilbake til t1 er den fortsatt koblet til.
+    // Tilbake til t1 kobles det til på nytt, så kjernen sender hele skjermen.
     p.app.bla(1);
-    assert!(p.kalt().iter().all(|(m, _)| !m.ends_with("tach")));
+    assert_eq!(
+        p.kalt().into_iter().filter(|(m, _)| m.ends_with("tach")).collect::<Vec<_>>(),
+        [("terminal.detach", json!({ "id": "t2" })), ("terminal.attach", json!({ "id": "t1", "role": "control" }))]
+    );
 }
 
 #[test]
@@ -121,16 +124,13 @@ fn skjermen_til_den_som_vises_tegnes_og_andre_hoppes_over() {
     assert_eq!(p.app.vist.as_deref(), Some("t1"));
     assert!(!p.varsel("terminal.screen", skjerm("t2", "annen")), "ikke koblet til");
     assert!(p.varsel("terminal.screen", skjerm("t1", "hei fra claude")));
-    assert_eq!(p.app.bilde[0][0].tekst, "hei fra claude");
+    assert_eq!(p.app.aktiv_pane.skjerm.rows[0].runs[0].text, "hei fra claude");
     assert!(p.skjerm().iter().any(|l| l.contains("hei fra claude")));
     // Byttes terminal, er skjermen til den forrige borte til den nye sender sin.
     p.app.bla(1);
-    assert!(p.app.bilde.is_empty());
+    assert!(p.app.aktiv_pane.skjerm.rows.is_empty());
     assert!(p.varsel("terminal.screen", skjerm("t2", "annen")));
-    assert!(!p.varsel("terminal.screen", skjerm("t1", "hei fra claude")), "tas vare på, men tegnes ikke");
-    // Tilbake har nerdr skjermen fra før, uten å koble til på nytt.
-    p.app.bla(-1);
-    assert_eq!(p.app.bilde[0][0].tekst, "hei fra claude");
+    assert!(!p.varsel("terminal.screen", skjerm("t1", "hei fra claude")), "den er koblet fra");
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn den_valgte_som_forsvinner_gir_plassen_til_neste() {
     p.kalt();
     p.fjern("t1");
     assert_eq!(p.app.valgt.as_ref().map(|t| t.id.as_str()), Some("t2"));
-    assert_eq!(p.kalt(), [("terminal.attach", json!({ "id": "t2", "role": "observe" }))]);
+    assert_eq!(p.kalt(), [("terminal.attach", json!({ "id": "t2", "role": "control" }))]);
     p.fjern("t2");
     assert!(p.app.valgt.is_none() && p.app.vist.is_none());
 }

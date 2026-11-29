@@ -6,11 +6,7 @@ use std::ops::Range;
 use std::process::{Command, Stdio};
 use std::thread;
 
-use nerdr_kjerne::sgr::Linje;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::Span;
+use nerdr_core_protocol::screen::Row;
 
 /// Linja regnet fra toppen av historikken, og kolonnen. Da står markeringen på
 /// teksten når du ruller, og når ny tekst skyver den opp.
@@ -70,7 +66,7 @@ impl Markering {
     /// Det som er markert i `bilde`, der første linje er `topp`. Linjer som
     /// ikke er i bildet, er utelatt, og tomme linjer først og sist også, så
     /// det å dra inn i tomrommet under teksten ikke gir linjeskift.
-    pub fn tekst(&self, bilde: &[Linje], topp: i64, bredde: u16) -> String {
+    pub fn tekst(&self, bilde: &[Row], topp: i64, bredde: u16) -> String {
         let ((første, _), (siste, _)) = self.ordnet();
         let linjer: Vec<String> = (første..=siste)
             .filter_map(|linje| {
@@ -86,24 +82,42 @@ impl Markering {
 
 /// Kolonnene fram til siste tegn som ikke er mellomrom. Bare de vises som
 /// markert, fordi det er bare de som kopieres.
-pub fn innhold(rad: &Linje) -> u16 {
-    let tekst: String = rad.iter().map(|bit| bit.tekst.as_str()).collect();
-    Span::raw(tekst.trim_end()).width() as u16
+pub fn innhold(rad: &Row) -> u16 {
+    let (mut kolonne, mut slutt) = (0usize, 0usize);
+    for run in &rad.runs {
+        for celle in celler(&run.text, run.cluster) {
+            kolonne += run.width as usize;
+            if !celle.trim().is_empty() {
+                slutt = kolonne;
+            }
+        }
+    }
+    slutt as u16
 }
 
-/// Tegnet i hver kolonne når raden tegnes slik `tegn_bilde` gjør, så
-/// kolonnene er de samme som på skjermen. Kolonnen etter et bredt tegn er tom.
-pub fn ruter(rad: &Linje, bredde: u16) -> Vec<String> {
-    let mut buf = Buffer::empty(Rect::new(0, 0, bredde, 1));
-    let mut x = 0;
-    for bit in rad {
-        if x >= bredde {
-            break;
-        }
-        x = buf.set_stringn(x, 0, &bit.tekst, (bredde - x) as usize, Style::new()).0;
+/// Cellene i en run: ett tegn hver, eller hele teksten når den er ett cluster.
+fn celler(tekst: &str, cluster: bool) -> Vec<&str> {
+    match cluster {
+        true => vec![tekst],
+        false => tekst.char_indices().map(|(i, c)| &tekst[i..i + c.len_utf8()]).collect(),
     }
-    let bred = |x: u16| Span::raw(buf[(x, 0)].symbol()).width() > 1;
-    (0..bredde).map(|x| if x > 0 && bred(x - 1) { String::new() } else { buf[(x, 0)].symbol().to_string() }).collect()
+}
+
+/// Tegnet i hver kolonne. Kolonnen etter en bred celle er tom, og kolonnene
+/// etter siste celle er mellomrom.
+pub fn ruter(rad: &Row, bredde: u16) -> Vec<String> {
+    let mut ut: Vec<String> = Vec::with_capacity(bredde as usize);
+    'rad: for run in &rad.runs {
+        for celle in celler(&run.text, run.cluster) {
+            if ut.len() + run.width as usize > bredde as usize {
+                break 'rad;
+            }
+            ut.push(celle.to_string());
+            ut.extend((1..run.width).map(|_| String::new()));
+        }
+    }
+    ut.resize(bredde as usize, " ".to_string());
+    ut
 }
 
 /// Til utklippstavla med det første programmet som finnes. Gir `false` når
@@ -134,11 +148,7 @@ pub fn kopier(tekst: &str) -> bool {
 #[cfg(test)]
 mod tester {
     use super::*;
-    use nerdr_kjerne::sgr::tolk;
-
-    fn bilde(linjer: &[&str]) -> Vec<Linje> {
-        tolk(&linjer.iter().map(|l| l.to_string()).collect::<Vec<_>>())
-    }
+    use crate::tester::rader as bilde;
 
     #[test]
     fn kolonnene_på_første_midterste_og_siste_linje() {
@@ -166,7 +176,7 @@ mod tester {
     fn teksten_uten_mellomrom_på_slutten() {
         let mut m = Markering::ny("%1".into(), (11, 2));
         m.dra((12, 4));
-        let b = bilde(&["først", "en \x1b[1mfet\x1b[0m linje   ", "andre linje"]);
+        let b = bilde(&["først", "en fet linje   ", "andre linje"]);
         assert_eq!(m.tekst(&b, 10, 20), " fet linje\nandre");
     }
 

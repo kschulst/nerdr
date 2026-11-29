@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::time::Instant;
 use crate::agent::{self, Agent};
-use crate::{Fokus, Svar, bilde, nå_ms};
+use crate::{Fokus, Svar, nå_ms};
 
 fn les<T: DeserializeOwned>(verdi: Value) -> Option<T> {
     serde_json::from_value(verdi).ok()
@@ -100,7 +100,10 @@ impl App {
             "events.removed" => {
                 let Some(e) = les::<IdParams>(params) else { return false };
                 self.rå.retain(|t| t.id != e.id);
-                self.skjermer.remove(&e.id);
+                // Kjernen har fjernet terminalen, så det er ingenting å koble fra.
+                if self.festet.as_ref() == Some(&e.id) {
+                    self.festet = None;
+                }
                 self.stoppet.remove(&e.id);
                 self.samtaler.remove(&e.id);
             }
@@ -149,23 +152,14 @@ impl App {
         }
     }
 
-    /// Skjermene til terminaler som ikke vises, tas vare på, men tegnes ikke.
+    /// En skjerm for en annen terminal enn den som vises, kan komme etter at
+    /// nerdr har koblet fra den.
     fn ny_skjerm(&mut self, skjerm: ScreenParams) -> bool {
-        let id = skjerm.id.clone();
-        let Some(gammel) = self.skjermer.get_mut(&id) else { return false };
-        gammel.apply(skjerm);
-        if self.vist.as_ref() != Some(&id) {
+        if self.vist.as_ref() != Some(&skjerm.id) {
             return false;
         }
-        self.les_bilde();
+        self.aktiv_pane.skjerm.apply(skjerm);
         true
-    }
-
-    /// Linjene og markøren til terminalen som vises.
-    pub(crate) fn les_bilde(&mut self) {
-        let skjerm = self.vist.as_ref().and_then(|id| self.skjermer.get(id));
-        self.bilde = skjerm.map(bilde::fra_skjerm).unwrap_or_default();
-        self.aktiv_pane.markør = skjerm.map(|s| s.cursor).filter(|m| m.visible).map(|m| (m.x, m.y));
     }
 
     fn slå_opp_samtale(&mut self, id: &str) {

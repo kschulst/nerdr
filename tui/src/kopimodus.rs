@@ -1,7 +1,7 @@
 //! Kopimodus: en markør i panen med tastene fra copy-mode-vi i tmux, der `v`
 //! markerer og `y` kopierer.
 
-use nerdr_kjerne::sgr::Linje;
+use nerdr_core_protocol::screen::Row;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::markering::{self, Markering, Punkt};
@@ -25,7 +25,7 @@ enum Klasse {
 }
 
 impl Innhold {
-    pub fn ny(bilde: &[Linje], historie: u32, rull: u32, bredde: u16, høyde: u16) -> Innhold {
+    pub fn ny(bilde: &[Row], historie: u32, rull: u32, bredde: u16, høyde: u16) -> Innhold {
         let ruter = bilde.iter().take(høyde as usize).map(|rad| markering::ruter(rad, bredde)).collect();
         Innhold { ruter, historie, rull, bredde, høyde }
     }
@@ -288,11 +288,7 @@ impl Kopimodus {
 #[cfg(test)]
 mod tester {
     use super::*;
-    use nerdr_kjerne::sgr::tolk;
-
-    fn bilde(linjer: &[&str]) -> Vec<Linje> {
-        tolk(&linjer.iter().map(|l| l.to_string()).collect::<Vec<_>>())
-    }
+    use crate::tester::rader as bilde;
 
     /// Linjene står i en pane uten historikk, så linje 0 er den første.
     fn innhold(linjer: &[&str]) -> Innhold {

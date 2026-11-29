@@ -10,7 +10,6 @@ pub mod kobling;
 pub mod merke;
 pub mod register;
 pub mod samtaler;
-pub mod sgr;
 pub mod start;
 pub mod terminaler;
 
