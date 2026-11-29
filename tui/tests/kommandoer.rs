@@ -1,6 +1,7 @@
 //! `liste`, `ny` og `samtaler` mot en isolert kjerne, med `falsk-claude.sh` som Claude.
 
 #[path = "../../kjerne/tests/felles/mod.rs"]
+#[allow(dead_code)]
 mod felles;
 
 use std::fs;
@@ -193,7 +194,7 @@ fn uten_kjerne_er_det_ingen_claude_og_ingenting_startes() {
 }
 
 #[test]
-fn flagget_l_fra_tmux_gir_bruken() {
+fn et_ukjent_flagg_gir_bruken() {
     let m = Miljø::ny("socket");
     let socket = m.rot.join("ingen.sock");
 

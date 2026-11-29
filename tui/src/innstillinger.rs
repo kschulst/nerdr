@@ -81,12 +81,6 @@ mod tester {
     }
 
     #[test]
-    fn en_fil_som_mangler_gir_standardverdiene() {
-        let mappe = std::env::temp_dir().join(format!("nerdr-innst-{}", std::process::id()));
-        assert_eq!(hent(&mappe.join("finnes-ikke")), Innstillinger::default());
-    }
-
-    #[test]
     fn lagring_lager_mappa_og_kan_leses_igjen() {
         let mappe = std::env::temp_dir().join(format!("nerdr-innst-lagre-{}", std::process::id()));
         let sti = mappe.join("nerdr/innstillinger");

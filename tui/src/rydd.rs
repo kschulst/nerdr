@@ -1,4 +1,5 @@
-//! Sesjoner nerdr har startet der bare skall står igjen.
+//! Terminaler nerdr har startet, som ikke har mer å vise: der Claude avsluttet
+//! uten feil, og sesjoner der bare skall står igjen.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -19,12 +20,13 @@ pub fn ryddes(
 ) -> Vec<String> {
     let mut bare_skall: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut annet: HashSet<&str> = HashSet::new();
+    let mut ut = Vec::new();
     for t in terminaler.iter().filter(|t| t.fra_nerdr && !stoppet.contains(&t.id)) {
-        // En som er avsluttet uten feil, stoppes allerede. En med feil har et kort.
+        // En med feil har et kort.
         let skall = t.avsluttet.is_none() && !t.claude && !t.kjører_program();
         match skall {
             true => bare_skall.entry(&t.sesjon).or_default().push(&t.id),
-            false if t.avsluttet.as_ref().is_some_and(|e| e.code == Some(0)) => {}
+            false if t.avsluttet.as_ref().is_some_and(|e| e.code == Some(0)) => ut.push(t.id.clone()),
             false => {
                 annet.insert(&t.sesjon);
             }
@@ -32,7 +34,6 @@ pub fn ryddes(
     }
     bare_skall.retain(|sesjon, _| !annet.contains(sesjon));
     siden.retain(|sesjon, _| bare_skall.contains_key(sesjon.as_str()));
-    let mut ut = Vec::new();
     for (sesjon, ider) in bare_skall {
         let fra = *siden.entry(sesjon.to_string()).or_insert(nå);
         if nå.duration_since(fra) >= BARE_SKALL_LENGE {
@@ -88,11 +89,11 @@ mod tester {
         let start = Instant::now();
         let mut siden = HashMap::new();
         let feilet = Terminal { avsluttet: Some(Exit { code: Some(1), signal: None }), ..claude("t1", "a") };
-        let ok = Terminal { avsluttet: Some(Exit { code: Some(0), signal: None }), ..claude("t1", "b") };
+        let ok = Terminal { avsluttet: Some(Exit { code: Some(0), signal: None }), ..claude("t4", "b") };
         let utenfra = Terminal { fra_nerdr: false, ..t("t9", "c", "zsh") };
         let alle = [feilet, t("t2", "a", "zsh"), ok, t("t3", "b", "zsh"), utenfra];
         kjør(&alle, &mut siden, 0, start);
-        assert_eq!(kjør(&alle, &mut siden, 60, start), ["t3"], "Claude endte uten feil, så skallet ryddes");
+        assert_eq!(kjør(&alle, &mut siden, 60, start), ["t3", "t4"], "Claude endte uten feil, så den og skallet ryddes");
     }
 
     #[test]

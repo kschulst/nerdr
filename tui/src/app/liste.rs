@@ -85,7 +85,9 @@ impl App {
         let del = Del::fra(merke);
         // Som tiden på kortet, så de ledige ikke flytter seg når du har vært inne i en.
         let siden = self.agenter.get(&pane.id).and_then(Agent::endret);
-        Some(match self.låst.iter().chain(&self.forlatt).find(|(id, _)| *id == pane.id) {
+        let låst = self.låst.iter().map(|(id, plass)| (id, plass));
+        let forlatt = self.forlatt.iter().map(|(id, plass, _)| (id, plass));
+        Some(match låst.chain(forlatt).find(|(id, _)| **id == pane.id) {
             // Den du er inne i, blir ikke ledig før du er ute og registeret
             // er lest. En ny Claude regnes som sett fra den dukker opp i
             // registeret. Settes en ledig i gang, havner den øverst blant de

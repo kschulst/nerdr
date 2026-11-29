@@ -106,7 +106,7 @@ pub fn innhold(rad: &Row) -> u16 {
 }
 
 /// Cellene i en run: ett tegn hver, eller hele teksten når den er ett cluster.
-fn celler(tekst: &str, cluster: bool) -> Vec<&str> {
+pub fn celler(tekst: &str, cluster: bool) -> Vec<&str> {
     match cluster {
         true => vec![tekst],
         false => tekst.char_indices().map(|(i, c)| &tekst[i..i + c.len_utf8()]).collect(),

@@ -22,7 +22,7 @@ impl App {
         let params = json!({
             "command": start::kommando(start::Valg { samtale, ..start::Valg::default() }),
             "cwd": mappe,
-            "labels": start::etiketter(),
+            "labels": start::etiketter(true),
             "session_name": start::sesjonsnavn(&mappe),
         });
         self.start(params, Svar::Startet);

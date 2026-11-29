@@ -30,7 +30,7 @@ fn en_linje_som_ikke_kan_tolkes_gjør_ingenting() {
 #[test]
 fn feil_på_abonnementet_stopper_nerdr() {
     let mut p = Prøve::uten_svar();
-    p.feil_på("events.subscribe", "ingen kjerne");
+    p.feil_med("events.subscribe", nerdr_core_protocol::ErrorKind::NotFound, "ingen kjerne");
     assert!(p.app.ferdig.as_deref().is_some_and(|f| f.contains("ingen kjerne")));
 }
 

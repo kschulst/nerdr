@@ -2,8 +2,6 @@
 //! kort temp-mappe, og stoppes på PID-en vi startet selv. Brukerens `default`-
 //! kjerne røres aldri.
 
-#![allow(dead_code)]
-
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -27,11 +25,6 @@ pub struct IsolertKjerne {
 
 impl IsolertKjerne {
     pub fn start() -> IsolertKjerne {
-        IsolertKjerne::start_med(&[])
-    }
-
-    /// `miljø` settes på kjernen, så terminalene den starter, arver det.
-    pub fn start_med(miljø: &[(&str, &Path)]) -> IsolertKjerne {
         let nr = TELLER.fetch_add(1, Ordering::SeqCst);
         // Kort, så socketen holder seg under grensen på 104 byte.
         let mappe = PathBuf::from(format!("/tmp/nt-{}-{nr}", std::process::id()));
@@ -48,7 +41,6 @@ impl IsolertKjerne {
             )
             .env("NERDR_CORE_SOCKET", &socket)
             .env("XDG_STATE_HOME", mappe.join("tilstand"))
-            .envs(miljø.iter().copied())
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())

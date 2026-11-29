@@ -30,8 +30,7 @@ impl App {
 
     /// Terminalene i sesjonen som vises, etter når de ble laget.
     pub(crate) fn faner(&self) -> Vec<&Terminal> {
-        let Some(sesjon) = self.aktiv().map(|t| &t.sesjon) else { return Vec::new() };
-        self.terminaler.iter().filter(|t| &t.sesjon == sesjon && !self.stoppet.contains(&t.id)).collect()
+        self.aktiv().map(|t| self.sesjonens_terminaler(t)).unwrap_or_default()
     }
 
     /// Fanen som tar over når terminalen som vises, fjernes: den før, ellers
@@ -47,15 +46,15 @@ impl App {
         andre.get(plass.saturating_sub(1)).map(|i| i.to_string())
     }
 
-    pub(crate) fn neste_vindu(&mut self, steg: isize) {
+    pub(crate) fn neste_fane(&mut self, steg: isize) {
         let faner: Vec<String> = self.faner().iter().map(|t| t.id.clone()).collect();
         let Some(i) = faner.iter().position(|v| Some(v) == self.vist.as_ref()) else { return };
         let neste = (i as isize + steg).rem_euclid(faner.len() as isize) as usize;
-        self.vis_vindu(faner[neste].clone());
+        self.vis_fane(faner[neste].clone());
     }
 
     /// Viser en annen terminal. Står det en Claude i den, blir den valgt i lista.
-    pub(crate) fn vis_vindu(&mut self, id: String) {
+    pub(crate) fn vis_fane(&mut self, id: String) {
         if self.vist.as_ref() == Some(&id) {
             return;
         }
@@ -77,7 +76,7 @@ impl App {
         if self.vist.as_ref() == Some(&id) {
             return;
         }
-        self.forrige_vindu = self.vist.replace(id.clone()).filter(|forrige| self.rå.iter().any(|t| &t.id == forrige));
+        self.forrige_fane = self.vist.replace(id.clone()).filter(|forrige| self.rå.iter().any(|t| &t.id == forrige));
         self.koble_fra();
         // En terminal som er avsluttet, har ingen skjerm å vise.
         if self.rå.iter().any(|t| t.id == id && t.exit.is_none()) {
@@ -113,9 +112,14 @@ impl App {
         self.sendt_størrelse = None;
     }
 
+    /// Terminalen som vises, når nerdr er koblet til den.
+    pub(crate) fn koblet(&self) -> Option<String> {
+        self.festet.clone().filter(|f| self.vist.as_ref() == Some(f))
+    }
+
     /// Tastene, musen og det du limer inn, går til terminalen som vises.
     pub(crate) fn skriv(&mut self, hendelser: Vec<InputEvent>) {
-        if let Some(id) = self.festet.clone().filter(|f| self.vist.as_ref() == Some(f)) {
+        if let Some(id) = self.koblet() {
             self.skriv_til(&id, hendelser);
         }
     }
@@ -135,7 +139,7 @@ impl App {
     /// eller terminalen har endret seg. Kjernen holder en størrelse fra en
     /// annen viewer til denne leder, så nerdr trenger ikke sende den på nytt.
     pub(crate) fn synk_størrelse(&mut self) {
-        let Some(id) = self.festet.clone().filter(|f| self.vist.as_ref() == Some(f)) else { return };
+        let Some(id) = self.koblet() else { return };
         let Some(boks) = self.bokser().into_iter().next() else { return };
         let (bredde, høyde) = (boks.innhold.width, boks.innhold.height);
         if bredde == 0 || høyde == 0 || self.sendt_størrelse.as_ref() == Some(&(id.clone(), (bredde, høyde))) {
@@ -189,7 +193,7 @@ impl App {
     /// `ekstra` er rader på hver side som hentes med, så hjulet ikke venter på
     /// hvert hakk.
     fn hent_rader(&mut self, rader: std::ops::Range<i64>, ekstra: u16) {
-        let Some(id) = self.festet.clone().filter(|f| self.vist.as_ref() == Some(f)) else { return };
+        let Some(id) = self.koblet() else { return };
         let top = self.aktiv_pane.skjerm.top;
         if let Some((from, count)) = self.aktiv_pane.historikk.bestill(rader, top, ekstra) {
             self.kall("terminal.scrollback", json!({ "id": id, "from": from, "count": count }), Svar::Historikk { id: id.clone() });
@@ -311,7 +315,7 @@ impl App {
         let params = json!({
             "command": start::skallkommando(),
             "cwd": t.mappe,
-            "labels": start::skalletiketter(),
+            "labels": start::etiketter(false),
             "session": t.sesjon,
         });
         self.start(params, Svar::NyFane);
@@ -324,8 +328,7 @@ impl App {
         self.låst = match fokus {
             Fokus::Pane => self.valgt.as_ref().and_then(|t| Some((t.id.clone(), self.plass(t)?))),
             Fokus::Liste => {
-                self.forlatt = self.låst.take();
-                self.forlatt_siden = self.forlatt.as_ref().map(|_| Instant::now());
+                self.forlatt = self.låst.take().map(|(id, plass)| (id, plass, Instant::now()));
                 None
             }
         };

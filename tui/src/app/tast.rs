@@ -25,17 +25,17 @@ impl App {
             KeyCode::Char('w' | 's') if !ctrl => self.bytt_fokus(Fokus::Liste),
             KeyCode::Char(')') => self.bla(1),
             KeyCode::Char('(') => self.bla(-1),
-            KeyCode::Char('n') if !ctrl => self.neste_vindu(1),
-            KeyCode::Char('p') if !ctrl => self.neste_vindu(-1),
+            KeyCode::Char('n') if !ctrl => self.neste_fane(1),
+            KeyCode::Char('p') if !ctrl => self.neste_fane(-1),
             KeyCode::Char('l') if !ctrl => {
-                if let Some(forrige) = self.forrige_vindu.clone() {
-                    self.vis_vindu(forrige);
+                if let Some(forrige) = self.forrige_fane.clone() {
+                    self.vis_fane(forrige);
                 }
             }
             KeyCode::Char(c @ '0'..='9') => {
                 let fane = self.faner().into_iter().nth(c as usize - '0' as usize).map(|t| t.id.clone());
                 if let Some(id) = fane {
-                    self.vis_vindu(id);
+                    self.vis_fane(id);
                 }
             }
             KeyCode::Char('d') if !ctrl => self.ferdig = Some(String::new()),
@@ -169,7 +169,7 @@ impl App {
     /// Teksten går som `paste`, og kjernen sier fra hvis den kan kjøre
     /// kommandoer fordi programmet ikke har bedt om bracketed paste.
     pub(crate) fn lim_inn(&mut self, tekst: &str) -> bool {
-        let Some(id) = self.vist.clone().filter(|_| self.fokus == Fokus::Pane && self.festet == self.vist) else { return false };
+        let Some(id) = self.koblet().filter(|_| self.fokus == Fokus::Pane) else { return false };
         let tekst = tekst.replace("\r\n", "\n").replace('\r', "\n");
         let hendelse = InputEvent::Paste { text: tekst.clone(), allow_unsafe: false };
         self.kall("terminal.input", json!({ "id": id, "events": [hendelse] }), Svar::Limt { id, tekst });
