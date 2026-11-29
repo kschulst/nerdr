@@ -191,7 +191,7 @@ fn uten_kjerne_er_det_ingen_claude_og_ingenting_startes() {
 }
 
 #[test]
-fn socket_til_tmux_gjelder_ikke_kommandoene() {
+fn flagget_l_fra_tmux_gir_bruken() {
     let m = Miljø::ny("socket");
     let socket = m.rot.join("ingen.sock");
 

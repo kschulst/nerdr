@@ -26,11 +26,11 @@ pub const PREFIKSTASTER: [(&str, &str); 16] = [
     ("f", "ny sesjon"),
     ("F", "ny chat, uten prosjekt"),
     ("r", "hent samtale"),
-    ("c", "ny terminal"),
+    ("c", "ny fane med skall"),
     ("n p", "neste og forrige fane"),
     ("0-9", "fanen med det nummeret"),
     ("l", "siste fane"),
-    ("&", "lukk"),
+    ("&", "stopp fanen"),
     ("[", "kopimodus: hjkl w b e, v og V marker, y kopier"),
     ("( )", "forrige og neste sesjon"),
     ("b", "agentlista som stripe, og tilbake"),
@@ -57,9 +57,9 @@ pub const OVERSIKT: [(&str, &[Tast]); 2] = [
     (
         "Faner",
         &[
-            (&[KeyCode::Char('c')], "ny terminal"),
+            (&[KeyCode::Char('c')], "ny fane med skall"),
             (&[KeyCode::Char('n'), KeyCode::Char('p')], "neste og forrige"),
-            (&[KeyCode::Char('&')], "lukk"),
+            (&[KeyCode::Char('&')], "stopp fanen"),
         ],
     ),
 ];
@@ -120,6 +120,7 @@ pub fn tekst() -> String {
     for (tast, hva) in PREFIKSTASTER {
         ut += &format!("  {tast:<9}{hva}\n");
     }
+    ut += "\nI en terminal går alle taster, også esc og C-c, til programmet. Prefikset og w tar deg\nut, og prefikset to ganger sender prefikset.\n";
     ut += "\nMerker:\n";
     for (merke, hva) in MERKER {
         ut += &format!("  {}  {hva}\n", glyf(merke));
