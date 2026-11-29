@@ -272,13 +272,6 @@ impl App {
         false
     }
 
-    /// × på en fane stopper terminalen den hører til, med spørsmål først.
-    pub(crate) fn lukk_fane(&mut self, id: &str) {
-        if let Some(t) = self.terminaler.iter().find(|t| t.id == id).cloned() {
-            self.lukk_sesjon(&t);
-        }
-    }
-
     /// Gjør det du svarte `y` på.
     pub(crate) fn svar_ja(&mut self, ja: Ja) {
         match ja {

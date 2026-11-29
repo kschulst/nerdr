@@ -2,6 +2,7 @@
 //! har bestemt, og `Prøve` gir `App` hendelsene kjernen ville sendt.
 
 mod agenter;
+mod faner;
 mod hendelser;
 mod klikk;
 mod lukke;

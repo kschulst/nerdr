@@ -83,20 +83,11 @@ pub(super) fn synlige_faner(app: &App) -> Vec<Fane> {
     faner(app).into_iter().take_while(|f| f.til < slutt).collect()
 }
 
-/// Programmet som kjører i terminalen, ellers hva den er.
-fn fanenavn(t: &Terminal) -> &str {
-    match () {
-        _ if !t.forgrunn.is_empty() => &t.forgrunn,
-        _ if t.claude => "claude",
-        _ => "terminal",
-    }
-}
-
 pub(super) fn faner(app: &App) -> Vec<Fane> {
     let mut x = fanerom(app).start;
     let mut ut = Vec::new();
     for (nummer, p) in app.faner().into_iter().enumerate() {
-        let navn = kutt(fanenavn(p), 20);
+        let navn = kutt(p.fanenavn(), 20);
         let ikon = ikon(app, p, nummer);
         let til = x + 1 + ikon.bredde + navn.chars().count() as u16 + FANELUFT;
         let vist = app.vist.as_ref() == Some(&p.id);

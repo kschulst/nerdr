@@ -1,5 +1,6 @@
 //! Det et kort i agentlista står for.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use nerdr_core_protocol::terminal::Exit;
@@ -14,6 +15,9 @@ pub enum Agent {
     /// Programmet endte på en måte som kan ha en feilmelding, så kortet står til
     /// du lukker det og feilen kan leses.
     Avsluttet { mappe: PathBuf, exit: Exit },
+    /// Claude-en er borte, men et program står igjen i en annen terminal i
+    /// sesjonen, så sesjonen ryddes ikke.
+    Rest { mappe: PathBuf, program: String },
 }
 
 impl Agent {
@@ -28,14 +32,14 @@ impl Agent {
         match self {
             Agent::Claude(c) => Merke::fra(c, sett),
             Agent::Starter { .. } => Merke::Starter,
-            Agent::Avsluttet { .. } => Merke::Sett,
+            Agent::Avsluttet { .. } | Agent::Rest { .. } => Merke::Sett,
         }
     }
 
     pub fn mappe(&self) -> Option<&Path> {
         match self {
             Agent::Claude(c) => c.mappe.as_deref(),
-            Agent::Starter { mappe } | Agent::Avsluttet { mappe, .. } => Some(mappe),
+            Agent::Starter { mappe } | Agent::Avsluttet { mappe, .. } | Agent::Rest { mappe, .. } => Some(mappe),
         }
     }
 
@@ -58,6 +62,20 @@ pub fn agent(t: &Terminal, samtale: Option<&Samtale>, stoppet: bool) -> Option<A
         _ if t.claude => Some(Agent::Claude(t.claude(samtale))),
         _ => None,
     }
+}
+
+/// Kort for sesjoner nerdr har startet der ingen terminal har et kort, men et
+/// program kjører i en av dem. Kortet står på den første.
+pub fn rest(terminaler: &[Terminal], agenter: &HashMap<String, Agent>, stoppet: &HashSet<String>) -> Vec<(String, Agent)> {
+    let mut sett: HashSet<&str> = HashSet::new();
+    let har_kort = |sesjon: &str| terminaler.iter().any(|t| t.sesjon == sesjon && agenter.contains_key(&t.id));
+    let mut ut = Vec::new();
+    for t in terminaler.iter().filter(|t| t.fra_nerdr && t.kjører_program() && !stoppet.contains(&t.id)) {
+        if !har_kort(&t.sesjon) && sett.insert(&t.sesjon) {
+            ut.push((t.id.clone(), Agent::Rest { mappe: t.mappe.clone(), program: t.fanenavn().to_string() }));
+        }
+    }
+    ut
 }
 
 /// Det kortet sier når programmet er borte.
@@ -118,6 +136,28 @@ mod tester {
         t.claude = true;
         assert!(matches!(agent(&t, None, false), Some(Agent::Claude(_))));
         assert!(agent(&crate::tester::terminal("t2"), None, false).is_none());
+    }
+
+    #[test]
+    fn et_program_i_en_sesjon_uten_claude_får_kort() {
+        let med_program = |id: &str, sesjon: &str, program: &str| {
+            let mut t = Terminal { sesjon: sesjon.into(), fra_nerdr: true, ..crate::tester::terminal(id) };
+            t.forgrunn = program.into();
+            t
+        };
+        let skall = med_program("t2", "a", "zsh");
+        let vim = med_program("t3", "a", "nvim");
+        let ingen = HashMap::new();
+        let ut = rest(&[skall.clone(), vim.clone()], &ingen, &HashSet::new());
+        assert!(matches!(&ut[..], [(id, Agent::Rest { program, .. })] if id == "t3" && program == "nvim"));
+
+        let mut med_kort = HashMap::new();
+        med_kort.insert("t1".to_string(), Agent::Starter { mappe: "/a".into() });
+        let claude = Terminal { sesjon: "a".into(), ..crate::tester::terminal("t1") };
+        assert!(rest(&[claude, skall, vim.clone()], &med_kort, &HashSet::new()).is_empty(), "sesjonen har et kort");
+        assert!(rest(std::slice::from_ref(&vim), &ingen, &HashSet::from(["t3".to_string()])).is_empty(), "stoppet");
+        let utenfra = Terminal { fra_nerdr: false, ..vim };
+        assert!(rest(&[utenfra], &ingen, &HashSet::new()).is_empty(), "ikke nerdr sin");
     }
 
     #[test]

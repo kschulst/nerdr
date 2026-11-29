@@ -76,6 +76,17 @@ pub fn etiketter(sesjon: &str) -> BTreeMap<String, String> {
     BTreeMap::from([(terminaler::SESJON.into(), sesjon.into()), (terminaler::CLAUDE.into(), "1".into())])
 }
 
+/// Argumentene til `terminal.start` for en fane med et vanlig skall.
+pub fn skallkommando() -> Vec<String> {
+    let skall = env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+    vec![skall, "-l".into()]
+}
+
+/// En fane hører til sesjonen, men er ikke en Claude.
+pub fn skalletiketter(sesjon: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([(terminaler::SESJON.into(), sesjon.into())])
+}
+
 /// Navnet til mappa, med `-2`, `-3` og så videre til det ikke er tatt.
 pub fn ledig_sesjonsnavn(mappe: &Path, tatt: &[&str]) -> String {
     let navn = sesjonsnavn(mappe);
@@ -111,6 +122,14 @@ mod tester {
         let e = etiketter("nerdr-2");
         assert_eq!(e.get(terminaler::SESJON).map(String::as_str), Some("nerdr-2"));
         assert!(e.contains_key(terminaler::CLAUDE));
+    }
+
+    #[test]
+    fn en_skallfane_har_sesjonen_men_ikke_claude() {
+        let e = skalletiketter("nerdr");
+        assert_eq!(e.get(terminaler::SESJON).map(String::as_str), Some("nerdr"));
+        assert!(!e.contains_key(terminaler::CLAUDE));
+        assert_eq!(skallkommando()[1..], ["-l"]);
     }
 
     #[test]

@@ -78,6 +78,22 @@ impl Terminal {
         SKALL.contains(&self.forgrunn.trim_start_matches('-'))
     }
 
+    /// Et program står i forgrunnen. Er forgrunnen ukjent, antar vi skallet, så
+    /// en terminal som nettopp er startet, ikke tas for å kjøre noe.
+    pub fn kjører_program(&self) -> bool {
+        self.avsluttet.is_none() && !self.forgrunn.is_empty() && !self.bare_skall()
+    }
+
+    /// En Claude heter «claude» også mens skallet den ble startet fra, står i
+    /// forgrunnen. Ellers er navnet programmet som kjører.
+    pub fn fanenavn(&self) -> &str {
+        match self.forgrunn.trim_start_matches('-') {
+            _ if self.claude => "claude",
+            "" => "terminal",
+            navn => navn,
+        }
+    }
+
     /// Oppgaven Claude Code skriver i tittelen, etter tegnet som viser om den
     /// jobber (`✳ Fiks testene`). Uten et slikt tegn er tittelen satt av noe
     /// annet, som vertsnavnet.
@@ -217,5 +233,32 @@ mod tester {
         };
         assert!(med("zsh").bare_skall() && med("-zsh").bare_skall());
         assert!(!med("nvim").bare_skall() && !med("claude").bare_skall());
+    }
+
+    #[test]
+    fn fanen_til_en_claude_heter_claude_selv_når_skallet_står_i_forgrunnen() {
+        let med = |forgrunn: &str, etiketter: &[(&str, &str)]| {
+            let mut k = kjerne_terminal(etiketter);
+            k.foreground = (!forgrunn.is_empty()).then(|| Process { pid: 1, name: forgrunn.into() });
+            fra_kjernen(&k)
+        };
+        assert_eq!(med("zsh", &[(CLAUDE, "1")]).fanenavn(), "claude");
+        assert_eq!(med("-zsh", &[]).fanenavn(), "zsh");
+        assert_eq!(med("nvim", &[]).fanenavn(), "nvim");
+        assert_eq!(med("", &[]).fanenavn(), "terminal");
+    }
+
+    #[test]
+    fn et_program_kjører_bare_når_forgrunnen_er_kjent_og_ikke_et_skall() {
+        let med = |forgrunn: &str| {
+            let mut k = kjerne_terminal(&[]);
+            k.foreground = (!forgrunn.is_empty()).then(|| Process { pid: 1, name: forgrunn.into() });
+            fra_kjernen(&k)
+        };
+        assert!(med("nvim").kjører_program());
+        assert!(!med("-zsh").kjører_program() && !med("").kjører_program());
+        let mut ferdig = med("nvim");
+        ferdig.avsluttet = Some(kjernen::Exit { code: Some(0), signal: None });
+        assert!(!ferdig.kjører_program());
     }
 }

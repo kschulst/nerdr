@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::time::Instant;
 use crate::agent::{self, Agent};
 use crate::popup::Popup;
-use crate::{Fokus, Ja, Spørsmål, Svar, nå_ms};
+use crate::{Fokus, Ja, Spørsmål, Svar, nå_ms, rydd};
 
 fn les<T: DeserializeOwned>(verdi: Value) -> Option<T> {
     serde_json::from_value(verdi).ok()
@@ -75,6 +75,15 @@ impl App {
                 self.oppdater_lista();
                 true
             }
+            Svar::NyFane => {
+                let Some(startet) = les::<KjerneTerminal>(verdi) else { return false };
+                let id = startet.id.clone();
+                self.sett_inn(startet);
+                self.oppdater_lista();
+                self.vis_vindu(id);
+                self.bytt_fokus(Fokus::Pane);
+                true
+            }
             Svar::Ingenting | Svar::Limt { .. } => false,
         }
     }
@@ -117,6 +126,7 @@ impl App {
             }
             "events.removed" => {
                 let Some(e) = les::<IdParams>(params) else { return false };
+                let neste = self.fane_etter_fjerning(&e.id);
                 self.rå.retain(|t| t.id != e.id);
                 // Kjernen har fjernet terminalen, så det er ingenting å koble fra.
                 if self.festet.as_ref() == Some(&e.id) {
@@ -124,6 +134,9 @@ impl App {
                 }
                 self.stoppet.remove(&e.id);
                 self.samtaler.remove(&e.id);
+                if let Some(neste) = neste {
+                    self.vis(neste);
+                }
             }
             "events.title" => {
                 let Some(e) = les::<TitleEvent>(params) else { return false };
@@ -196,6 +209,8 @@ impl App {
             .iter()
             .filter_map(|t| Some((t.id.clone(), agent::agent(t, self.samtaler.get(&t.id), self.stoppet.contains(&t.id))?)))
             .collect();
+        let rest = agent::rest(&self.terminaler, &self.agenter, &self.stoppet);
+        self.agenter.extend(rest);
         self.agent_terminaler = self.terminaler.iter().filter(|t| self.agenter.contains_key(&t.id)).cloned().collect();
         self.rydd();
         self.husk_sett();
@@ -262,6 +277,16 @@ impl App {
         for id in ferdige {
             self.stopp(&id);
         }
+        self.rydd_skall();
+    }
+
+    /// Stopper sesjonene som har stått med bare skall en stund. Sier om noe ble stoppet.
+    pub(crate) fn rydd_skall(&mut self) -> bool {
+        let ider = rydd::ryddes(&self.terminaler, &self.stoppet, &mut self.bare_skall_siden, Instant::now());
+        for id in &ider {
+            self.stopp(id);
+        }
+        !ider.is_empty()
     }
 
     pub(crate) fn stopp(&mut self, id: &str) {
