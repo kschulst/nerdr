@@ -181,9 +181,11 @@ registrer alfa alfa waiting ",\"cwd\":\"$MAPPE\""
 maal set -g @nerdr-utseende paner=bokser
 
 # Fargene vertsserveren svarer nerdr med, så testen ser at panene får dem.
+# `git` uten `~`: bash, som tmux kan starte kommandoen med, bytter ut `~`
+# etter `=` med det ekte hjemmet før HOME er satt.
 vert -f /dev/null start-server \; set -g window-style 'fg=#d0d1d2,bg=#0a0b0c' \; \
   new-session -d -s vert -x 110 -y 20 \
-  "HOME=$KONFIG XDG_DATA_HOME=$KONFIG/data PATH=$KONFIG/bin:$PATH NERDR_MAPPER=~/git:$KONFIG/kode CLAUDE_CONFIG_DIR=$KONFIG $NERDR -L $MAAL; sleep 30"
+  "HOME=$KONFIG XDG_DATA_HOME=$KONFIG/data PATH=$KONFIG/bin:$PATH NERDR_MAPPER=git:$KONFIG/kode CLAUDE_CONFIG_DIR=$KONFIG $NERDR -L $MAAL; sleep 30"
 
 sjekk "paner=bokser fra tmux gir bokser, med versjonen og hjelp øverst i agentlista" linje_har 1 '^ nerdr [0-9].* \? hjelp │╭─+╮$'
 sjekk "så ny sesjon og sorteringen, høyrestilt" linje_har 2 '^ \+ ny sesjon +prioritert ││'
