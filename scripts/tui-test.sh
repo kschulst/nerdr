@@ -101,10 +101,6 @@ linja_med() { skjerm | grep -n -- "$1" | head -1 | cut -d: -f1; }
 # Tastene går til lista når nerdr ikke viser markøren til panen.
 i_lista() { er 0 vert display-message -p -t vert '#{cursor_flag}'; }
 i_panen() { er 1 vert display-message -p -t vert '#{cursor_flag}'; }
-nerdr() { XDG_DATA_HOME=$KONFIG/data CLAUDE_CONFIG_DIR=$KONFIG "$NERDR" "$@" 2>&1; }
-gruppert() { nerdr -L "$MAAL" liste | awk 'NF == 1 { printf "%s: ", $1 } NF > 1 { printf "%s %s, ", $1, $3 }'; }
-fra_json() { nerdr -L "$MAAL" liste --json | grep -o "\"$1\":\"[a-zæøå]*\"" | cut -d'"' -f4 | tr '\n' ' '; }
-sett_i_json() { nerdr -L "$MAAL" liste --json | grep -o '"sett":[0-9]' | wc -l | tr -d ' '; }
 
 # registrer <fil> <sesjon> <status> [flere JSON-felt]
 #
@@ -715,42 +711,8 @@ sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd
 klikk_paa 'lukk nerdr'
 sjekk "klikk på «lukk nerdr» avslutter" uten_klienter
 
-sjekk "nerdr liste grupperer som TUI-et: alfa er aktiv, og gamma og prosjekt.ny er ledige, nyest først" \
-  er 'AKTIVE: ● nerdr, LEDIGE: ○ prosjekt.ny, ○ gamma:0, ' gruppert
-sjekk "nerdr liste --json har tilstanden fra Claude" er 'venter klar klar ' fra_json tilstand
-sjekk "nerdr liste --json har merket" er 'spør sett sett ' fra_json merke
-sjekk "nerdr liste --json har gruppen" er 'venter ferdig ferdig ' fra_json gruppe
-sjekk "nerdr liste --json har repoet der det er et" er 'nerdr ' fra_json repo
-sjekk "nerdr liste --json har versjon" inneholder "$(nerdr -L "$MAAL" liste --json)" '"versjon":1'
-sjekk "alle tre har sett med et tall" er 3 sett_i_json
-sjekk "nerdr samtaler viser Fiks testene i annet, med id" inneholder "$(nerdr samtaler)" 'abc-123  annet  Fiks testene'
+# nerdr liste, ny og samtaler snakker med kjernen og testes i tui/tests/kommandoer.rs.
 
-# Et skall som ikke leser oppstartsfilene til brukeren, der en ekte claude
-# kan stå først i PATH og ville sendt prompten.
-printf '#!/bin/sh\nprintf "argument: %%s\\n" "$@"\n' > "$KONFIG/bin/claude"
-chmod +x "$KONFIG/bin/claude"
-maal set-option -g default-command "PATH='$KONFIG/bin:/usr/bin:/bin' ENV= exec /bin/sh"
-
-ut=$(nerdr -L "$MAAL" ny "$KONFIG/kode/tredje")
-sjekk "nerdr ny lager sesjonen tredje" inneholder "$ut" 'tmux-sesjonen tredje'
-sjekk "og skriver inn claude" i_pane tredje claude
-sjekk "og merker sesjonen" er 1 maal show-options -t tredje -qv @nerdr-sesjon
-ut=$(nerdr -L "$MAAL" ny --fortsett abc-123 --json)
-sjekk "nerdr ny --fortsett finner mappa annet, og lager annet-2 når annet finnes" inneholder "$ut" '"sesjon":"annet-2"'
-sjekk "med claude --resume" i_pane annet-2 'claude --resume abc-123'
-ut=$(nerdr -L "$MAAL" ny "$KONFIG/kode/tredje" --json --navn 'ticket 11' -- "it's" '$HOME')
-sjekk "nerdr ny --navn har navnet i JSON" inneholder "$ut" '"navn":"ticket 11"'
-sjekk "og claude får navnet med -n" i_pane tredje-2 'argument: ticket 11'
-sjekk "og prompten etter -- som ett argument, uten at skallet tolker den" i_pane tredje-2 "argument: it's \$HOME"
-ut=$(nerdr -L "$MAAL" ny --chat --json)
-sjekk "nerdr ny --chat bruker samme mappe som C-b F, og lager chat-2" inneholder "$ut" '"sesjon":"chat-2"'
-sjekk "--chat sammen med en mappe gir bruken" inneholder "$(nerdr -L "$MAAL" ny "$KONFIG/kode/tredje" --chat)" 'bruk: nerdr'
-
-registrer tredje tredje busy ',"sessionId":"abc-123"'
-sjekk "en samtale som kjører, startes ikke en gang til" inneholder "$(nerdr -L "$MAAL" ny --fortsett abc-123)" 'samtalen abc-123 kjører alt'
-sjekk "ukjent id gir feil" inneholder "$(nerdr -L "$MAAL" ny --fortsett finnes-ikke)" 'fant ingen samtale med id finnes-ikke'
-sjekk "en id som ikke er bokstaver, tall og -, skrives ikke inn i skallet" \
-  inneholder "$(nerdr -L "$MAAL" ny "$KONFIG/kode/tredje" --fortsett 'abc; ls')" 'er ikke en id for en samtale'
 maal kill-server
 
 # Den nye serveren gir panene de samme id-ene, så Claude-ene fra før ville
@@ -767,10 +729,9 @@ sjekk "NERDR_PREFIKS gir et annet prefiks, og hintet viser det" vert_har tom 'C-
 vert send-keys -t tom w q C-a d
 sjekk "q gjør ingenting, og C-a d avslutter" uten_klienter "$TOM"
 
-vert new-session -d -s inne -x 120 "$NERDR -L $VERT; echo slutt \$?; CLAUDE_CONFIG_DIR=$KONFIG $NERDR -L $VERT liste --json; sleep 30"
+vert new-session -d -s inne -x 120 "$NERDR -L $VERT; echo slutt \$?; sleep 30"
 sjekk "inne i serveren den skal vise, sier nerdr fra og avslutter" vert_har inne 'du er allerede inne i nerdr\.'
 sjekk "med 1" vert_har inne '^slutt 1'
-sjekk "men nerdr liste virker der" vert_har inne '"versjon":1'
 sjekk "uten tmux sier nerdr fra" inneholder "$(PATH=/finnes-ikke "$NERDR" 2>&1)" 'fant ikke tmux'
 
 echo "$antall sjekker, alle grønne"

@@ -112,14 +112,47 @@ fn start_kjernen(binær: &Path, socket: Option<&Path>) -> io::Result<()> {
     }))
 }
 
-fn koble(socket: &Path) -> io::Result<(Kobling, Receiver<Melding>)> {
+/// For kommandoene, som gjør noen få kall etter hverandre og ikke trenger
+/// lesertråden. `start` styrer om en kjerne som ikke lytter, startes. Uten
+/// `start` er svaret `Ok(None)` når ingen kjerne lytter.
+pub fn forbindelse(start: bool) -> io::Result<Option<Connection>> {
+    let socket = paths::socket_path().map_err(io::Error::other)?;
+    forbindelse_til(&socket, &binær(), false, start)
+}
+
+pub fn forbindelse_til(
+    socket: &Path,
+    binær: &Path,
+    socket_i_miljø: bool,
+    start: bool,
+) -> io::Result<Option<Connection>> {
+    match koble_med_hello(socket) {
+        Err(e) if lytter_ikke(&e) => {}
+        annet => return annet.map(|(_, c)| Some(c)),
+    }
+    if !start {
+        return Ok(None);
+    }
+    start_kjernen(binær, socket_i_miljø.then_some(socket))?;
+    koble_med_hello(socket).map(|(_, c)| Some(c))
+}
+
+/// Lesetidsgrensen står igjen på strømmen, så et kall mot en kjerne som henger,
+/// ikke blir stående for alltid.
+fn koble_med_hello(socket: &Path) -> io::Result<(UnixStream, Connection)> {
     let strøm = UnixStream::connect(socket)?;
     strøm.set_read_timeout(Some(HELLO_TIMEOUT))?;
-    // Kjernen sender ingenting før første kall, så `Connection` rekker ikke å
-    // lese noe som hører til lesertråden.
-    Connection::new(strøm.try_clone()?)?
+    let mut forbindelse = Connection::new(strøm.try_clone()?)?;
+    forbindelse
         .hello()
         .map_err(|e| io::Error::other(format!("hello mot kjernen feilet: {e}")))?;
+    Ok((strøm, forbindelse))
+}
+
+fn koble(socket: &Path) -> io::Result<(Kobling, Receiver<Melding>)> {
+    // Kjernen sender ingenting før første kall, så `Connection` rekker ikke å
+    // lese noe som hører til lesertråden.
+    let (strøm, _) = koble_med_hello(socket)?;
     strøm.set_read_timeout(None)?;
 
     let (sender, mottaker) = mpsc::channel();

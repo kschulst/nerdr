@@ -70,6 +70,16 @@ pub fn tilstand(status: Option<&kjernen::Status>) -> Option<Tilstand> {
 }
 
 impl Terminal {
+    /// Oppgaven Claude Code skriver i tittelen, etter tegnet som viser om den
+    /// jobber (`✳ Fiks testene`). Uten et slikt tegn er tittelen satt av noe
+    /// annet, som vertsnavnet.
+    pub fn oppgave(&self) -> Option<&str> {
+        let mut tegn = self.tittel.chars();
+        let første = tegn.next()?;
+        let resten = tegn.as_str().strip_prefix(' ')?.trim();
+        (!første.is_alphanumeric() && !resten.is_empty()).then_some(resten)
+    }
+
     /// `samtale` er oppslaget i registeret på `pid`. `endret` kommer fra
     /// kjernen, så den er den samme etter en omstart av nerdr.
     pub fn claude(&self, samtale: Option<&Samtale>) -> Claude {
@@ -148,6 +158,15 @@ mod tester {
         assert!(fra_kjernen(&k).claude);
         k.status = Some(status(State::Idle, Some("annet")));
         assert!(!fra_kjernen(&k).claude);
+    }
+
+    #[test]
+    fn oppgave_er_tittelen_etter_tegnet_til_claude() {
+        let med = |tittel: &str| fra_kjernen(&kjernen::Terminal { title: tittel.into(), ..kjerne_terminal(&[]) });
+        assert_eq!(med("✳ Fiks testene").oppgave(), Some("Fiks testene"));
+        assert_eq!(med("⠐ Fiks testene").oppgave(), Some("Fiks testene"));
+        assert_eq!(med("min-maskin.local").oppgave(), None);
+        assert_eq!(med("").oppgave(), None);
     }
 
     #[test]

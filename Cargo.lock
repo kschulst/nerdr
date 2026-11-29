@@ -371,6 +371,7 @@ name = "nerdr"
 version = "0.13.0"
 dependencies = [
  "libc",
+ "nerdr-core-protocol",
  "nerdr-kjerne",
  "ratatui",
  "serde_json",

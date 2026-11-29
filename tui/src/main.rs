@@ -136,14 +136,16 @@ fn main() {
     };
     let flagg_for_ny = fortsett.is_some() || navn.is_some() || prompt.is_some() || chat;
 
+    // Kommandoene snakker med kjernen, ikke tmux, så `-L` gjelder bare TUI-et.
+    let kommando = socket.is_none();
     let res = match args.as_slice() {
-        [] if !json && !flagg_for_ny => kjør(socket),
-        ["liste"] if !flagg_for_ny => kommandoer::liste(socket, json),
-        ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
-        ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst(socket)),
-        ["ny"] if chat && valg.samtale.is_none() => kommandoer::ny_chat(socket, valg, json),
-        ["ny"] if valg.samtale.is_some() && !chat => kommandoer::ny(socket, None, valg, json),
-        ["ny", mappe] if !chat => kommandoer::ny(socket, Some(mappe), valg, json),
+        [] if !json && !flagg_for_ny => kjør(socket).map_err(uten_tmux),
+        ["liste"] if kommando && !flagg_for_ny => kommandoer::liste(json),
+        ["samtaler"] if kommando && !flagg_for_ny => kommandoer::samtaler(json),
+        ["forklar"] if kommando && !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
+        ["ny"] if kommando && chat && valg.samtale.is_none() => kommandoer::ny_chat(valg, json),
+        ["ny"] if kommando && valg.samtale.is_some() && !chat => kommandoer::ny(None, valg, json),
+        ["ny", mappe] if kommando && !chat => kommandoer::ny(Some(mappe), valg, json),
         ["-h" | "--help"] => {
             print!("{}", hjelp::tekst());
             Ok(())
@@ -155,15 +157,16 @@ fn main() {
         _ => bruk(),
     };
     if let Err(feil) = res {
-        eprintln!("nerdr: {}", uten_tmux(feil));
+        eprintln!("nerdr: {feil}");
         std::process::exit(1);
     }
 }
 
 fn bruk() -> ! {
     eprintln!(
-        "bruk: nerdr [liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | forklar] [--json] [-L socket], eller nerdr --help\n      \
-         nerdr ny tar også --navn <navn> og -- <prompt>"
+        "bruk: nerdr [liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | forklar] [--json], eller nerdr --help\n      \
+         nerdr ny tar også --navn <navn> og -- <prompt>\n      \
+         nerdr -L <socket> starter TUI-et mot en annen tmux-server"
     );
     std::process::exit(2);
 }
