@@ -2,7 +2,8 @@
 
 nerdr-core runs terminals for coding agents and keeps them alive while no client
 is connected. It draws nothing. Clients connect over a Unix socket: first the
-nerdr TUI, later a GPUI desktop app in its own repo. It replaces tmux as nerdr's
+nerdr TUI, later a GPUI desktop app. Both live in the nerdr repo with the
+core. It replaces tmux as nerdr's
 backend.
 
 This document is the agreed design for the first version. Change it when a
@@ -22,8 +23,8 @@ decision changes, and say why in the commit.
   client-side crates until then.
 - **One terminal emulator, in the core.** Clients never parse VT. They get
   screen state as cells and send input as events.
-- **Standalone.** Nothing here depends on nerdr. English everywhere in this
-  repo. All crates `publish = false`; distribution is GitHub releases and git
+- **Standalone.** Nothing under `core/` depends on the nerdr crates. English
+  everywhere under `core/`. All crates `publish = false`; distribution is GitHub releases and git
   dependencies, never crates.io.
 - **Lean.** Fewer lines, files and dependencies. No abstraction before a second
   real caller. No configuration nobody asked for.
@@ -376,9 +377,11 @@ draws a terminal's screen on the terminal it runs in, and takes no input.
 
 ## Repository
 
+The core lives in `core/` of the nerdr repo and is released with nerdr, in the
+same workspace and with the same version:
+
 ```
-nerdr-core/
-├── Cargo.toml              workspace
+core/
 ├── CLAUDE.md
 ├── crates/
 │   ├── nerdr-core/         binary: server and CLI
@@ -389,12 +392,11 @@ nerdr-core/
 └── docs/design.md
 ```
 
-- Clients depend on `nerdr-core-protocol` as a git dependency with a
-  `core-v…` tag, and during development through a local `[patch]` in an
-  untracked `.cargo/config.toml`. The protocol crate depends only on `serde`
+- Clients in the repo depend on `nerdr-core-protocol` by path. A client
+  elsewhere uses a git dependency on a nerdr tag. The protocol crate depends only on `serde`
   and `serde_json`, so clients need no Zig.
 - **Ghostty without a submodule.** Cargo fetches submodules of git dependencies,
-  which would pull Ghostty into every client build. `fetch-ghostty.sh` fetches a
+  which would pull Ghostty into every build of a client elsewhere. `fetch-ghostty.sh` fetches a
   pinned commit instead.
 - **Build libghostty once per Ghostty commit on the machine, not per worktree**,
   because the Zig build is heavy and several worktrees build at once. The archive

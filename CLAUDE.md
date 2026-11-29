@@ -5,6 +5,9 @@ tmux eier terminalene, og nerdr kobler seg til som en klient i control mode.
 
 ## Oppbygning
 
+- `core/` er nerdr-core, kjernen som skal ta over terminalene fra tmux. Den er
+  på engelsk og har sin egen `CLAUDE.md` og `docs/design.md`. Første bygg
+  trenger Zig og `core/scripts/fetch-ghostty.sh`.
 - `kjerne/` vet ikke hvordan noe vises: control mode (`kontroll`), enkeltstående
   tmux-kommandoer (`tmux`), panene (`paner`), hvordan et vindu er delt
   (`oppsett`), registeret (`register`), hva som venter på deg (`merke`),

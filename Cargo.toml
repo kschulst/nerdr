@@ -1,8 +1,9 @@
 [workspace]
-members = ["kjerne", "tui"]
+members = ["kjerne", "tui", "core/crates/*"]
 resolver = "3"
 
 [workspace.package]
 edition = "2024"
 version = "0.13.0"
 license = "MIT-0"
+publish = false
