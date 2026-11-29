@@ -3,9 +3,6 @@
 //! for nerdr, så det agenten vet, er det den leser her, via pekeren i
 //! `nerdr --help`.
 
-use nerdr_kjerne::{bindinger, tmux};
-
-use crate::tmuxtaster::{Bindinger, tast};
 use crate::grupper::glyf;
 use crate::hjelp::MERKER;
 use crate::ny;
@@ -43,32 +40,24 @@ const OFTEST: [(&str, &str, &[Tast]); 19] = [
     ("Avslutte nerdr", "«lukk nerdr». Claude-ene kjører videre", &[Egen("C-c i agentlista"), P("d")]),
 ];
 
-/// Prefikset fra `NERDR_PREFIKS`, ellers fra tmux, ellers `C-b`, som i TUI-et.
-fn prefiks(socket: Option<&str>) -> String {
-    let fra_tmux = || tmux::kjør(socket, &["show-options", "-gv", "prefix"]).ok().and_then(|p| Prefiks::fra_tmux(&p));
-    Prefiks::fra_miljø().or_else(fra_tmux).unwrap_or_default().navn()
+/// Prefikset fra `NERDR_PREFIKS`, ellers `C-b`.
+fn prefiks() -> String {
+    Prefiks::fra_miljø().unwrap_or_default().navn()
 }
 
-/// Med tastene fra tmux-oppsettet, som i hjelpen i TUI-et.
-fn bindinger(socket: Option<&str>) -> Bindinger {
-    let linjer = tmux::kjør(socket, &["list-keys", "-T", "prefix"]).unwrap_or_default();
-    Bindinger::ny(&bindinger::les(&linjer.lines().map(String::from).collect::<Vec<_>>()))
-}
-
-fn taster(taster: &[Tast], prefiks: &str, bindinger: &Bindinger) -> String {
+fn taster(taster: &[Tast], prefiks: &str) -> String {
     let tekst: Vec<String> = taster
         .iter()
         .map(|t| match t {
-            P(navn) => format!("{prefiks} {}", tast(navn).map_or_else(|| navn.to_string(), |k| bindinger.vis(&k))),
+            P(navn) => format!("{prefiks} {navn}"),
             Egen(tast) => tast.to_string(),
         })
         .collect();
     tekst.join(", ")
 }
 
-pub fn tekst(socket: Option<&str>) -> String {
-    let p = prefiks(socket);
-    let b = bindinger(socket);
+pub fn tekst() -> String {
+    let p = prefiks();
     let merker: Vec<String> = MERKER.iter().map(|(m, hva)| format!("- {} {hva}", glyf(*m))).collect();
     let mut ut = format!(
         "# nerdr, forklart for en agent
@@ -109,7 +98,7 @@ Merkene i agentlista:
         merker.join("\n")
     );
     for (hva, mus, t) in OFTEST {
-        ut += &format!("| {hva} | {mus} | {} |\n", taster(t, &p, &b).replace('|', "\\|"));
+        ut += &format!("| {hva} | {mus} | {} |\n", taster(t, &p).replace('|', "\\|"));
     }
     ut += &format!(
         "
@@ -122,8 +111,7 @@ Merkene i agentlista:
   bygget. Mappene settes i skallets oppstartsfil, kolonseparert:
   `export {mapper_variabel}=~/git:~/kode`.
 - **En annen tast enn {p}:** `export {PREFIKS_VARIABEL}=<tast>`, som C-s eller
-  C-Space, i skallets oppstartsfil. Uten den gjelder tasten fra tmux-oppsettet,
-  ellers C-b.
+  C-Space, i skallets oppstartsfil. Uten den gjelder C-b.
 - **Stoppe alle Claude-ene:** `tmux kill-server`. Spør brukeren først.
 
 ## Det du kan gjøre selv
@@ -176,7 +164,7 @@ mod tester {
 
     #[test]
     fn tastene_står_med_prefikset() {
-        assert_eq!(taster(&[P(")"), P("(")], "C-a", &Bindinger::default()), "C-a ), C-a (");
-        assert_eq!(taster(&[Egen("C-c i agentlista"), P("d")], "C-b", &Bindinger::default()), "C-c i agentlista, C-b d");
+        assert_eq!(taster(&[P(")"), P("(")], "C-a"), "C-a ), C-a (");
+        assert_eq!(taster(&[Egen("C-c i agentlista"), P("d")], "C-b"), "C-c i agentlista, C-b d");
     }
 }
