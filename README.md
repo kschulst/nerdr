@@ -28,23 +28,18 @@ curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer
 - Kommer du fra en versjon med tmux, står de gamle tmux-sesjonene igjen. nerdr
   ser dem ikke lenger, så fortsett samtalene i nerdr med prefikset og `r`.
 
-nerdr finner `nerdr-core` i `NERDR_CORE`, ellers ved siden av `nerdr`, ellers i
-`PATH`.
-
 Du kan også be Claude om å sette opp nerdr etter [INSTALL.md](INSTALL.md).
 
 ## Kom i gang
 
-1. Bygg og legg `nerdr` og `nerdr-core` i `PATH` som under.
+1. Installer nerdr som over.
 2. Kjør `nerdr` i en vanlig terminalfane.
 3. Start en Claude med prefikset og `f`, eller «+ ny sesjon» øverst i agentlista,
    og velg en mappe. Du er inne i den nye Claude-en med en gang.
 4. Prefikset og `w` tar deg tilbake til agentlista. Der blar du med piltastene og
    går inn i en Claude med `⏎`. Det som vises, byttes først da, og `esc` tar
    deg tilbake dit du var.
-5. Prefikset og `?` viser hjelpen.
-
-Prefikset er `C-b`, eller det du setter i `NERDR_PREFIKS`.
+5. Prefikset og `?` viser hjelpen. Prefikset er `C-b`, se [Prefikset](#prefikset).
 
 ## Bruk
 
