@@ -1,6 +1,7 @@
 //! `nerdr forklar`: hvordan nerdr brukes, skrevet for en agent som skal
-//! forklare det for brukeren eller gjøre noe for dem. Brukerne har ingen skill
-//! for nerdr, så det agenten vet, er det den leser her, via pekeren i
+//! forklare det for brukeren eller gjøre noe for dem. Skillen i
+//! `skill/nerdr` er valgfri og handler om å styre andre Claude-er, så det
+//! agenten vet om å bruke nerdr, er det den leser her, via pekeren i
 //! `nerdr --help`.
 
 use crate::grupper::glyf;
@@ -18,7 +19,7 @@ use Tast::{Egen, Prefiks as P};
 
 /// Det brukeren vil, med musen og med tastaturet. Musen står først, for de
 /// fleste kan ikke tastene.
-const OFTEST: [(&str, &str, &[Tast]); 17] = [
+const OFTEST: [(&str, &str, &[Tast]); 18] = [
     ("Starte en ny Claude", "«+ ny sesjon» øverst i agentlista, søk fram mappa og trykk ⏎", &[P("f")]),
     ("Spørre om noe uten et prosjekt", "", &[P("F")]),
     ("Fortsette en tidligere samtale", "", &[P("r")]),
@@ -26,10 +27,11 @@ const OFTEST: [(&str, &str, &[Tast]); 17] = [
     ("Gå inn og skrive", "klikk på kortet, eller i Claude-en til høyre", &[Egen("⏎")]),
     ("Tilbake til agentlista", "klikk i agentlista", &[P("w")]),
     ("Neste eller forrige Claude", "klikk på kortet i agentlista", &[P(")"), P("(")]),
-    ("Lukke en Claude", "hold musen over kortet og klikk ×", &[P("&")]),
-    ("Ny terminal ved siden av Claude-en", "+ etter fanene øverst", &[P("c")]),
+    ("Stoppe en Claude og alt ved siden av den", "hold musen over kortet og klikk ×", &[]),
+    ("Stoppe en fane", "hold musen over fanen og klikk ×, eller midtklikk", &[P("&")]),
+    ("Nytt skall ved siden av Claude-en", "«+» etter fanene øverst", &[P("c")]),
     ("Bytte mellom fanene øverst", "klikk på fanen", &[P("n"), P("p")]),
-    ("Kopiere tekst", "dra over teksten, den kopieres når du slipper", &[P("[")]),
+    ("Kopiere tekst", "dra over teksten, den kopieres når du slipper. Sporer programmet musen, går det ikke", &[P("[")]),
     ("Bredere eller smalere agentliste", "dra i streken mellom agentlista og Claude-en", &[]),
     ("Agentlista som en stripe med bare tegnene, og tilbake", "dobbeltklikk på streken", &[P("b")]),
     ("Endre utseendet", "", &[P("u")]),
@@ -82,7 +84,11 @@ så brukeren ser hvem som trenger dem. Claude-ene kjører videre når nerdr lukk
 og er der neste gang.
 
 nerdr startes med `nerdr` i en vanlig terminalfane. Bare Claude-er som er
-startet i nerdr, vises, ikke de i en vanlig terminalfane.
+startet i nerdr, vises, ikke de i en vanlig terminalfane. Hver Claude har en
+fane for seg, og skall ved siden av den får egne faner øverst.
+
+Tastene går til programmet i fanen, også esc og C-c. Veien ut til agentlista er
+{p} w, og esc i agentlista tar brukeren tilbake dit de var.
 
 Merkene i agentlista:
 
@@ -111,6 +117,9 @@ Merkene i agentlista:
 - **En annen tast enn {p}:** `export {PREFIKS_VARIABEL}=<tast>`, som C-s eller
   C-Space, i skallets oppstartsfil. Uten den gjelder C-b.
 - **Stoppe alle Claude-ene:** `nerdr-core stop <id>` for hver av dem i `nerdr-core ls`. Spør brukeren først.
+- **Dele skjermen i to:** nerdr har ingen splitter. Hver Claude har faner, og {p} c
+  starter et skall i en ny fane.
+- **Endre taster:** de kan ikke bindes om. Bare prefikset kan endres.
 
 ## Det du kan gjøre selv
 
