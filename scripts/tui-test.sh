@@ -486,6 +486,28 @@ sleep 0.3
 dra 39 "$RAD" 61 "$RAD"
 sjekk "å dra over teksten kopierer den" er 'kopier meg' cat "$KONFIG/kopiert"
 sjekk "kopiert står på rammen" linje_har 3 ' kopiert '
+
+# Historikken: musesporingen er av, så hjulet er nerdr sitt.
+i=1
+while [ $i -le 60 ]; do
+  kjerne send "$ALFA" "$(printf 'skriv:historikk %02d' $i)" --enter > /dev/null
+  i=$((i + 1))
+done
+sjekk "de siste linjene står på skjermen" har 'historikk 60'
+sjekk "de første har rullet ut av skjermen" mangler 'historikk 01'
+i=0
+while [ $i -lt 12 ]; do hjul 64 40 4; i=$((i + 1)); done
+sjekk "hjulet opp viser historikken, og ikke bunnen" mangler 'historikk 60'
+sjekk "linjer fra historikken står i panen" har 'historikk [0-9][0-9]'
+sjekk "rammen viser hvor langt opp du er" linje_har 3 ' [0-9]+/[0-9]+ '
+rm "$KONFIG/kopiert"
+RAD=$(rad_med 'historikk [0-9][0-9]')
+dra 39 "$RAD" 61 "$((RAD + 1))"
+sjekk "å dra over historikken kopierer to linjer" er 2 grep -c '^historikk [0-9][0-9]$' "$KONFIG/kopiert"
+i=0
+while [ $i -lt 40 ]; do hjul 65 40 4; i=$((i + 1)); done
+sjekk "hjulet ned går tilbake til bunnen" har 'historikk 60'
+sjekk "og rullemerket på rammen er borte" linje_mangler 3 ' [0-9]+/[0-9]+ '
 kjerne send "$ALFA" 'mus:på' --enter > /dev/null
 tast C-b w
 
@@ -602,7 +624,7 @@ sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd
 tast C-b w
 klikk_paa 'lukk nerdr'
 sjekk "klikk på «lukk nerdr» avslutter" vert_har vert 'nerdr avsluttet 0'
-sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'kopier meg'
+sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'historikk 60'
 
 # Etter en omstart har kortene de samme merkene, fordi tiden og når du sist
 # var inne, står i kjernen.

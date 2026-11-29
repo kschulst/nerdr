@@ -11,7 +11,9 @@ use crate::markering::{self, Markering, Punkt};
 pub struct Innhold {
     /// Rutene i hver linje i bildet, øverst først.
     ruter: Vec<Vec<String>>,
-    historie: u32,
+    /// Linja øverst i panen når den står nederst, og den eldste linja kjernen har.
+    bunn_topp: i64,
+    eldste: i64,
     rull: u32,
     bredde: u16,
     høyde: u16,
@@ -25,22 +27,26 @@ enum Klasse {
 }
 
 impl Innhold {
-    pub fn ny(bilde: &[Row], historie: u32, rull: u32, bredde: u16, høyde: u16) -> Innhold {
-        let ruter = bilde.iter().take(høyde as usize).map(|rad| markering::ruter(rad, bredde)).collect();
-        Innhold { ruter, historie, rull, bredde, høyde }
+    pub fn ny<'a>(rad: impl Fn(i64) -> Option<&'a Row>, bunn_topp: i64, eldste: i64, rull: u32, bredde: u16, høyde: u16) -> Innhold {
+        let topp = bunn_topp - i64::from(rull);
+        let ruter = (topp..topp + i64::from(høyde))
+            .map(|linje| rad(linje).map_or_else(Vec::new, |rad| markering::ruter(rad, bredde)))
+            .collect();
+        Innhold { ruter, bunn_topp, eldste, rull, bredde, høyde }
     }
 
     fn topp(&self) -> i64 {
-        self.historie as i64 - self.rull as i64
+        self.bunn_topp - i64::from(self.rull)
     }
 
-    /// Nederste linje i panen.
+    /// Nederste linje i panen når den står nederst.
     fn bunn(&self) -> i64 {
-        self.historie as i64 + self.høyde as i64 - 1
+        self.bunn_topp + i64::from(self.høyde) - 1
     }
 
+    /// Linjer som ikke er hentet ennå, er tomme og finnes ikke.
     fn linje(&self, linje: i64) -> Option<&[String]> {
-        self.ruter.get(usize::try_from(linje - self.topp()).ok()?).map(Vec::as_slice)
+        self.ruter.get(usize::try_from(linje - self.topp()).ok()?).map(Vec::as_slice).filter(|rad| !rad.is_empty())
     }
 
     /// Siste kolonne med noe annet enn mellomrom.
@@ -132,15 +138,15 @@ impl Innhold {
 
     /// Rullingen som viser `linje`, med minst mulig endring fra `rull`.
     fn rull_for(&self, linje: i64, rull: i64) -> u32 {
-        let (historie, høyde) = (self.historie as i64, self.høyde.max(1) as i64);
-        let rull = rull.clamp(0, historie);
-        let topp = historie - rull;
+        let (maks, høyde) = (self.bunn_topp - self.eldste, self.høyde.max(1) as i64);
+        let rull = rull.clamp(0, maks);
+        let topp = self.bunn_topp - rull;
         let rull = match () {
-            _ if linje < topp => historie - linje,
-            _ if linje >= topp + høyde => historie - (linje - høyde + 1),
+            _ if linje < topp => self.bunn_topp - linje,
+            _ if linje >= topp + høyde => self.bunn_topp - (linje - høyde + 1),
             _ => rull,
         };
-        rull.clamp(0, historie) as u32
+        rull.clamp(0, maks) as u32
     }
 }
 
@@ -186,7 +192,7 @@ impl Kopimodus {
     /// Markøren starter der panen har sin, eller på siste linje med tekst.
     pub fn ny(pane: String, innhold: &Innhold, markør: Option<(u16, u16)>) -> Kopimodus {
         let markør = match markør {
-            Some((x, y)) => (innhold.historie as i64 + y as i64, x),
+            Some((x, y)) => (innhold.bunn_topp + i64::from(y), x),
             None => {
                 let linje = (innhold.topp()..=innhold.bunn()).rev().find(|&l| innhold.siste(l).is_some());
                 (linje.unwrap_or(innhold.bunn()), 0)
@@ -224,7 +230,7 @@ impl Kopimodus {
                 self.g = true;
                 return Utfall::Rull(innhold.rull);
             }
-            KeyCode::Char('g') => Flytt::Til((0, 0)),
+            KeyCode::Char('g') => Flytt::Til((innhold.eldste, 0)),
             KeyCode::Char('u') if ctrl => Flytt::Linjer(-halv, halv),
             KeyCode::Char('d') if ctrl => Flytt::Linjer(halv, -halv),
             KeyCode::Char('b') if ctrl => Flytt::Linjer(-side, side),
@@ -257,7 +263,7 @@ impl Kopimodus {
             Flytt::Til(punkt) => (punkt, punkt.1),
             Flytt::Linjer(steg, rull_steg) => {
                 rull += rull_steg;
-                let linje = (linje + steg).clamp(0, innhold.bunn());
+                let linje = (linje + steg).clamp(innhold.eldste, innhold.bunn());
                 let x = match innhold.linje(linje) {
                     Some(rad) => start(rad, self.kolonne.min(innhold.siste(linje).unwrap_or(0))),
                     None => self.kolonne.min(innhold.bredde.saturating_sub(1)),
@@ -292,7 +298,8 @@ mod tester {
 
     /// Linjene står i en pane uten historikk, så linje 0 er den første.
     fn innhold(linjer: &[&str]) -> Innhold {
-        Innhold::ny(&bilde(linjer), 0, 0, 20, linjer.len() as u16)
+        let b = bilde(linjer);
+        Innhold::ny(|l| b.get(usize::try_from(l).ok()?), 0, 0, 0, 20, linjer.len() as u16)
     }
 
     fn trykk(modus: &mut Kopimodus, innhold: &Innhold, taster: &str) -> Vec<Utfall> {
@@ -304,7 +311,10 @@ mod tester {
         let mut modus = Kopimodus::ny("%1".into(), &i, Some(markør));
         trykk(&mut modus, &i, taster);
         match modus.tast(KeyEvent::from(KeyCode::Char('y')), &i) {
-            Utfall::Kopier(m) => m.tekst(&bilde(linjer), 0, 20),
+            Utfall::Kopier(m) => {
+                let b = bilde(linjer);
+                m.tekst(|l| b.get(usize::try_from(l).ok()?), 20)
+            }
             _ => panic!("ingen markering"),
         }
     }
@@ -317,7 +327,7 @@ mod tester {
 
     #[test]
     fn starter_der_markøren_til_panen_står_også_når_den_er_rullet() {
-        let i = Innhold::ny(&[], 30, 5, 20, 10);
+        let i = Innhold::ny(|_| None, 30, 0, 5, 20, 10);
         assert_eq!(Kopimodus::ny("%1".into(), &i, Some((4, 2))).markør, (32, 4));
     }
 
@@ -400,7 +410,7 @@ mod tester {
     #[test]
     fn markøren_over_bildet_ruller_opp_og_gg_går_til_toppen() {
         // Ti linjer historikk og fem på skjermen, rullet helt ned.
-        let i = Innhold::ny(&[], 10, 0, 20, 5);
+        let i = Innhold::ny(|_| None, 10, 0, 0, 20, 5);
         let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 0)));
         assert!(matches!(trykk(&mut m, &i, "k")[..], [Utfall::Rull(1)]));
         assert!(matches!(trykk(&mut m, &i, "gg")[..], [_, Utfall::Rull(10)]));
@@ -409,7 +419,7 @@ mod tester {
 
     #[test]
     fn halv_side_ruller_like_mye_som_markøren_flytter() {
-        let i = Innhold::ny(&[], 10, 0, 20, 6);
+        let i = Innhold::ny(|_| None, 10, 0, 0, 20, 6);
         let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 4)));
         let opp = m.tast(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL), &i);
         assert!(matches!(opp, Utfall::Rull(3)));

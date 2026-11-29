@@ -4,6 +4,7 @@
 mod agenter;
 mod faner;
 mod hendelser;
+mod historikk;
 mod klikk;
 mod lukke;
 mod panen;

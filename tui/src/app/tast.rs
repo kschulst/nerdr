@@ -177,7 +177,7 @@ impl App {
         true
     }
 
-    /// Kopimodus på det som står på skjermen. Fra lista går du inn i panen først.
+    /// Kopimodus på det som står i panen. Fra lista går du inn i panen først.
     pub(crate) fn start_kopimodus(&mut self) {
         self.bytt_fokus(Fokus::Pane);
         let (Some(innhold), Some(pane)) = (self.innhold(), self.aktiv().map(|p| p.id.clone())) else { return };
@@ -188,7 +188,9 @@ impl App {
 
     pub(crate) fn innhold(&self) -> Option<Innhold> {
         let pane = self.aktiv()?;
-        Some(Innhold::ny(self.synlige(), self.aktiv_pane.historie, self.aktiv_pane.rull, pane.bredde, pane.høyde))
+        let bunn_topp = self.topplinje() + i64::from(self.aktiv_pane.rull);
+        let eldste = i64::try_from(self.aktiv_pane.historikk.start).unwrap_or(0);
+        Some(Innhold::ny(|linje| self.rad(linje), bunn_topp, eldste, self.aktiv_pane.rull, pane.bredde, pane.høyde))
     }
 
     pub(crate) fn kopitast(&mut self, k: KeyEvent) -> bool {
@@ -205,10 +207,9 @@ impl App {
         true
     }
 
-    /// Teksten tas fra det som står på skjermen, så det er ingen historikk.
     pub(crate) fn kopier(&mut self, markering: Markering) {
         let Some(bredde) = self.aktiv().map(|t| t.bredde) else { return };
-        let tekst = markering.tekst(self.synlige(), 0, bredde);
+        let tekst = markering.tekst(|linje| self.rad(linje), bredde);
         if !tekst.is_empty() && self.ut.kopier(&tekst) {
             self.kopiert = Some(Instant::now());
         }

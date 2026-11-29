@@ -8,7 +8,7 @@ use nerdr_kjerne::terminaler::Terminal;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use serde_json::json;
 use std::time::Instant;
-use crate::{AktivPane, Fokus, Ja, Spørsmål, Svar, bokser, nå_ms, tegn};
+use crate::{AktivPane, Fokus, Ja, Spørsmål, Svar, bokser, historikk, nå_ms, tegn};
 use crate::agent::Agent;
 use crate::bokser::Boks;
 use crate::popup::Popup;
@@ -145,11 +145,56 @@ impl App {
         self.sendt_størrelse = Some((id, (bredde, høyde)));
     }
 
-    /// Radene som vises i boksen. Er skjermen høyere enn boksen, er det radene
-    /// som ender ved markøren, som i `nerdr-core view`.
-    pub(crate) fn synlige(&self) -> &[Row] {
-        let rader = &self.aktiv_pane.skjerm.rows;
-        &rader[self.første_rad().min(rader.len())..]
+    /// Radene som vises i boksen, øverst først, også de i historikken når
+    /// visningen er rullet opp. Er skjermen høyere enn boksen, er det radene som
+    /// ender ved markøren, som i `nerdr-core view`.
+    pub(crate) fn synlige(&self) -> Vec<Option<&Row>> {
+        let høyde = self.bokser().first().map_or(0, |b| b.innhold.height);
+        let topp = self.topplinje();
+        (topp..topp + i64::from(høyde)).map(|linje| self.rad(linje)).collect()
+    }
+
+    /// Raden med dette nummeret, fra skjermen eller historikken.
+    pub(crate) fn rad(&self, linje: i64) -> Option<&Row> {
+        let skjerm = &self.aktiv_pane.skjerm;
+        match usize::try_from(linje - skjerm.top as i64) {
+            Ok(i) => skjerm.rows.get(i),
+            Err(_) => self.aktiv_pane.historikk.rad(linje),
+        }
+    }
+
+    /// Nummeret på øverste rad i boksen.
+    pub(crate) fn topplinje(&self) -> i64 {
+        historikk::topplinje(self.aktiv_pane.skjerm.top, self.første_rad(), self.aktiv_pane.rull)
+    }
+
+    /// Radene visningen kan rulles opp.
+    pub(crate) fn historie(&self) -> u32 {
+        historikk::historie(self.aktiv_pane.skjerm.top, self.aktiv_pane.historikk.start, self.første_rad())
+    }
+
+    /// Ber kjernen om radene som vises og ikke er hentet.
+    pub(crate) fn hent_historikk(&mut self) {
+        let høyde = self.bokser().first().map_or(0, |b| b.innhold.height);
+        let topp = self.topplinje();
+        self.hent_rader(topp..topp + i64::from(høyde), høyde);
+    }
+
+    /// Ber kjernen om radene markeringen dekker, så de er der når den kopieres,
+    /// også etter at de har rullet ut av skjermen.
+    pub(crate) fn hent_markering(&mut self) {
+        let Some(linjer) = self.vist_markering().map(|m| m.linjer()) else { return };
+        self.hent_rader(*linjer.start()..*linjer.end() + 1, 0);
+    }
+
+    /// `ekstra` er rader på hver side som hentes med, så hjulet ikke venter på
+    /// hvert hakk.
+    fn hent_rader(&mut self, rader: std::ops::Range<i64>, ekstra: u16) {
+        let Some(id) = self.festet.clone().filter(|f| self.vist.as_ref() == Some(f)) else { return };
+        let top = self.aktiv_pane.skjerm.top;
+        if let Some((from, count)) = self.aktiv_pane.historikk.bestill(rader, top, ekstra) {
+            self.kall("terminal.scrollback", json!({ "id": id, "from": from, "count": count }), Svar::Historikk { id: id.clone() });
+        }
     }
 
     /// Første rad av skjermen som vises.
