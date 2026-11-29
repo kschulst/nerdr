@@ -3,7 +3,7 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::Lukke;
+use crate::Spørsmål;
 use crate::handlinger::Handlinger;
 use crate::ny::Velger;
 use crate::utseende::Akse;
@@ -11,7 +11,7 @@ use crate::utseende::Akse;
 pub enum Popup {
     Hjelp(u16),
     Utseende(Akse),
-    Lukke(Lukke),
+    Spør(Spørsmål),
     Handlinger(Handlinger),
     Velger(Velger),
 }

@@ -7,7 +7,7 @@ use super::Prøve;
 use crate::handlinger::Handlinger;
 use crate::popup::Popup;
 use crate::utseende::Akse;
-use crate::{Hendelse, Lukke, ny};
+use crate::{Hendelse, Ja, Spørsmål, ny};
 
 fn handlinger(p: &Prøve) -> Popup {
     Popup::Handlinger(Handlinger::ny(&p.app.prefiks.navn(), &p.app.utseende))
@@ -18,7 +18,7 @@ fn velger() -> Popup {
 }
 
 fn lukke() -> Popup {
-    Popup::Lukke(Lukke { spørsmål: "lukke sesjonen?", hva: "x".into(), terminaler: vec!["t1".into()] })
+    Popup::Spør(Spørsmål { spørsmål: "lukke sesjonen?", hva: "x".into(), ja: "lukk", svar: Ja::Stopp(vec!["t1".into()]) })
 }
 
 fn alle(p: &Prøve) -> Vec<Popup> {

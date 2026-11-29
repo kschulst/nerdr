@@ -274,6 +274,32 @@ sjekk "og tilbake til bokser" linje_har 3 '^─+┤├'
 
 tast Enter
 sjekk "Enter går inn i alfa" i_panen
+tast -l 'hei æ'
+tast Enter
+sjekk "det du skriver i panen, havner i alfa" i_pane "$ALFA" 'hei æ'
+tast M-b
+tast Enter
+sjekk "Alt+b blir ESC b" i_pane "$ALFA" '^[b'
+tast Escape
+sleep 0.3
+tast -l 'esc'
+tast Enter
+sjekk "Esc går til programmet" i_pane "$ALFA" '^[esc'
+sjekk "og du blir i panen" i_panen
+vert set-buffer -b test "$(printf 'linje én\n$HOME "to"')"
+vert paste-buffer -p -d -b test -t vert
+tast Enter
+sjekk "innliming starter med ^[[200~" i_pane "$ALFA" '^[[200~linje én'
+sjekk "innliming slutter med ^[[201~, uten at tmux utvider \$HOME" i_pane "$ALFA" '$HOME "to"^[[201~'
+hjul 64 40 4
+tast Enter
+sjekk "musehjulet kommer fram i alfa, regnet fra boksen" i_pane "$ALFA" '^[[<64;'
+tast -l "$(printf '\033[I')"
+tast Enter
+sjekk "fokus fra vertsterminalen kommer fram i alfa" i_pane "$ALFA" '^[[I'
+tast C-b C-b
+tast Enter
+sjekk "prefikset to ganger sender prefikset til alfa" i_pane "$ALFA" '^B'
 status "$ALFA" idle
 sjekk "alfa blir ferdig mens du er inne, og er fortsatt aktiv, med ◆" linje_har 5 '^▎ ◆  Fiks testene'
 status "$ALFA" blocked
@@ -295,8 +321,8 @@ klikk 5 14
 sjekk "klikk i agentlista utenfor kortene går ut" i_lista
 klikk 60 8
 sjekk "klikk i panen går inn" i_panen
-tast Escape
-sjekk "Esc i panen går ut, for tastene går ikke til terminalen ennå" i_lista
+tast C-b w
+sjekk "C-b w i panen går ut" i_lista
 
 status "$GAMMA" idle
 sjekk "gamma blir ferdig og havner øverst under aktive med ◆" linje_har 5 '^  ◆  nerdr +<1m │'
@@ -428,7 +454,10 @@ kjerne stop "$FANE" > /dev/null
 sjekk "bare én fane står igjen når terminalen er borte" linje_har 2 '││ +\S+ +[^ ]+ × +\+ +lukk nerdr │$'
 
 # Det som står i alfa, markeres og kopieres uten at noe går til terminalen.
-kjerne send "$ALFA" 'kopier meg' --enter > /dev/null
+# Fokusrapportene fra bytte av terminal står foran teksten på linja, så den
+# får en linje for seg selv.
+kjerne send "$ALFA" '' --enter > /dev/null
+kjerne send "$ALFA" 'skriv:kopier meg' --enter > /dev/null
 sjekk "linja står i alfa" har 'kopier meg'
 tast C-b '['
 sjekk "C-b [ starter kopimodus, og det står på rammen" linje_har 3 ' kopi '
@@ -440,9 +469,15 @@ tast C-b '[' k V y
 sjekk "V kopierer hele linja" er 'kopier meg' cat "$KONFIG/kopiert"
 tast C-b '[' q
 sjekk "q går ut" linje_mangler 3 ' kopi '
-dra 39 5 61 5
-sjekk "å dra over teksten kopierer den" er 'Do you want to proceed?' cat "$KONFIG/kopiert"
+# Sporer programmet musen, går draget til det. Uten det markerer nerdr.
+rm "$KONFIG/kopiert"
+kjerne send "$ALFA" 'mus:av' --enter > /dev/null
+RAD=$(rad_med 'kopier meg')
+sleep 0.3
+dra 39 "$RAD" 61 "$RAD"
+sjekk "å dra over teksten kopierer den" er 'kopier meg' cat "$KONFIG/kopiert"
 sjekk "kopiert står på rammen" linje_har 3 ' kopiert '
+kjerne send "$ALFA" 'mus:på' --enter > /dev/null
 tast C-b w
 
 tast C-b ')'
@@ -558,7 +593,7 @@ sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd
 tast C-b w
 klikk_paa 'lukk nerdr'
 sjekk "klikk på «lukk nerdr» avslutter" vert_har vert 'nerdr avsluttet 0'
-sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'Do you want'
+sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'kopier meg'
 
 # Etter en omstart har kortene de samme merkene, fordi tiden og når du sist
 # var inne, står i kjernen.

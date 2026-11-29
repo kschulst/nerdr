@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use nerdr_core_protocol::terminal::{Process, State};
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 
-use super::{Prøve, kjerne_terminal, status};
+use super::{Prøve, kjerne_terminal, status, stoppes};
 use crate::popup::Popup;
 use crate::utseende::Akse;
 use crate::Fokus;
@@ -43,7 +43,7 @@ fn et_klikk_på_kryssen_som_tegnes_under_musen_spør_om_å_lukke_den() {
     let kryss_y = y - 1;
     let kryss_x = p.skjerm()[kryss_y as usize].chars().position(|c| c == '×').expect("kryssen er tegnet") as u16;
     p.klikk(kryss_x, kryss_y);
-    assert_eq!(p.app.lukke().map(|l| l.terminaler.clone()), Some(vec!["t2".to_string()]));
+    assert_eq!(stoppes(&p), Some(vec!["t2".to_string()]));
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn fanen_viser_programmet_og_midtknappen_spør_om_å_lukke() {
     p.varsel("events.foreground", serde_json::json!({ "id": "t1", "foreground": Process { pid: 5, name: "claude".into() } }));
     let (x, y) = p.finn("claude");
     p.mus(MouseEventKind::Down(MouseButton::Middle), x, y);
-    assert_eq!(p.app.lukke().map(|l| l.terminaler.clone()), Some(vec![p.app.vist.clone().unwrap()]));
+    assert_eq!(stoppes(&p), Some(vec![p.app.vist.clone().unwrap()]));
 }
 
 #[test]

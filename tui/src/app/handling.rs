@@ -8,7 +8,7 @@ use std::{env, thread};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
-use crate::{Fokus, Hendelse, Lukke, Svar, ny};
+use crate::{Fokus, Hendelse, Spørsmål, Svar, ny};
 use crate::handlinger::{Handling, Handlinger};
 use crate::popup::Popup;
 use crate::utseende::Akse;
@@ -54,9 +54,9 @@ impl App {
         self.start_claude(mappe, samtale.as_deref());
     }
 
-    pub(crate) fn lukke(&self) -> Option<&Lukke> {
+    pub(crate) fn spørsmål(&self) -> Option<&Spørsmål> {
         match &self.popup {
-            Some(Popup::Lukke(l)) => Some(l),
+            Some(Popup::Spør(s)) => Some(s),
             _ => None,
         }
     }

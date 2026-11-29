@@ -1,12 +1,13 @@
 //! Terminalen som vises, fanene i sesjonen og fokuset.
 
 use super::App;
+use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::screen::{CursorShape, Row};
 use nerdr_kjerne::terminaler::Terminal;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use serde_json::json;
 use std::time::Instant;
-use crate::{AktivPane, Fokus, Lukke, Svar, bokser, nå_ms, tegn};
+use crate::{AktivPane, Fokus, Ja, Spørsmål, Svar, bokser, nå_ms, tegn};
 use crate::agent::Agent;
 use crate::bokser::Boks;
 use crate::popup::Popup;
@@ -68,6 +69,10 @@ impl App {
         if self.rå.iter().any(|t| t.id == id && t.exit.is_none()) {
             self.kall("terminal.attach", json!({ "id": id, "role": "control" }), Svar::Ingenting);
             self.festet = Some(id);
+            // Fokus gir nerdr ledelsen, og størrelsen kommer etter det.
+            if self.vert_fokus {
+                self.fokus_til(true);
+            }
         }
         self.nullstill_aktiv();
     }
@@ -85,10 +90,31 @@ impl App {
             // seg selv, og kjernen svarer `not_found` på en som er fjernet.
             let lever = self.rå.iter().any(|t| t.id == id && t.exit.is_none()) && !self.stoppet.contains(&id);
             if lever {
+                if self.vert_fokus {
+                    self.skriv_til(&id, vec![InputEvent::Focus { focused: false }]);
+                }
                 self.kall("terminal.detach", json!({ "id": id }), Svar::Ingenting);
             }
         }
         self.sendt_størrelse = None;
+    }
+
+    /// Tastene, musen og det du limer inn, går til terminalen som vises.
+    pub(crate) fn skriv(&mut self, hendelser: Vec<InputEvent>) {
+        if let Some(id) = self.festet.clone().filter(|f| self.vist.as_ref() == Some(f)) {
+            self.skriv_til(&id, hendelser);
+        }
+    }
+
+    pub(crate) fn skriv_til(&mut self, id: &str, hendelser: Vec<InputEvent>) {
+        self.kall("terminal.input", json!({ "id": id, "events": hendelser }), Svar::Ingenting);
+    }
+
+    /// Terminalen som vises, har fokus når vertsterminalen har det, også når
+    /// tastene går til lista. Det tar ledelsen over størrelsen, og programmet
+    /// får rapporten når det har bedt om den.
+    pub(crate) fn fokus_til(&mut self, fokusert: bool) {
+        self.skriv(vec![InputEvent::Focus { focused: fokusert }]);
     }
 
     /// Terminalen som vises, får størrelsen til boksen. Sendes bare når boksen
@@ -181,7 +207,12 @@ impl App {
             return;
         }
         let tittel = t.oppgave().map_or_else(|| self.sted(t), str::to_string);
-        self.popup = Some(Popup::Lukke(Lukke { spørsmål: "lukke sesjonen?", hva: format!("«{tittel}»."), terminaler: vec![t.id.clone()] }));
+        self.popup = Some(Popup::Spør(Spørsmål {
+            spørsmål: "lukke sesjonen?",
+            hva: format!("«{tittel}»."),
+            ja: "lukk",
+            svar: Ja::Stopp(vec![t.id.clone()]),
+        }));
     }
 
     pub(crate) fn bytt_fokus(&mut self, fokus: Fokus) {
