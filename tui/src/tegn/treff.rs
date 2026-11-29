@@ -14,9 +14,9 @@ use ratatui::layout::Rect;
 /// Det et klikk der musen står, ville truffet.
 #[derive(PartialEq)]
 pub enum Mål {
-    /// Pane-id-en til Claude-en i lista.
+    /// Terminal-id-en til Claude-en i lista.
     Kort(String),
-    /// `×` på kortet, med pane-id-en.
+    /// `×` på kortet, med terminal-id-en.
     Lukk(String),
     /// «lukk» eller «avbryt» i popupen som spør.
     Svar(bool),
@@ -27,7 +27,7 @@ pub enum Mål {
     Fane(String),
     /// `×` på fanen.
     LukkFane(String),
-    /// En pane i vinduet, også den tastene går til.
+    /// Terminalen som vises, og som tastene går til.
     Pane(String),
     Knapp(Knapp),
     /// Knappen øverst i lista som bytter sortering.
@@ -42,7 +42,7 @@ pub enum Mål {
     Prosjekt(String),
     /// Lista der verken knapp eller kort står.
     Liste,
-    /// Visningen der ingen pane står.
+    /// Visningen der ingen terminal står.
     Visning,
     /// Inni en popup, men ikke på noe som kan klikkes.
     Popup,
@@ -104,8 +104,8 @@ fn i_fanene(app: &App, x: u16, y: u16) -> Option<Mål> {
     if lukk_nerdr_på(app, x) {
         return Some(Mål::Knapp(Knapp::Avslutt));
     }
-    if let Some(vindu) = lukk_fane_på(app, x) {
-        return Some(Mål::LukkFane(vindu));
+    if let Some(fane) = lukk_fane_på(app, x) {
+        return Some(Mål::LukkFane(fane));
     }
     let ny = ny_fane_på(app, x).then_some(Mål::NyFane);
     fane_på(app, x).map(Mål::Fane).or(ny)

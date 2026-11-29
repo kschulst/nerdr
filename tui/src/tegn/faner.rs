@@ -34,7 +34,7 @@ pub(super) fn fanerom(app: &App) -> Range<u16> {
     }
 }
 
-/// En terminal i sesjonen, som fane over panen.
+/// En terminal i sesjonen, som fane over visningen.
 pub(super) struct Fane {
     pub(super) fra: u16,
     pub(super) til: u16,
@@ -58,12 +58,12 @@ pub(super) const FANELUFT: u16 = 3;
 /// tvetydig bredde i Unicode, og mange fonter tegner dem bredere enn
 /// sifrene, så de får et mellomrom ekstra.
 pub(super) fn ikon(app: &App, p: &Terminal, nummer: usize) -> Ikon {
-    let haster = app.merke(p);
-    let (tegn, stil) = match haster {
+    let merke = app.merke(p);
+    let (tegn, stil) = match merke {
         Some(m) => (glyf(m).to_string(), kort::glyfstil(m)),
         None => (nummer.to_string(), SVAK),
     };
-    let bredde = tegn.chars().count() as u16 + 1 + haster.is_some() as u16;
+    let bredde = tegn.chars().count() as u16 + 1 + merke.is_some() as u16;
     Ikon { tegn, stil, bredde }
 }
 
@@ -103,10 +103,10 @@ pub(super) fn faner(app: &App) -> Vec<Fane> {
     ut
 }
 
-/// Navnet på sesjonen og vinduene i den som faner med en strek under, og med
-/// bokser i en ramme over panene, der streken er toppkanten på boksene. Fanen som vises, er en
-/// lapp med bakgrunn, og den og fanen under musen har `×`. Tegnes etter
-/// panene, fordi streken går inn i toppkanten på boksene.
+/// Navnet på sesjonen og terminalene i den som faner med en strek under, og
+/// med bokser i en ramme over visningen, der streken er toppkanten på boksene.
+/// Fanen som vises, er en lapp med bakgrunn, og den og fanen under musen har
+/// `×`. Tegnes etter boksene, fordi streken går inn i toppkanten på dem.
 pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
     let v = app.visning;
     let rad = fanerad(app);
@@ -214,7 +214,7 @@ pub(super) fn fanerom_til_fanene(app: &App) -> Range<u16> {
     fanerom(app).start..lukk_nerdr(app).start.saturating_sub(1)
 }
 
-/// `+` etter fanene, når et vindu vises og det er plass til den.
+/// `+` etter fanene, når en terminal vises og det er plass til den.
 pub(super) fn ny_fane(app: &App) -> Option<Range<u16>> {
     app.valgt.as_ref()?;
     let rom = fanerom_til_fanene(app);

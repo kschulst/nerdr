@@ -88,7 +88,7 @@ const fn v(nøkkel: &'static str, navn: &'static str) -> Verdi {
 /// Rekkefølgen i menyen, under overskriften. Et valg som bare gjelder for
 /// valget over, står rett under det.
 pub const MENY: [(&str, &[Akse]); 2] =
-    [("Pane", &[Akse::Paner]), ("Agentliste", &[Akse::Bredde, Akse::Kortdesign, Akse::Tittel, Akse::Orden, Akse::Snarveier])];
+    [("Terminal", &[Akse::Paner]), ("Agentliste", &[Akse::Bredde, Akse::Kortdesign, Akse::Tittel, Akse::Orden, Akse::Snarveier])];
 
 impl Akse {
     pub const ALLE: [Akse; 6] = [Akse::Paner, Akse::Kortdesign, Akse::Orden, Akse::Tittel, Akse::Bredde, Akse::Snarveier];
@@ -118,7 +118,7 @@ impl Akse {
     /// Står nederst i menyen for valget du står på.
     pub fn forklaring(self) -> &'static str {
         match self {
-            Akse::Paner => "Bokser rammer inn hver pane, og linjer har streker mellom. Vindu har også ramme rundt agentlista.",
+            Akse::Paner => "Bokser rammer inn terminalen, og linjer har streker mellom. Vindu har også ramme rundt agentlista.",
             Akse::Kortdesign => "Vanlig har en boks for hver sesjon. Minimal har én linje for hver.",
             Akse::Orden => "Prioritert har de aktive øverst. Prosjekt grupperer etter repo. Aktivitet har den som sist endret seg, øverst.",
             Akse::Tittel => "Hvor mange linjer oppgaven får i kortet.",
@@ -140,7 +140,7 @@ impl Akse {
     }
 }
 
-const PANER_VERDIER: [Verdi; 3] = [v("bokser", "paner i bokser"), v("linjer", "paner med linjer"), v("vindu", "paner i et vindu")];
+const PANER_VERDIER: [Verdi; 3] = [v("bokser", "terminalen i boks"), v("linjer", "terminalen med linjer"), v("vindu", "terminalen i et vindu")];
 const KORTDESIGN_VERDIER: [Verdi; 2] = [v("vanlig", "vanlig liste"), v("minimal", "minimal liste")];
 const ORDEN_VERDIER: [Verdi; 3] = [
     Verdi { nøkkel: "nerdr", meny: "prioritert", navn: "sorter prioritert" },
