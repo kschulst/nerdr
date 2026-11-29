@@ -84,6 +84,8 @@ pub(crate) struct App {
     pub(crate) repoer_lest: Instant,
     /// Da `forlatt` ble satt.
     pub(crate) forlatt_siden: Option<Instant>,
+    /// Da en sesjon nerdr har startet, ble stående med bare skall.
+    pub(crate) bare_skall_siden: HashMap<String, Instant>,
     /// Prosjektene som er brettet sammen, når lista er ordnet etter mappe.
     pub(crate) brettet: HashSet<String>,
 
@@ -165,6 +167,7 @@ impl App {
             forlatt: None,
             repoer_lest: Instant::now(),
             forlatt_siden: None,
+            bare_skall_siden: HashMap::new(),
             brettet: HashSet::new(),
             valgt: None,
             peker: None,
@@ -311,6 +314,9 @@ impl App {
         if self.forlatt_siden.is_some_and(|t| t.elapsed() >= FORLATT_MAKS) {
             self.forlatt = None;
             self.forlatt_siden = None;
+            tegne = true;
+        }
+        if self.rydd_skall() {
             tegne = true;
         }
         if self.repoer_lest.elapsed() >= REPOER_INTERVALL {

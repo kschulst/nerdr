@@ -3,6 +3,7 @@
 use super::App;
 use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::screen::{CursorShape, Row};
+use nerdr_kjerne::start;
 use nerdr_kjerne::terminaler::Terminal;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use serde_json::json;
@@ -31,6 +32,19 @@ impl App {
     pub(crate) fn faner(&self) -> Vec<&Terminal> {
         let Some(sesjon) = self.aktiv().map(|t| &t.sesjon) else { return Vec::new() };
         self.terminaler.iter().filter(|t| &t.sesjon == sesjon && !self.stoppet.contains(&t.id)).collect()
+    }
+
+    /// Fanen som tar over når terminalen som vises, fjernes: den før, ellers
+    /// den første igjen i sesjonen.
+    pub(crate) fn fane_etter_fjerning(&self, id: &str) -> Option<String> {
+        if self.vist.as_deref() != Some(id) {
+            return None;
+        }
+        let sesjon = &self.terminaler.iter().find(|t| t.id == id)?.sesjon;
+        let ider: Vec<&str> = self.terminaler.iter().filter(|t| &t.sesjon == sesjon).map(|t| t.id.as_str()).collect();
+        let plass = ider.iter().position(|i| *i == id)?;
+        let andre: Vec<&str> = ider.iter().copied().filter(|i| *i != id).collect();
+        andre.get(plass.saturating_sub(1)).map(|i| i.to_string())
     }
 
     pub(crate) fn neste_vindu(&mut self, steg: isize) {
@@ -199,20 +213,67 @@ impl App {
         (innhold.width > 0 && innhold.height > 0).then_some((innhold.width, innhold.height))
     }
 
-    /// Avsluttet står som kort til det lukkes, og lukkes uten å spørre, for
-    /// det er ingenting som kjører. Ellers spør nerdr først.
+    /// Terminalene som hører til samme sesjon som `t`, også `t`.
+    fn sesjonens_terminaler(&self, t: &Terminal) -> Vec<&Terminal> {
+        self.terminaler.iter().filter(|x| x.sesjon == t.sesjon && !self.stoppet.contains(&x.id)).collect()
+    }
+
+    /// Stopper alle terminalene i sesjonen. Avsluttet står som kort til det
+    /// lukkes, og lukkes uten å spørre, for det er ingenting som kjører. Ellers
+    /// spør nerdr først, og sier hva som kjører i de andre fanene.
     pub(crate) fn lukk_sesjon(&mut self, t: &Terminal) {
+        let ider: Vec<String> = self.sesjonens_terminaler(t).iter().map(|x| x.id.clone()).collect();
         if matches!(self.agenter.get(&t.id), Some(Agent::Avsluttet { .. })) {
-            self.stopp(&t.id);
+            for id in &ider {
+                self.stopp(id);
+            }
             return;
         }
+        let mut programmer: Vec<&str> =
+            self.sesjonens_terminaler(t).into_iter().filter(|x| x.id != t.id && x.kjører_program()).map(|x| x.fanenavn()).collect();
+        programmer.dedup();
         let tittel = t.oppgave().map_or_else(|| self.sted(t), str::to_string);
-        self.popup = Some(Popup::Spør(Spørsmål {
-            spørsmål: "lukke sesjonen?",
-            hva: format!("«{tittel}»."),
-            ja: "lukk",
-            svar: Ja::Stopp(vec![t.id.clone()]),
-        }));
+        let hva = match programmer.is_empty() {
+            true => format!("«{tittel}»."),
+            false => format!("«{tittel}». Kjører også: {}.", programmer.join(", ")),
+        };
+        self.popup = Some(Popup::Spør(Spørsmål { spørsmål: "lukke sesjonen?", hva, ja: "lukk", svar: Ja::Stopp(ider) }));
+    }
+
+    /// Stopper terminalen fanen viser, med spørsmål først. Er det den siste i
+    /// sesjonen, lukkes sesjonen og kortet med den.
+    pub(crate) fn lukk_fane(&mut self, id: &str) {
+        let Some(t) = self.terminaler.iter().find(|t| t.id == id).cloned() else { return };
+        if t.avsluttet.is_some() {
+            self.stopp(id);
+        } else if self.sesjonens_terminaler(&t).len() <= 1 {
+            self.lukk_sesjon(&t);
+        } else {
+            self.popup = Some(Popup::Spør(Spørsmål {
+                spørsmål: "lukke fanen?",
+                hva: format!("«{}» i {}.", t.fanenavn(), t.sesjon),
+                ja: "lukk",
+                svar: Ja::Stopp(vec![t.id]),
+            }));
+        }
+    }
+
+    /// Starter et skall i mappa til terminalen som vises, i samme sesjon.
+    pub(crate) fn ny_terminal(&mut self) {
+        let Some(t) = self.aktiv().cloned() else {
+            self.beskjed = Some(("ingen sesjon å legge terminalen i".into(), Instant::now()));
+            return;
+        };
+        let mut params = json!({
+            "command": start::skallkommando(),
+            "cwd": t.mappe,
+            "labels": start::skalletiketter(&t.sesjon),
+        });
+        if let Some((cols, rows)) = self.start_størrelse() {
+            params["cols"] = cols.into();
+            params["rows"] = rows.into();
+        }
+        self.kall("terminal.start", params, Svar::NyFane);
     }
 
     pub(crate) fn bytt_fokus(&mut self, fokus: Fokus) {

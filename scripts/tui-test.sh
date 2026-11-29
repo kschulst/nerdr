@@ -122,6 +122,9 @@ storrelse() {
 id_for() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $1; exit }'; }
 mappe_til() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $3; exit }'; }
 sett_er_tall() { terminaler | awk -F '\t' -v id="$1" '$1 == id { print $4 }' | grep -Eq '^[0-9]+$'; }
+# Antall terminaler i sesjonen, og mappa til den siste av dem.
+antall_i_sesjon() { terminaler | awk -F '\t' -v s="$1" '$2 == s' | wc -l | tr -d ' '; }
+mappe_til_siste() { terminaler | awk -F '\t' -v s="$1" '$2 == s { m = $3 } END { print m }'; }
 antall_terminaler() { terminaler | wc -l | tr -d ' '; }
 uten_terminal() { ! terminaler | cut -f1 | grep -qx -- "$1"; }
 
@@ -430,7 +433,13 @@ sjekk "C-b : åpner handlingene" har '⏎ kjør · klikk · esc lukk'
 tast -l terminal
 sjekk "søket står i feltet før det klikkes på treffet" har '› terminal'
 klikk_paa 'ny terminal'
-sjekk "«ny terminal» sier at det ikke går ennå" har 'ikke støttet ennå'
+sjekk "«ny terminal» starter et skall i sesjonen til alfa" er 2 antall_i_sesjon alfa
+sjekk "og viser det som fane to, med nummeret sitt" linje_har 2 '││ +\S+ +claude +(× +)?1 [^ ]+ +× +\+'
+sjekk "skallet står i mappa til alfa" er "$MAPPE" mappe_til_siste alfa
+tast C-b '&'
+sjekk "C-b & på en fane blant flere spør om fanen" har 'lukke fanen\?'
+tast y
+sjekk "y stopper bare skallet" er 1 antall_i_sesjon alfa
 tast C-b w
 sjekk "+ står sist etter fanene, før lukk nerdr" linje_har 2 '×  \+ +lukk nerdr │$'
 

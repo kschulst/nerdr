@@ -189,6 +189,7 @@ pub(super) fn kort_for_pane(app: &App, pane: &Terminal, merke: Merke) -> Vec<kor
         merke,
         oppgave: match agent {
             Some(Agent::Avsluttet { exit, .. }) => Some(agent::avsluttet(exit)),
+            Some(Agent::Rest { program, .. }) => Some(format!("{program} kjører")),
             _ => None,
         }
         .or_else(|| pane.oppgave().map(str::to_string)),

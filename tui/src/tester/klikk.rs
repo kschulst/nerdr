@@ -120,12 +120,11 @@ fn hjulet_ruller_lista_også_over_ny_sesjon() {
 }
 
 #[test]
-fn et_klikk_på_pluss_sier_at_ny_terminal_ikke_finnes_ennå() {
+fn et_klikk_på_pluss_starter_et_skall_i_sesjonen() {
     let mut p = to_claude();
     p.tast("Enter");
-    p.skjerm();
-    let (x, y) = p.finn("+ ");
-    let _ = (x, y);
-    p.app.ny_terminal();
-    assert!(p.app.beskjed.as_ref().is_some_and(|(t, _)| t.contains("ikke støttet")));
+    p.kalt();
+    let (x, y) = p.finn(" + ");
+    p.klikk(x, y);
+    assert!(p.kalt().iter().any(|(m, k)| *m == "terminal.start" && k["labels"]["nerdr.sesjon"].is_string()));
 }

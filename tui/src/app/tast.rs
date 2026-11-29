@@ -48,17 +48,12 @@ impl App {
             KeyCode::Char('[') => self.start_kopimodus(),
             KeyCode::Char('c') if !ctrl => self.ny_terminal(),
             KeyCode::Char('&') => {
-                if let Some(t) = self.aktiv().cloned() {
-                    self.lukk_sesjon(&t);
+                if let Some(id) = self.vist.clone() {
+                    self.lukk_fane(&id);
                 }
             }
             _ => {}
         }
-    }
-
-    /// Flere terminaler i en sesjon kommer med fanene.
-    pub(crate) fn ny_terminal(&mut self) {
-        self.beskjed = Some(("ny terminal er ikke støttet ennå".into(), Instant::now()));
     }
 
     pub(crate) fn tast(&mut self, k: KeyEvent) -> bool {

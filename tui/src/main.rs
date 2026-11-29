@@ -11,6 +11,7 @@ mod markering;
 mod ny;
 mod omverden;
 mod palett;
+mod rydd;
 mod popup;
 mod taster;
 #[cfg(test)]
@@ -54,6 +55,8 @@ enum Svar {
     Abonnert,
     /// Svaret er terminalen som ble startet. `events.started` kan komme før eller etter.
     Startet,
+    /// Svaret er en ny skallterminal i sesjonen, som nerdr går inn i.
+    NyFane,
     /// Innlimingen kjernen kan ha avvist som `unsafe_paste`.
     Limt { id: String, tekst: String },
     Ingenting,
