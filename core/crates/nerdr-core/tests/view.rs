@@ -85,10 +85,14 @@ fn shows_like_read(command: &[&str], wait_for: &str, release: bool) -> Screen {
             .unwrap();
     }
     wait_for_text(&mut c.conn, &id, wait_for);
-    let expected = trimmed(&read(&mut c.conn, &id));
-    while screen_text(&screen) != expected {
+    // Read again each round: on a slow machine the program is still drawing when the text shows.
+    let expected = loop {
+        let now = trimmed(&read(&mut c.conn, &id));
+        if screen_text(&screen) == now {
+            break now;
+        }
         apply(&mut viewer, &mut screen);
-    }
+    };
 
     let mut host = Vt::new(COLS, ROWS, &Display::default());
     host.feed(paint(&screen, None, (COLS, ROWS)).as_bytes());
