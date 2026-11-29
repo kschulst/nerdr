@@ -96,11 +96,13 @@ fn text(s: &GhosttyString) -> Option<String> {
     Some(String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).into_owned())
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
 }
+
+pub(super) const FOCUS_EVENT: GhosttyMode = 1004;
 
 /// `Some(None)` is a `clear`, and `None` a report this core does not know how to read.
 fn status_of(

@@ -6,6 +6,7 @@ use crate::screen::Frame;
 use crate::sessions::Sessions;
 use crate::terminal::display::Display;
 use crate::terminal::pty::{self, Spec};
+use crate::terminal::vt::now_ms;
 use crate::terminal::{self, Command, Event, Handle, InputError};
 use crate::viewers::{takes_the_lead, Change, Viewers};
 use crate::waits::{holds, Waits};
@@ -30,7 +31,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const DEFAULT_SIZE: (u16, u16) = (80, 24);
 
@@ -144,9 +145,7 @@ impl Terminals {
             cols,
             rows,
             labels: params.labels,
-            started: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
+            started: now_ms(),
             exit: None,
             title: String::new(),
             foreground: None,
@@ -197,8 +196,7 @@ impl Terminals {
     }
 
     pub fn label(&mut self, params: LabelParams) -> Result<Terminal, RpcError> {
-        let number = self.entry(&params.id)?.0;
-        let entry = self.entries.get_mut(&number).expect("just found");
+        let (_, entry) = entry_mut(&mut self.entries, &params.id)?;
         let changed = apply_labels(&mut entry.info.labels, params.set, &params.remove)?;
         if changed {
             self.subscribers.emit::<EventLabels>(&LabelsEvent {
@@ -243,8 +241,7 @@ impl Terminals {
     /// Does not wait for the terminal thread: the PTY is open and an exited terminal is refused here.
     pub fn resize(&mut self, conn: ConnId, params: ResizeParams) -> Result<Terminal, RpcError> {
         check_size(params.cols, params.rows)?;
-        let number = self.entry(&params.id)?.0;
-        let entry = self.entries.get_mut(&number).expect("just found");
+        let (number, entry) = entry_mut(&mut self.entries, &params.id)?;
         if let Some(exit) = &entry.info.exit {
             return Err(
                 RpcError::new(ErrorKind::Exited, format!("{} has exited", params.id))
@@ -267,11 +264,10 @@ impl Terminals {
     }
 
     pub fn attach(&mut self, conn: ConnId, outlet: Outlet, params: AttachParams, reply: Responder) {
-        let number = match self.entry(&params.id) {
-            Ok((number, _)) => number,
+        let (number, entry) = match entry_mut(&mut self.entries, &params.id) {
+            Ok(found) => found,
             Err(e) => return reply.send::<()>(Err(e)),
         };
-        let entry = self.entries.get_mut(&number).expect("just found");
         let was_empty = entry.viewers.is_empty();
         let change = entry.viewers.attach(conn, params.role);
         entry.outlets.insert(conn, outlet.clone());
@@ -411,11 +407,10 @@ impl Terminals {
     }
 
     pub fn input(&mut self, conn: ConnId, params: InputParams, reply: Responder) {
-        let number = match self.entry(&params.id) {
-            Ok((number, _)) => number,
+        let (number, entry) = match entry_mut(&mut self.entries, &params.id) {
+            Ok(found) => found,
             Err(e) => return reply.send::<()>(Err(e)),
         };
-        let entry = self.entries.get_mut(&number).expect("just found");
         if entry.info.exit.is_some() {
             return reply.send::<()>(Err(RpcError::new(
                 ErrorKind::Exited,
@@ -479,9 +474,7 @@ impl Terminals {
                 .entries
                 .get(&number)
                 .and_then(|e| e.info.status.as_ref())
-                .map_or("none".to_string(), |s| {
-                    format!("{:?}", s.state).to_lowercase()
-                });
+                .map_or("none", |s| s.state.as_str());
             reply.send::<()>(Err(RpcError::new(
                 ErrorKind::Timeout,
                 format!("the status did not get there in time; it is {current}"),
@@ -491,162 +484,174 @@ impl Terminals {
     }
 
     pub fn stop(&mut self, params: IdParams, reply: Responder) {
-        let number = match self.entry(&params.id) {
-            Ok((number, _)) => number,
+        let entry = match entry_mut(&mut self.entries, &params.id) {
+            Ok((_, entry)) => entry,
             Err(e) => return reply.send::<()>(Err(e)),
         };
-        let entry = self.entries.get_mut(&number).expect("just found");
         entry.stopping.push(reply);
         entry.handle.send(Command::Stop);
     }
 
     pub fn event(&mut self, number: u64, event: Event) {
+        if let Event::Gone = event {
+            let Some(entry) = self.entries.remove(&number) else {
+                return;
+            };
+            for reply in self.waits.take_terminal(number) {
+                reply.send::<()>(Err(exited_before(&entry.info, &[])));
+            }
+            for outlet in entry.outlets.values() {
+                outlet.forget(number);
+            }
+            self.subscribers.emit::<EventRemoved>(&IdParams {
+                id: entry.info.id.clone(),
+            });
+            if let Some(id) = self.sessions.remove(number) {
+                self.subscribers
+                    .emit::<EventSessionRemoved>(&IdParams { id });
+            }
+            for reply in entry.stopping {
+                reply.send(Ok(entry.info.clone()));
+            }
+            return;
+        }
+        let Some(entry) = self.entries.get_mut(&number) else {
+            return;
+        };
         match event {
+            Event::Gone => {}
             Event::Exited(exit) => {
-                if let Some(entry) = self.entries.get_mut(&number) {
-                    // A program that has ended is not working, waiting for input or idle.
-                    if entry.info.status.as_ref().is_some_and(|s| {
-                        matches!(s.state, State::Working | State::Blocked | State::Idle)
-                    }) {
-                        entry.info.status = None;
-                        self.subscribers.emit::<EventStatus>(&StatusEvent {
-                            id: entry.info.id.clone(),
-                            status: None,
-                        });
-                    }
-                    entry.info.exit = Some(exit.clone());
-                    self.subscribers.emit::<EventExited>(&ExitedEvent {
+                // A program that has ended is not working, waiting for input or idle.
+                if entry.info.status.as_ref().is_some_and(|s| {
+                    matches!(s.state, State::Working | State::Blocked | State::Idle)
+                }) {
+                    entry.info.status = None;
+                    self.subscribers.emit::<EventStatus>(&StatusEvent {
                         id: entry.info.id.clone(),
-                        exit,
+                        status: None,
                     });
-                    let after_input = entry.status_after_inputs == entry.inputs;
-                    let status = entry.info.status.clone();
-                    let info = entry.info.clone();
-                    for reply in self.waits.reached(number, status.as_ref(), after_input) {
-                        reply.send(Ok(info.clone()));
-                    }
-                    for reply in self.waits.take_terminal(number) {
-                        reply.send::<()>(Err(exited_before(&info, &[])));
-                    }
+                }
+                entry.info.exit = Some(exit.clone());
+                self.subscribers.emit::<EventExited>(&ExitedEvent {
+                    id: entry.info.id.clone(),
+                    exit,
+                });
+                let info = entry.info.clone();
+                answer_reached(
+                    &mut self.waits,
+                    number,
+                    &info,
+                    entry.status_after_inputs == entry.inputs,
+                );
+                for reply in self.waits.take_terminal(number) {
+                    reply.send::<()>(Err(exited_before(&info, &[])));
                 }
             }
             Event::Status {
                 status,
                 after_inputs,
             } => {
-                if let Some(entry) = self.entries.get_mut(&number) {
-                    entry.status_after_inputs = after_inputs;
-                    let status = match (&entry.info.status, status) {
-                        (Some(old), Some(new)) if same_but_time(old, &new) => Some(old.clone()),
-                        (_, status) => status,
-                    };
-                    if entry.info.status != status {
-                        entry.info.status = status.clone();
-                        self.subscribers.emit::<EventStatus>(&StatusEvent {
-                            id: entry.info.id.clone(),
-                            status: status.clone(),
-                        });
-                    }
-                    let after_input = after_inputs == entry.inputs;
-                    let info = entry.info.clone();
-                    for reply in self.waits.reached(number, status.as_ref(), after_input) {
-                        reply.send(Ok(info.clone()));
-                    }
+                entry.status_after_inputs = after_inputs;
+                let status = match (&entry.info.status, status) {
+                    (Some(old), Some(new)) if same_but_time(old, &new) => Some(old.clone()),
+                    (_, status) => status,
+                };
+                if entry.info.status != status {
+                    entry.info.status = status.clone();
+                    self.subscribers.emit::<EventStatus>(&StatusEvent {
+                        id: entry.info.id.clone(),
+                        status,
+                    });
                 }
+                let info = entry.info.clone();
+                answer_reached(&mut self.waits, number, &info, after_inputs == entry.inputs);
             }
             Event::InputUnwritten => {
-                if let Some(entry) = self.entries.get_mut(&number) {
-                    entry.inputs -= 1;
-                    if entry.status_after_inputs == entry.inputs {
-                        let info = entry.info.clone();
-                        for reply in self.waits.reached(number, info.status.as_ref(), true) {
-                            reply.send(Ok(info.clone()));
-                        }
-                    }
+                entry.inputs -= 1;
+                if entry.status_after_inputs == entry.inputs {
+                    let info = entry.info.clone();
+                    answer_reached(&mut self.waits, number, &info, true);
                 }
             }
             Event::Bell => {
-                if let Some(entry) = self.entries.get(&number) {
-                    self.subscribers.emit::<EventBell>(&IdParams {
-                        id: entry.info.id.clone(),
-                    });
-                }
+                self.subscribers.emit::<EventBell>(&IdParams {
+                    id: entry.info.id.clone(),
+                });
             }
             Event::Title(title) => {
-                if let Some(entry) = self.entries.get_mut(&number) {
-                    if entry.info.title != title {
-                        entry.info.title = title.clone();
-                        self.subscribers.emit::<EventTitle>(&TitleEvent {
-                            id: entry.info.id.clone(),
-                            title,
-                        });
-                    }
+                if entry.info.title != title {
+                    entry.info.title = title.clone();
+                    self.subscribers.emit::<EventTitle>(&TitleEvent {
+                        id: entry.info.id.clone(),
+                        title,
+                    });
                 }
             }
             Event::Cwd(cwd) => {
-                if let Some(entry) = self.entries.get_mut(&number) {
-                    if entry.info.cwd != cwd {
-                        entry.info.cwd = cwd.clone();
-                        self.subscribers.emit::<EventCwd>(&CwdEvent {
-                            id: entry.info.id.clone(),
-                            cwd,
-                        });
-                    }
+                if entry.info.cwd != cwd {
+                    entry.info.cwd = cwd.clone();
+                    self.subscribers.emit::<EventCwd>(&CwdEvent {
+                        id: entry.info.id.clone(),
+                        cwd,
+                    });
                 }
             }
             Event::Foreground(process) => {
-                if let Some(entry) = self.entries.get_mut(&number) {
-                    if entry.info.foreground.as_ref() != Some(&process) {
-                        entry.info.foreground = Some(process.clone());
-                        self.subscribers.emit::<EventForeground>(&ForegroundEvent {
-                            id: entry.info.id.clone(),
-                            foreground: process,
-                        });
-                    }
+                if entry.info.foreground.as_ref() != Some(&process) {
+                    entry.info.foreground = Some(process.clone());
+                    self.subscribers.emit::<EventForeground>(&ForegroundEvent {
+                        id: entry.info.id.clone(),
+                        foreground: process,
+                    });
                 }
             }
             Event::Screen(frame) => {
-                if let Some(entry) = self.entries.get_mut(&number) {
-                    for outlet in entry.outlets.values() {
-                        outlet.put(number, frame.clone(), false);
-                    }
-                    if !entry.viewers.is_empty() {
-                        entry.latest = Some(frame);
-                    }
+                for outlet in entry.outlets.values() {
+                    outlet.put(number, frame.clone(), false);
                 }
-            }
-            Event::Gone => {
-                if let Some(entry) = self.entries.remove(&number) {
-                    for reply in self.waits.take_terminal(number) {
-                        reply.send::<()>(Err(exited_before(&entry.info, &[])));
-                    }
-                    for outlet in entry.outlets.values() {
-                        outlet.forget(number);
-                    }
-                    self.subscribers.emit::<EventRemoved>(&IdParams {
-                        id: entry.info.id.clone(),
-                    });
-                    if let Some(id) = self.sessions.remove(number) {
-                        self.subscribers
-                            .emit::<EventSessionRemoved>(&IdParams { id });
-                    }
-                    for reply in entry.stopping {
-                        reply.send(Ok(entry.info.clone()));
-                    }
+                if !entry.viewers.is_empty() {
+                    entry.latest = Some(frame);
                 }
             }
         }
     }
 
     fn entry(&self, id: &str) -> Result<(u64, &Entry), RpcError> {
-        id.strip_prefix('t')
-            .and_then(|n| n.parse::<u64>().ok())
-            .and_then(|n| self.entries.get(&n).map(|e| (n, e)))
-            .ok_or_else(|| {
-                RpcError::new(ErrorKind::NotFound, format!("no terminal {id}"))
-                    .hint("terminal.list shows the terminals")
-            })
+        let number = number_of(id)?;
+        self.entries
+            .get(&number)
+            .map(|e| (number, e))
+            .ok_or_else(|| not_found(id))
     }
+}
+
+fn answer_reached(waits: &mut Waits<Responder>, number: u64, info: &Terminal, after_input: bool) {
+    for reply in waits.reached(number, info.status.as_ref(), after_input) {
+        reply.send(Ok(info.clone()));
+    }
+}
+
+/// Borrows only the entries, so the caller can still use the rest of `Terminals`.
+fn entry_mut<'a>(
+    entries: &'a mut BTreeMap<u64, Entry>,
+    id: &str,
+) -> Result<(u64, &'a mut Entry), RpcError> {
+    let number = number_of(id)?;
+    entries
+        .get_mut(&number)
+        .map(|e| (number, e))
+        .ok_or_else(|| not_found(id))
+}
+
+fn number_of(id: &str) -> Result<u64, RpcError> {
+    id.strip_prefix('t')
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| not_found(id))
+}
+
+fn not_found(id: &str) -> RpcError {
+    RpcError::new(ErrorKind::NotFound, format!("no terminal {id}"))
+        .hint("terminal.list shows the terminals")
 }
 
 fn same_but_time(
@@ -677,10 +682,7 @@ fn describe_exit(exit: &Exit) -> String {
 }
 
 fn exited_before(info: &Terminal, wanted: &[State]) -> RpcError {
-    let wanted: Vec<String> = wanted
-        .iter()
-        .map(|s| format!("{s:?}").to_lowercase())
-        .collect();
+    let wanted: Vec<String> = wanted.iter().map(|s| s.as_str().to_string()).collect();
     let message = if wanted.is_empty() {
         format!("{} exited while it was waited on", info.id)
     } else {

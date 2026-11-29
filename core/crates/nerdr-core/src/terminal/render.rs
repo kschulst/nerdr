@@ -1,4 +1,4 @@
-use super::vt::{Effects, Vt};
+use super::vt::{Effects, Vt, FOCUS_EVENT};
 use crate::screen::{self, Cell, Frame, Wide};
 use ghostty_sys::*;
 use nerdr_core_protocol::display::Rgb;
@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 const SYNCHRONIZED_OUTPUT: GhosttyMode = 2026;
 const BRACKETED_PASTE: GhosttyMode = 2004;
-const FOCUS_EVENT: GhosttyMode = 1004;
 const REVERSE_VIDEO: GhosttyMode = 5;
 
 /// A program that never ends its synchronized output must not freeze the screen.
