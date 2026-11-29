@@ -91,6 +91,8 @@ zoom() { maal display-message -p -t alfa:0 '#{window_zoomed_flag}'; }
 mapper() { maal list-panes -t "$1" -F '#{pane_current_path}' | sort -u; }
 sett_er_tall() { maal show-options -p -t "$1" -v @nerdr-sett | grep -Eq '^[0-9]+$'; }
 samme_storrelser() { [ ! -s "$KONFIG/storrelser" ] || ! grep -vxFf "$KONFIG/for" "$KONFIG/storrelser"; }
+# Verdien til en linje i innstillingsfila.
+innstilling() { grep "^$1=" "$KONFIG/data/nerdr/innstillinger" | cut -d= -f2-; }
 uten_klienter() { [ -z "$(tmux -L "${1:-$MAAL}" list-clients)" ]; }
 klienter() { maal list-clients | wc -l | tr -d ' '; }
 uten_storrelse() { maal list-clients -F '#{client_flags}' | grep -q ignore-size; }
@@ -174,7 +176,8 @@ maal bind-key -n C-l if-shell "test -e $KONFIG/vim" "send-keys C-l" "select-pane
 # alfa registreres sist, så den står øverst.
 registrer gamma gamma busy ",\"cwd\":\"$MAPPE\""
 registrer alfa alfa waiting ",\"cwd\":\"$MAPPE\""
-maal set -g @nerdr-utseende paner=bokser
+mkdir -p "$KONFIG/data/nerdr"
+echo utseende=paner=bokser > "$KONFIG/data/nerdr/innstillinger"
 
 # Fargene vertsserveren svarer nerdr med, så testen ser at panene får dem.
 # `git` uten `~`: bash, som tmux kan starte kommandoen med, bytter ut `~`
@@ -217,7 +220,7 @@ tast Right
 sjekk "orden aktivitet har ingen overskrifter" mangler '^ (aktive|ledige)'
 tast Right Up Up Right Escape
 sjekk "Esc lukker menyen" mangler 'kortdesign +│ vanlig'
-sjekk "resten av testen bruker minimal" er 'paner=bokser plass=minimal orden=nerdr tittel=1 bredde=vanlig snarveier=av' maal show-options -gqv @nerdr-utseende
+sjekk "resten av testen bruker minimal" er 'paner=bokser plass=minimal orden=nerdr tittel=1 bredde=vanlig snarveier=av' innstilling utseende
 tast C-b u
 sjekk "med minimal er oppgave borte fra innstillingene" mangler 'oppgave +│ 1'
 klikk_paa 'vanlig  minimal'
@@ -676,12 +679,12 @@ rm "$KONFIG/sessions/egen.json"
 dra 36 8 46 8
 sjekk "å dra i streken gjør agentlista bredere" linje_har 7 '^▎ ●  Fiks testene +<1m +││'
 sjekk "og alfa smalere" er 60x16 dimensjon alfa
-sjekk "bredden står i tmux" er 46 maal show-options -gqv @nerdr-liste
+sjekk "bredden står i fila" er 46 innstilling liste
 klikk 46 8
 klikk 46 8
 sjekk "dobbeltklikk på streken gjør agentlista til en stripe" linje_har 7 '^▎● ││'
 sjekk "med bare tegnene" mangler 'Fiks testene'
-sjekk "også i tmux" er '46 stripe' maal show-options -gqv @nerdr-liste
+sjekk "også i fila" er '46 stripe' innstilling liste
 klikk 4 8
 klikk 4 8
 sjekk "dobbeltklikk igjen gir bredden tilbake" er 60x16 dimensjon alfa

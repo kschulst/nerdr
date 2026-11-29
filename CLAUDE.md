@@ -22,7 +22,7 @@ tmux eier terminalene, og nerdr kobler seg til som en klient i control mode.
   `agent.rs` er hva et kort i agentlista er, `kommandoer.rs`
   `liste`, `samtaler` og `ny`, `ny.rs` mappevelgeren, `handlinger.rs`
   handlingene bak `:`, `tmuxtaster.rs` hva tastene fra tmux-oppsettet gjør i
-  nerdr, `utseende.rs` valgene i innstillingene, og `palett.rs`
+  nerdr, `utseende.rs` valgene i innstillingene, `innstillinger.rs` fila de og bredden på lista lagres i, og `palett.rs`
   fargene til terminalen, som markeringen og tonene blandes av.
 - `tegn.rs` er tegningen, delt etter flate: `tegn/liste.rs` agentlista,
   `tegn/kort.rs` kortene og overskriftene, `tegn/faner.rs` fanene,

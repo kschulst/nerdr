@@ -2,13 +2,12 @@
 
 use super::App;
 use nerdr_kjerne::{start, tmux};
-use nerdr_kjerne::kontroll::sitat;
 use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 use std::{env, thread};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
-use crate::{Fokus, Hendelse, Lukke, Svar, ny, utseende};
+use crate::{Fokus, Hendelse, Lukke, Svar, ny};
 use crate::handlinger::{Handling, Handlinger};
 use crate::popup::Popup;
 use crate::utseende::Akse;
@@ -69,17 +68,15 @@ impl App {
         }
     }
 
-    /// Bredden står i en egen option, sammen med stripa, og overstyrer den
-    /// du har dratt til.
+    /// Bredden overstyrer den du har dratt til.
     pub(crate) fn lagre_utseende(&mut self, akse: Akse) {
         if akse == Akse::Bredde {
             self.liste_bredde = self.utseende.bredde.kolonner();
             self.liste_stripe = false;
-            self.lagre_liste();
         }
         // Rammene endrer hvor mye plass tmux får.
         self.utdatert = true;
-        self.send(&format!("set-option -g {} {}", utseende::OPTION, sitat(&self.utseende.tekst())), Svar::Ingenting);
+        self.lagre_innstillinger();
     }
 
     /// Det som starter en Claude, går via lista, så du går inn i den nye selv

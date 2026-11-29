@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use crate::{AktivPane, STARTER_MAKS, Fokus, Hendelse, Svar, bokser, taster, tegn, tmuxtaster, utseende};
+use crate::{AktivPane, innstillinger, STARTER_MAKS, Fokus, Hendelse, Svar, bokser, taster, tegn, tmuxtaster, utseende};
 use crate::agent::Agent;
 use crate::grupper::Plassering;
 use crate::omverden::Omverden;
@@ -33,9 +33,6 @@ const BESKJED_VISES: Duration = Duration::from_secs(4);
 /// Uten svar fra tmux så lenge står klienten fast, og panene blir tomme til
 /// nerdr kobler til på nytt. Det skal ikke skje etter `kontroll::for_seg`.
 const SVAR_MAKS: Duration = Duration::from_secs(5);
-/// Global option i tmux med bredden på lista, og `stripe` etter når den er en
-/// stripe, så den er den samme neste gang nerdr starter.
-const LISTE_OPTION: &str = "@nerdr-liste";
 
 mod svar;
 mod vindu;
@@ -100,6 +97,8 @@ pub(crate) struct App {
     pub(crate) liste_bredde: u16,
     /// Lista er en stripe med bare tegnene.
     pub(crate) liste_stripe: bool,
+    /// Fila med bredden og utseendet. Ingen sti, ingen lagring.
+    innstillinger_sti: Option<PathBuf>,
     pub(crate) drar_skille: bool,
     /// Første rad i lista som vises, når den ikke får plass.
     pub(crate) liste_rull: u16,
@@ -190,6 +189,7 @@ impl App {
             peker: None,
             liste_bredde: tegn::LISTE,
             liste_stripe: false,
+            innstillinger_sti: None,
             drar_skille: false,
             liste_rull: 0,
             liste_følger: true,
@@ -225,6 +225,33 @@ impl App {
         }
     }
 
+    /// `innstillinger_sti` settes her og ikke i `ny`, så testene aldri leser
+    /// eller skriver brukerens fil.
+    fn last_innstillinger(&mut self) {
+        self.innstillinger_sti = innstillinger::sti();
+        let Some(sti) = &self.innstillinger_sti else { return };
+        let lest = innstillinger::hent(sti);
+        if let Some((bredde, stripe)) = lest.liste {
+            self.liste_bredde = bredde.max(tegn::LISTE_MIN);
+            self.liste_stripe = stripe;
+        }
+        if let Some(tekst) = lest.utseende {
+            self.utseende.les(&tekst);
+        }
+        self.utdatert = true;
+    }
+
+    pub(crate) fn lagre_innstillinger(&mut self) {
+        let Some(sti) = &self.innstillinger_sti else { return };
+        let innstillinger = innstillinger::Innstillinger {
+            liste: Some((self.liste_bredde, self.liste_stripe)),
+            utseende: Some(self.utseende.tekst()),
+        };
+        if innstillinger::lagre(sti, &innstillinger).is_err() {
+            self.beskjed = Some(("Fikk ikke lagret innstillingene".into(), Instant::now()));
+        }
+    }
+
     pub(crate) fn løkke(&mut self, terminal: &mut DefaultTerminal, rx: &Receiver<Hendelse>) -> io::Result<()> {
         if taster::Prefiks::fra_miljø().is_none() {
             self.send("show-options -gv prefix", Svar::Prefiks);
@@ -232,8 +259,7 @@ impl App {
         self.send("list-keys -T prefix", Svar::Bindinger);
         self.send("list-keys -T root", Svar::Root);
         self.send("show-options -gv repeat-time", Svar::Gjentatid);
-        self.send(&format!("show-options -gqv {LISTE_OPTION}"), Svar::Liste);
-        self.send(&format!("show-options -gqv {}", utseende::OPTION), Svar::Utseende);
+        self.last_innstillinger();
         self.list_paner();
         let mut tegne = true;
         while self.ferdig.is_none() {

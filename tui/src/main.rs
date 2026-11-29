@@ -18,6 +18,7 @@ mod taster;
 mod tester;
 mod tegn;
 mod tekst;
+mod innstillinger;
 mod utseende;
 
 use std::path::PathBuf;
@@ -75,9 +76,6 @@ enum Svar {
     Bindinger,
     Root,
     Gjentatid,
-    /// Bredden på lista fra `LISTE_OPTION`.
-    Liste,
-    Utseende,
     Ingenting,
 }
 

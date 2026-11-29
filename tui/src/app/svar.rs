@@ -6,7 +6,7 @@ use nerdr_kjerne::kontroll::{sitat, synkronisert_etter};
 use nerdr_kjerne::paner::{self, Pane};
 use nerdr_kjerne::sgr;
 use std::time::{Duration, Instant};
-use crate::{Fokus, Svar, UTEN_CLAUDE_MAKS, nå_ms, taster, tegn, tmuxtaster};
+use crate::{Fokus, Svar, UTEN_CLAUDE_MAKS, nå_ms, taster, tmuxtaster};
 use crate::agent::Agent;
 
 impl App {
@@ -149,22 +149,6 @@ impl App {
                 self.gå_inn_i = Some(id);
                 self.list_paner();
                 false
-            }
-            Svar::Liste => {
-                let verdi = linjer.first().filter(|_| ok).map_or("", |l| l.as_str());
-                let mut ord = verdi.split_whitespace();
-                if let Some(bredde) = ord.next().and_then(|b| b.parse::<u16>().ok()) {
-                    self.liste_bredde = bredde.max(tegn::LISTE_MIN);
-                    self.liste_stripe = ord.next() == Some("stripe");
-                }
-                true
-            }
-            Svar::Utseende => {
-                if let Some(tekst) = linjer.first().filter(|_| ok) {
-                    self.utseende.les(tekst);
-                    self.utdatert = true;
-                }
-                true
             }
             Svar::Prefiks => {
                 if let Some(prefiks) = linjer.first().filter(|_| ok).and_then(|l| taster::Prefiks::fra_tmux(l)) {
