@@ -12,13 +12,14 @@ use gpui::{
 use nerdr_core_protocol::display::{CellPx, DisplaySetParams};
 use nerdr_core_protocol::input::{InputEvent, InputParams, MouseAction, MouseEvent};
 use nerdr_core_protocol::methods::{
-    DisplaySet, EventsSubscribe, Empty, TerminalAttach, TerminalInput, TerminalResize,
-    TerminalStart,
+    DisplaySet, EventsSubscribe, Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList,
+    TerminalResize, TerminalStart, TerminalStop,
 };
 use nerdr_core_protocol::screen::{Row, Screen, ScreenParams, Style, Underline};
-use nerdr_core_protocol::terminal::{AttachParams, ResizeParams, Role, StartParams, Terminal};
+use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, ResizeParams, Role, StartParams, Terminal};
 use nerdr_kjerne::kobling::Melding;
 
+use crate::agents;
 use crate::core::{Core, Pending};
 use crate::element::TerminalElement;
 use crate::glyphs::Glyph;
@@ -120,8 +121,13 @@ pub struct TerminalView {
     core: Core,
     focus: FocusHandle,
     pub metrics: Metrics,
-    theme: &'static Theme,
+    pub theme: &'static Theme,
     id: Option<String>,
+    pub terminals: Vec<nerdr_kjerne::terminaler::Terminal>,
+    listing: bool,
+    list_stale: bool,
+    /// Our terminal is gone, so the next list picks another.
+    orphan: bool,
     attached: bool,
     screen: Screen,
     cache: Vec<Option<Rc<RowPaint>>>,
@@ -161,6 +167,10 @@ impl TerminalView {
             metrics,
             theme,
             id: None,
+            terminals: Vec::new(),
+            listing: false,
+            list_stale: false,
+            orphan: false,
             attached: false,
             screen: Screen::default(),
             cache: Vec::new(),
@@ -180,6 +190,7 @@ impl TerminalView {
                 }
             }),
         };
+        view.refresh_list();
         match target {
             Target::Existing(id) => view.attach(id),
             Target::New => {
@@ -192,6 +203,7 @@ impl TerminalView {
                         cols: Some(cols),
                         rows: Some(rows),
                         env: Some(nerdr_kjerne::start::miljø()),
+                        labels: [(nerdr_kjerne::terminaler::STARTET.to_string(), "1".to_string())].into(),
                         ..StartParams::default()
                     },
                     Some(Pending::Start),
@@ -208,11 +220,41 @@ impl TerminalView {
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        let w = f32::from(viewport.width) - 2.0 * PADDING_SIDE;
+        let w = f32::from(viewport.width) - agents::WIDTH - 2.0 * PADDING_SIDE;
         let h = f32::from(viewport.height) - PADDING_TOP - PADDING_BOTTOM;
         let cols = (w / f32::from(self.metrics.cell.width)).floor().clamp(1.0, 1000.0) as u16;
         let rows = (h / f32::from(self.metrics.cell.height)).floor().clamp(1.0, 1000.0) as u16;
         (cols, rows)
+    }
+
+    pub fn current(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// Many events can come at once, so at most one list is asked for at a time.
+    fn refresh_list(&mut self) {
+        if self.listing {
+            self.list_stale = true;
+        } else {
+            self.listing = true;
+            self.core.call::<TerminalList>(Empty {}, Some(Pending::List));
+        }
+    }
+
+    pub fn switch_to(&mut self, id: String, window: &mut Window) {
+        self.focus.focus(window);
+        if self.id.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        if let Some(old) = self.id.take().filter(|_| self.attached) {
+            self.core.call::<TerminalDetach>(IdParams { id: old }, None);
+        }
+        self.screen = Screen::default();
+        self.cache.clear();
+        self.attached = false;
+        self.sent_size = None;
+        self.marked = None;
+        self.attach(id);
     }
 
     fn attach(&mut self, id: String) {
@@ -238,11 +280,33 @@ impl TerminalView {
                         Err(e) => self.error = Some(format!("Unexpected reply to terminal.start: {e}")),
                     },
                     (Some(Pending::Attach), Ok(v)) => {
-                        self.attached = true;
-                        if let Ok(t) = serde_json::from_value::<Terminal>(v) {
-                            self.set_title(&t.title, window);
+                        let Ok(t) = serde_json::from_value::<Terminal>(v) else { continue };
+                        // A reply to an attach we have since switched away from.
+                        if self.id.as_deref() != Some(t.id.as_str()) {
+                            continue;
                         }
+                        self.attached = true;
+                        self.set_title(&t.title, window);
                         self.send(vec![InputEvent::Focus { focused: window.is_window_active() }]);
+                    }
+                    (Some(Pending::List), reply) => {
+                        self.listing = false;
+                        if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
+                            let (exited, running) = agents::from_list(list);
+                            for t in exited.into_iter().filter(|t| t.fra_nerdr) {
+                                self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
+                            }
+                            self.terminals = running;
+                        }
+                        if std::mem::take(&mut self.list_stale) {
+                            self.refresh_list();
+                        } else if self.orphan {
+                            self.orphan = false;
+                            match self.terminals.first() {
+                                Some(t) => self.switch_to(t.id.clone(), window),
+                                None => cx.quit(),
+                            }
+                        }
                     }
                     (Some(p), Err(e)) => self.error = Some(format!("{p:?} failed: {e}")),
                     (None, Err(e)) => eprintln!("nerdr-app: {e}"),
@@ -257,6 +321,9 @@ impl TerminalView {
     }
 
     fn notification(&mut self, method: &str, params: serde_json::Value, window: &mut Window, cx: &mut Context<Self>) {
+        if method.starts_with("events.") && !matches!(method, "events.bell" | "events.size") {
+            self.refresh_list();
+        }
         let ours = |p: &serde_json::Value| p.get("id").and_then(|v| v.as_str()) == self.id.as_deref();
         if !ours(&params) {
             return;
@@ -271,7 +338,13 @@ impl TerminalView {
                     self.set_title(title, window);
                 }
             }
-            "events.exited" | "events.removed" => cx.quit(),
+            "events.exited" | "events.removed" => {
+                self.id = None;
+                self.attached = false;
+                self.orphan = true;
+                self.refresh_list();
+                cx.notify();
+            }
             _ => {}
         }
     }
@@ -522,36 +595,37 @@ impl Focusable for TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bg = hsla(self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video));
-        let root = div()
+        let area = div().flex_1().h_full().min_w_0().pt(px(PADDING_TOP)).px(px(PADDING_SIDE)).pb(px(PADDING_BOTTOM));
+        let area = if let Some(error) = &self.error {
+            area.child(error.clone())
+        } else {
+            area.on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, w, cx| {
+                    v.focus.focus(w);
+                    v.mouse(MouseAction::Press, Some(e.button), e.position, &e.modifiers);
+                    cx.notify();
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(|v, e: &MouseUpEvent, _, _| {
+                    v.mouse(MouseAction::Release, Some(e.button), e.position, &e.modifiers);
+                }))
+                .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, _| {
+                    if e.pressed_button.is_some() {
+                        v.mouse(MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
+                    }
+                }))
+                .on_scroll_wheel(cx.listener(|v, e: &ScrollWheelEvent, _, _| v.scroll(e)))
+                .child(TerminalElement::new(cx.entity(), self.focus.clone()))
+        };
+        div()
+            .flex()
             .size_full()
             .bg(bg)
             .text_color(hsla(self.theme.foreground))
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)
-            .pt(px(PADDING_TOP))
-            .px(px(PADDING_SIDE))
-            .pb(px(PADDING_BOTTOM));
-        if let Some(error) = &self.error {
-            return root.child(error.clone()).into_any_element();
-        }
-        root.track_focus(&self.focus)
+            .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
-            .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, w, cx| {
-                v.focus.focus(w);
-                v.mouse(MouseAction::Press, Some(e.button), e.position, &e.modifiers);
-                cx.notify();
-            }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|v, e: &MouseUpEvent, _, _| {
-                v.mouse(MouseAction::Release, Some(e.button), e.position, &e.modifiers);
-            }))
-            .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, _| {
-                if e.pressed_button.is_some() {
-                    v.mouse(MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
-                }
-            }))
-            .on_scroll_wheel(cx.listener(|v, e: &ScrollWheelEvent, _, _| v.scroll(e)))
-            .child(TerminalElement::new(cx.entity(), self.focus.clone()))
-            .into_any_element()
+            .child(agents::render(self, cx))
+            .child(area)
     }
 }
 

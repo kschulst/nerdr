@@ -12,6 +12,7 @@ use serde_json::Value;
 pub enum Pending {
     Start,
     Attach,
+    List,
 }
 
 pub struct Core {

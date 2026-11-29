@@ -1,7 +1,7 @@
 # nerdr-app
 
-GUI-klienten til nerdr-core, skrevet med GPUI. Den viser én terminal fra kjernen og
-sender tastene tilbake. Det er steg 0: ingen agentliste ennå.
+GUI-klienten til nerdr-core, skrevet med GPUI. Til venstre er terminalene i kjernen,
+og klikker du én, vises den til høyre og får tastene.
 
 ```
 scripts/app.sh          # nytt skall i mappa du står i
@@ -19,6 +19,7 @@ Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 
 ## Filene
 
+- `agents.rs`: lista til venstre.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
 - `terminal.rs`: `TerminalView`, som holder skjermen, sender input og bygger det som
   skal tegnes, rad for rad med cache.
