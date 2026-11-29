@@ -14,7 +14,9 @@ pub enum Tick {
 
 #[derive(Default)]
 pub struct Ticker {
-    last: Option<Instant>,
+    /// When the last screen was done, not begun: a screen that takes longer than a frame to
+    /// make would otherwise leave time for only one read of output before the next.
+    made: Option<Instant>,
     dirty: bool,
 }
 
@@ -24,19 +26,22 @@ impl Ticker {
         self.dirty = true;
     }
 
-    /// `Now` counts as sent, so the caller must make the screen when it gets it.
+    /// After `Now` the caller makes the screen and then calls `made`.
     pub fn due(&mut self, now: Instant) -> Tick {
         if !self.dirty {
             return Tick::Idle;
         }
-        match self.last.map(|last| now.saturating_duration_since(last)) {
+        match self.made.map(|made| now.saturating_duration_since(made)) {
             Some(since) if since < FRAME => Tick::Wait(FRAME - since),
             _ => {
-                self.last = Some(now);
                 self.dirty = false;
                 Tick::Now
             }
         }
+    }
+
+    pub fn made(&mut self, now: Instant) {
+        self.made = Some(now);
     }
 }
 
@@ -60,6 +65,7 @@ mod tests {
         let start = Instant::now();
         t.touch();
         t.due(start);
+        t.made(start);
         t.touch();
         t.touch();
         assert_eq!(
@@ -76,6 +82,20 @@ mod tests {
         assert_eq!(t.due(start), Tick::Idle);
         t.touch();
         t.due(start);
+        t.made(start);
         assert_eq!(t.due(start + Duration::from_secs(1)), Tick::Idle);
+    }
+
+    #[test]
+    fn a_frame_counts_from_when_the_screen_was_made() {
+        let mut t = Ticker::default();
+        let start = Instant::now();
+        let slow = start + 2 * FRAME;
+        t.touch();
+        assert_eq!(t.due(start), Tick::Now);
+        t.made(slow);
+        t.touch();
+        assert_eq!(t.due(slow), Tick::Wait(FRAME));
+        assert_eq!(t.due(slow + FRAME), Tick::Now);
     }
 }

@@ -54,7 +54,7 @@ fn next_screen(conn: &mut Connection) -> ScreenParams {
 }
 
 fn wait_for_text(conn: &mut Connection, id: &str, wanted: &str) {
-    // A CI runner needs more than 5 s for the slow-client test's megabyte of output in a debug build.
+    // Long because only a failing test waits it out, and the slow-client test writes a megabyte.
     let end = Instant::now() + Duration::from_secs(30);
     while !read(conn, id).contains(wanted) {
         assert!(Instant::now() < end, "never saw {wanted:?}");

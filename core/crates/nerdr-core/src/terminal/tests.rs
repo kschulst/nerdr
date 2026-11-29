@@ -10,6 +10,12 @@ struct Running {
 }
 
 fn start_with(argv: &[&str], env: &[(&str, &str)]) -> Running {
+    start_costly(argv, env, Duration::ZERO)
+}
+
+/// `screen_cost` is spent in the terminal thread for every screen it sends, like a large
+/// screen on a slow machine.
+fn start_costly(argv: &[&str], env: &[(&str, &str)], screen_cost: Duration) -> Running {
     let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
     let env: Vec<(String, String)> = env
         .iter()
@@ -28,6 +34,9 @@ fn start_with(argv: &[&str], env: &[(&str, &str)]) -> Running {
     let pid = spawned.pid;
     let (tx, events) = mpsc::channel();
     let handle = start("t", spawned, 80, 24, &Display::default(), move |e| {
+        if matches!(e, Event::Screen(_)) {
+            std::thread::sleep(screen_cost);
+        }
         let _ = tx.send(e);
     });
     Running {
@@ -333,6 +342,36 @@ fn a_terminal_nobody_watches_sends_no_screens() {
     r.handle.send(Command::Watch(true));
     assert!(next_screen(&r, Duration::from_secs(5)).is_some());
     r.handle.send(Command::Watch(false));
+    r.handle.send(Command::Stop);
+    r.wait_gone();
+}
+
+#[test]
+fn a_screen_that_takes_longer_than_a_frame_does_not_slow_the_reading_to_one_line_a_screen() {
+    let lines = 100;
+    let script = format!(
+        r#"L=$(printf '%0900d' 0); read x; n=0; while [ $n -lt {lines} ]; do echo "$L"; n=$((n+1)); done; echo done-all; sleep 30"#
+    );
+    let r = start_costly(&["sh", "-c", &script], &[], Duration::from_millis(30));
+    r.handle.send(Command::Watch(true));
+    next_screen(&r, Duration::from_secs(5)).expect("a screen");
+    r.handle.send(Command::Input {
+        events: vec![InputEvent::Text { text: "\n".into() }],
+        reply: Box::new(|result| result.unwrap()),
+    });
+    let mut screens = 0;
+    loop {
+        let frame = next_screen(&r, Duration::from_secs(5)).expect("a screen");
+        screens += 1;
+        let done = frame
+            .lines
+            .iter()
+            .any(|l| l.runs.iter().any(|run| run.text.contains("done-all")));
+        if done {
+            break;
+        }
+    }
+    assert!(screens < lines / 4, "{screens} screens for {lines} lines");
     r.handle.send(Command::Stop);
     r.wait_gone();
 }

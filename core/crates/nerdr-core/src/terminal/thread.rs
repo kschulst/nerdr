@@ -134,6 +134,7 @@ pub fn run(
             match t.ticker.due(Instant::now()) {
                 Tick::Now => {
                     t.send_frame(&mut notify);
+                    t.ticker.made(Instant::now());
                     // An open hold touched the ticker again, and no output will wake the loop.
                     if let Tick::Wait(d) = t.ticker.due(Instant::now()) {
                         timeout = poll_timeout(timeout, d.as_millis() as i32 + 1);
