@@ -5,26 +5,25 @@ Gå gjennom stegene i rekkefølge, og spør brukeren der det står.
 
 ## 1. Sjekk forutsetningene
 
-nerdr trenger `nerdr-core`, som kjører terminalene. Begge ligger i dette repoet
-og bygges fra kildekoden. Rust 1.85 eller nyere må finnes (`cargo --version`),
-og `nerdr-core` trenger i tillegg Zig, se `core/CLAUDE.md`. Mangler noe av dette, si det til brukeren og spør før du
-installerer det.
+nerdr trenger `nerdr-core`, som kjører terminalene. Begge ligger i samme
+release for macOS (arm64 og x86_64) og Linux (x86_64). På andre maskiner bygges
+de fra kildekoden med Rust 1.85 eller nyere og Zig, se «Bygge fra kildekoden» i
+README. Mangler noe av dette, si det til brukeren og spør før du installerer det.
 
-## 2. Bygg og legg dem i PATH
+## 2. Installer dem
 
 ```
-<repo>/core/scripts/fetch-ghostty.sh
-cargo build --release --manifest-path <repo>/Cargo.toml
+curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer.sh | sh
 ```
 
-Legg `nerdr` og `nerdr-core` fra `target/release` i samme mappe i `PATH`, som
-`~/.local/bin`. nerdr finner kjernen i `NERDR_CORE`, ellers ved siden av seg
-selv, ellers i `PATH`. Sier skallet at mappa ikke står i `PATH`, spør om du kan
-legge til linja i skallets oppstartsfil (`~/.zshrc` for zsh). Kjør
-`nerdr --version` for å se at det virker.
+Scriptet legger `nerdr` og `nerdr-core` i samme mappe. Sier det at mappa ikke
+står i `PATH`, spør om du kan legge til linja i skallets oppstartsfil
+(`~/.zshrc` for zsh). Kjør `nerdr --version` for å se at det virker.
 
-`scripts/installer.sh` laster ned en release og legger bare `nerdr` fra den.
-Bruk den ikke før `nerdr-core` har releaser.
+Har brukeren brukt en versjon av nerdr med tmux, står tmux-sesjonene igjen. Si
+at nerdr ikke ser dem, og at samtalene fortsettes i nerdr med prefikset og `r`.
+Har brukeren et annet prefiks enn `C-b` i `~/.tmux.conf`, spør om du skal sette
+`NERDR_PREFIKS` til det i skallets oppstartsfil.
 
 ## 3. Mappene for nye Claude-sesjoner
 
