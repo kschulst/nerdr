@@ -46,12 +46,6 @@ impl Markering {
         self.til
     }
 
-    /// Første og siste linje.
-    pub fn spenn(&self) -> (i64, i64) {
-        let (fra, til) = self.ordnet();
-        (fra.0, til.0)
-    }
-
     /// Et klikk uten at musen flyttet seg.
     pub fn tom(&self) -> bool {
         self.fra == self.til
@@ -206,7 +200,6 @@ mod tester {
         m.dra((3, 2));
         assert_eq!(m.snu(), (1, 4));
         assert_eq!(m.kolonner(1, 10), Some(4..10));
-        assert_eq!(m.spenn(), (1, 3));
     }
 
     #[test]

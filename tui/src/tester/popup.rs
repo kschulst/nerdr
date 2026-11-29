@@ -10,7 +10,7 @@ use crate::utseende::Akse;
 use crate::{Hendelse, Lukke, ny};
 
 fn handlinger(p: &Prøve) -> Popup {
-    Popup::Handlinger(Handlinger::ny(&p.app.prefiks.navn(), &p.app.bindinger, &p.app.utseende))
+    Popup::Handlinger(Handlinger::ny(&p.app.prefiks.navn(), &p.app.utseende))
 }
 
 fn velger() -> Popup {
@@ -18,7 +18,7 @@ fn velger() -> Popup {
 }
 
 fn lukke() -> Popup {
-    Popup::Lukke(Lukke { spørsmål: "lukke sesjonen?", hva: "x".into(), kommando: "kill-pane -t '%1'".into() })
+    Popup::Lukke(Lukke { spørsmål: "lukke sesjonen?", hva: "x".into(), terminaler: vec!["t1".into()] })
 }
 
 fn alle(p: &Prøve) -> Vec<Popup> {
@@ -32,13 +32,13 @@ fn lim_inn(p: &mut Prøve, tekst: &str) {
 #[test]
 fn esc_lukker_hver_popup() {
     let mut p = Prøve::ny();
-    p.sendt();
+    p.kalt();
     for popup in alle(&p) {
         p.app.popup = Some(popup);
         p.tast("Esc");
         assert!(p.app.popup.is_none());
     }
-    assert!(p.sendt().is_empty());
+    assert!(p.kalt().is_empty());
 }
 
 #[test]
@@ -68,13 +68,13 @@ fn hjelpen_som_får_plass_lukkes_av_hver_tast() {
 #[test]
 fn lukke_sender_bare_ved_y() {
     let mut p = Prøve::ny();
-    p.sendt();
+    p.kalt();
     p.app.popup = Some(lukke());
     p.tast("n");
-    assert!(p.app.popup.is_none() && p.sendt().is_empty());
+    assert!(p.app.popup.is_none() && p.kalt().is_empty());
     p.app.popup = Some(lukke());
     p.tast("y");
-    assert_eq!(p.sendt(), ["kill-pane -t '%1'"]);
+    assert_eq!(p.kalt(), [("terminal.stop", serde_json::json!({ "id": "t1" }))]);
 }
 
 #[test]
@@ -111,13 +111,14 @@ fn ctrl_r_bytter_i_velgeren_og_gjør_ingenting_i_handlingene() {
 #[test]
 fn innliming_går_til_søkefeltet_og_ellers_ikke_til_panen() {
     let mut p = Prøve::ny();
+    p.kalt();
     p.app.popup = Some(handlinger(&p));
-    lim_inn(&mut p, "zoom");
-    assert!(matches!(&p.app.popup, Some(Popup::Handlinger(h)) if h.felt.søk == "zoom"));
+    lim_inn(&mut p, "kopimodus");
+    assert!(matches!(&p.app.popup, Some(Popup::Handlinger(h)) if h.felt.søk == "kopimodus"));
 
     for popup in [Popup::Hjelp(0), Popup::Utseende(Akse::Kortdesign), lukke()] {
         p.app.popup = Some(popup);
         lim_inn(&mut p, "ikke til panen");
     }
-    assert!(p.sendt().iter().all(|k| !k.starts_with("send-keys") && !k.contains("paste")));
+    assert!(p.kalt().is_empty());
 }

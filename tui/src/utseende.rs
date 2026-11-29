@@ -1,10 +1,7 @@
-//! Hvordan lista og panene ser ut, valgt i utseende-menyen og husket i tmux.
+//! Hvordan lista og panene ser ut, valgt i utseende-menyen og husket i
+//! innstillingsfila.
 
 use crate::bokser::Rammer;
-
-/// Global option på tmux-serveren, så valget gjelder alle som kjører nerdr
-/// mot den, og overlever omstart.
-
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kortdesign {

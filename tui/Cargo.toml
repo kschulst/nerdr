@@ -9,4 +9,5 @@ nerdr-kjerne = { path = "../kjerne" }
 nerdr-core-protocol = { path = "../core/crates/protocol" }
 libc = "0.2"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+serde = "1"
 serde_json = "1"

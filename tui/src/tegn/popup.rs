@@ -6,7 +6,6 @@ use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use std::ops::Range;
 use crate::{App, hjelp};
-use crate::tmuxtaster::Bindinger;
 use crate::grupper::glyf;
 use crate::handlinger::Handlinger;
 use crate::ny::Velger;
@@ -120,12 +119,12 @@ pub(super) fn boks(buf: &mut Buffer, område: Rect, bredde: u16, høyde: u16, ti
 
 pub(super) const HJELP_BREDDE: u16 = 52;
 
-pub(super) fn hjelp_linjer(prefiks: &str, bindinger: &Bindinger) -> Vec<(String, Style)> {
+pub(super) fn hjelp_linjer(prefiks: &str) -> Vec<(String, Style)> {
     let tast = |koder: &[KeyCode]| {
         let taster: Vec<KeyEvent> = koder.iter().map(|&k| KeyEvent::new(k, KeyModifiers::NONE)).collect();
-        // Pilene står sammen, men en tast du har bundet, trenger luft rundt.
-        let piler = taster.iter().all(|k| !matches!(k.code, KeyCode::Char(_)) && !bindinger.er_din(k));
-        let navn: Vec<String> = taster.iter().map(|k| bindinger.vis(k)).collect();
+        // Pilene står sammen.
+        let piler = taster.iter().all(|k| !matches!(k.code, KeyCode::Char(_)));
+        let navn: Vec<String> = taster.iter().map(crate::taster::vis).collect();
         format!("{prefiks} {}", navn.join(if piler { "" } else { " " }))
     };
     let alle = hjelp::OVERSIKT.iter().flat_map(|(_, taster)| taster.iter());
@@ -153,12 +152,12 @@ pub(super) fn hjelp_boks(område: Rect, linjer: usize) -> Option<(Rect, u16)> {
 }
 
 pub fn hjelp_rull_maks(app: &App) -> u16 {
-    let linjer = hjelp_linjer(&app.prefiks.navn(), &app.bindinger).len();
+    let linjer = hjelp_linjer(&app.prefiks.navn()).len();
     hjelp_boks(app.skjerm, linjer).map_or(0, |(_, maks)| maks)
 }
 
-pub(super) fn tegn_hjelp(buf: &mut Buffer, område: Rect, prefiks: &str, bindinger: &Bindinger, rull: u16) {
-    let linjer = hjelp_linjer(prefiks, bindinger);
+pub(super) fn tegn_hjelp(buf: &mut Buffer, område: Rect, prefiks: &str, rull: u16) {
+    let linjer = hjelp_linjer(prefiks);
     let Some((plass, maks)) = hjelp_boks(område, linjer.len()) else { return };
     let hint = if maks > 0 { "↑↓ rull · trykk en tast for å lukke" } else { "trykk en tast for å lukke" };
     let Some(boks) = boks(buf, område, plass.width, plass.height, "nerdr", hint) else { return };

@@ -1,130 +1,56 @@
 //! Tastene, også i kopimodus.
 
 use super::App;
-use nerdr_kjerne::kontroll::{dobbelt_sitat, sitat};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::Instant;
-use crate::{Fokus, Svar, tmuxtaster, taster, tegn};
+use crate::{Fokus, tegn};
 use crate::kopimodus::{Innhold, Kopimodus, Utfall};
 use crate::markering::Markering;
 use crate::popup::{Popup, Søketast};
 use crate::utseende::Akse;
 
 impl App {
-    /// Tasten etter prefikset, med bindingene fra tmux-oppsettet ditt.
-    pub(crate) fn etter_prefikset(&mut self, k: KeyEvent) {
-        match self.bindinger.finn(&k).cloned() {
-            _ if self.prefiks.er(&k) => self.prefikstast(k),
-            Some(hva) => self.kjør_binding(hva, &format!("{} ", self.prefiks.navn())),
-            None => self.prefikstast(k),
-        }
-        if self.bindinger.gjentas(&k) {
-            self.gjentar = Some(Instant::now() + self.bindinger.gjentatid);
-        }
-    }
-
-    /// `foran` står foran tasten i beskjeden, som prefikset.
-    pub(crate) fn kjør_binding(&mut self, hva: tmuxtaster::Hva, foran: &str) {
-        match hva {
-            tmuxtaster::Hva::Som(nerdr) => self.prefikstast(nerdr),
-            tmuxtaster::Hva::Send(kommandoer) => {
-                // Vinduet, så tmux velger panen, som i `prefikstast`.
-                let mål = self.vist.clone().or_else(|| self.aktiv().map(|p| p.id.clone()));
-                self.ut.for_seg(mål.as_deref(), &kommandoer);
-            }
-            tmuxtaster::Hva::Trenger { tast, hva } => {
-                let tekst = format!("{foran}{tast} åpner {hva} i tmux, som nerdr ikke kan vise");
-                self.beskjed = Some((tekst, Instant::now()));
-            }
-        }
-    }
-
-    /// Tasten nerdr har etter prefikset, som er den samme som i tmux uten
-    /// noe oppsett. Virker både fra lista og fra panen.
+    /// Tasten nerdr har etter prefikset. Virker både fra lista og fra panen.
     pub(crate) fn prefikstast(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = k.modifiers.contains(KeyModifiers::ALT);
         match k.code {
-            KeyCode::Char('w' | 's') if !ctrl => return self.bytt_fokus(Fokus::Liste),
-            KeyCode::Char(')') => return self.bla(1),
-            KeyCode::Char('(') => return self.bla(-1),
-            KeyCode::Char('n') if !ctrl => return self.neste_vindu(1),
-            KeyCode::Char('p') if !ctrl => return self.neste_vindu(-1),
+            KeyCode::Char('w' | 's') if !ctrl => self.bytt_fokus(Fokus::Liste),
+            KeyCode::Char(')') => self.bla(1),
+            KeyCode::Char('(') => self.bla(-1),
+            KeyCode::Char('n') if !ctrl => self.neste_vindu(1),
+            KeyCode::Char('p') if !ctrl => self.neste_vindu(-1),
             KeyCode::Char('l') if !ctrl => {
                 if let Some(forrige) = self.forrige_vindu.clone() {
                     self.vis_vindu(forrige);
                 }
-                return;
             }
             KeyCode::Char(c @ '0'..='9') => {
-                let fane = self.faner().into_iter().find(|p| p.vindu == c.to_string()).map(|p| p.vindu_id.clone());
-                if let Some(vindu) = fane {
-                    self.vis_vindu(vindu);
+                let fane = self.faner().into_iter().nth(c as usize - '0' as usize).map(|t| t.id.clone());
+                if let Some(id) = fane {
+                    self.vis_vindu(id);
                 }
-                return;
             }
-            KeyCode::Char('d') if !ctrl => return self.ferdig = Some(String::new()),
-            KeyCode::Char('b') if !ctrl => return self.bytt_stripe(),
-            KeyCode::Char('u') if !ctrl => {
-                self.popup = Some(Popup::Utseende(Akse::Kortdesign));
-                return;
+            KeyCode::Char('d') if !ctrl => self.ferdig = Some(String::new()),
+            KeyCode::Char('b') if !ctrl => self.bytt_stripe(),
+            KeyCode::Char('u') if !ctrl => self.popup = Some(Popup::Utseende(Akse::Kortdesign)),
+            KeyCode::Char('?') => self.popup = Some(Popup::Hjelp(0)),
+            KeyCode::Char(c @ ('f' | 'r')) if !ctrl => self.ny_sesjon(c == 'r'),
+            KeyCode::Char('F') if !ctrl => self.ny_chat(),
+            KeyCode::Char(':') => self.åpne_handlinger(),
+            KeyCode::Char('[') => self.start_kopimodus(),
+            KeyCode::Char('c') if !ctrl => self.ny_terminal(),
+            KeyCode::Char('&') => {
+                if let Some(t) = self.aktiv().cloned() {
+                    self.lukk_sesjon(&t);
+                }
             }
-            KeyCode::Char('?') => return self.popup = Some(Popup::Hjelp(0)),
-            KeyCode::Char(c @ ('f' | 'r')) if !ctrl => return self.ny_sesjon(c == 'r'),
-            KeyCode::Char('F') if !ctrl => return self.ny_chat(),
-            KeyCode::Char(':') => return self.åpne_handlinger(),
-            KeyCode::Char('[') => return self.start_kopimodus(),
             _ => {}
         }
-        let (Some(aktiv), Some(vindu)) = (self.aktiv().cloned(), self.vist.as_ref().map(|v| sitat(v))) else {
-            return;
-        };
-        let id = sitat(&aktiv.id);
-        // Til vinduet, så tmux velger panen: den nerdr har, er eldre rett etter
-        // en split, og `x` lukket da Claude-en.
-        let retning = match k.code {
-            KeyCode::Left => Some("-L"),
-            KeyCode::Right => Some("-R"),
-            KeyCode::Up => Some("-U"),
-            KeyCode::Down => Some("-D"),
-            _ => None,
-        };
-        let kommando = match (k.code, retning) {
-            _ if self.prefiks.er(&k) => {
-                let Some(args) = taster::send_keys(&self.prefiks.tast()) else { return };
-                format!("send-keys -t {id} {args}")
-            }
-            (_, Some(retning)) if ctrl || alt => format!("resize-pane {retning} -t {vindu} {}", if alt { 5 } else { 1 }),
-            (_, Some(retning)) => format!("select-pane {retning} -t {vindu}"),
-            (KeyCode::Char('%'), _) => format!("split-window -h -t {vindu} -c '#{{pane_current_path}}'"),
-            (KeyCode::Char('"'), _) => format!("split-window -v -t {vindu} -c '#{{pane_current_path}}'"),
-            (KeyCode::Char('o'), _) if ctrl => format!("rotate-window -t {vindu}"),
-            (KeyCode::Char('o'), _) => {
-                let i = self.vindu.iter().position(|p| p.aktiv).unwrap_or(0);
-                if let Some(neste) = self.vindu.get((i + 1) % self.vindu.len().max(1)).map(|p| p.id.clone()) {
-                    self.aktiver(&neste);
-                }
-                return;
-            }
-            (KeyCode::Char(';'), _) => format!("last-pane -t {vindu}"),
-            (KeyCode::Char('z'), _) => format!("resize-pane -Z -t {vindu}"),
-            (KeyCode::Char('{'), _) => format!("swap-pane -U -t {vindu}"),
-            (KeyCode::Char('}'), _) => format!("swap-pane -D -t {vindu}"),
-            (KeyCode::Char(' '), _) => format!("next-layout -t {vindu}"),
-            (KeyCode::Char('c'), _) => {
-                let sesjon = sitat(&format!("{}:", aktiv.sesjon_id));
-                self.send(&format!("new-window -t {sesjon} -c '#{{pane_current_path}}' -P -F '#{{window_id}}'"), Svar::NyttVindu);
-                return;
-            }
-            (KeyCode::Char('x'), _) => format!("kill-pane -t {vindu}"),
-            (KeyCode::Char('&'), _) => format!("kill-window -t {}", sitat(&aktiv.vindu_id)),
-            (KeyCode::PageUp, _) => {
-                let side = self.bokser().iter().find(|b| b.pane == aktiv.id).map_or(1, |b| b.innhold.height.max(1));
-                return self.rull_til(self.aktiv_pane.rull.saturating_add(side as u32));
-            }
-            _ => return,
-        };
-        self.send(&kommando, Svar::Ingenting);
+    }
+
+    /// Flere terminaler i en sesjon kommer med fanene.
+    pub(crate) fn ny_terminal(&mut self) {
+        self.beskjed = Some(("ny terminal er ikke støttet ennå".into(), Instant::now()));
     }
 
     pub(crate) fn tast(&mut self, k: KeyEvent) -> bool {
@@ -136,21 +62,14 @@ impl App {
                 if let Some(Popup::Lukke(lukke)) = self.popup.take()
                     && k.code == KeyCode::Char('y')
                 {
-                    self.send(&lukke.kommando, Svar::Ingenting);
+                    self.lukk(&lukke);
                 }
                 return true;
             }
             Some(Popup::Handlinger(_) | Popup::Velger(_)) => return self.søk_tast(k),
         }
-        if let Some(til) = self.gjentar.take()
-            && Instant::now() < til
-            && self.bindinger.gjentas(&k)
-        {
-            self.etter_prefikset(k);
-            return true;
-        }
         if std::mem::take(&mut self.etter_prefiks) {
-            self.etter_prefikset(k);
+            self.prefikstast(k);
             return true;
         }
         if self.prefiks.er(&k) {
@@ -160,17 +79,14 @@ impl App {
         if self.fokus == Fokus::Pane && self.aktiv_pane.kopimodus.is_some() {
             return self.kopitast(k);
         }
+        // Tastene går ikke til terminalen ennå. Esc går ut, som C-b w.
         if self.fokus == Fokus::Pane {
-            if let Some(hva) = self.root.finn(&k).cloned() {
-                self.kjør_binding(hva, "");
+            let markering = self.aktiv_pane.markering.take().is_some();
+            if k.code == KeyCode::Esc {
+                self.bytt_fokus(Fokus::Liste);
                 return true;
             }
-            if let (Some(pane), Some(args)) = (self.aktiv(), taster::send_keys(&k)) {
-                let kommando = format!("send-keys -t {} {args}", sitat(&pane.id));
-                self.send(&kommando, Svar::Ingenting);
-                self.rull_til(0);
-            }
-            return self.aktiv_pane.markering.take().is_some();
+            return markering;
         }
         // Bokstaver i lista gjør ingenting utenom h, j, k og l, som pilene, så
         // den som ikke er vant til moduser, ikke trykker på noe uten å vite det.
@@ -246,19 +162,7 @@ impl App {
         }
     }
 
-    /// `paste-buffer -p` legger på markørene for bracketed paste bare når panen
-    /// har bedt om dem, og uten dem sender Claude inn ved første linjeskift.
-    pub(crate) fn lim_inn(&mut self, tekst: &str) {
-        let Some(pane) = self.aktiv().filter(|_| self.fokus == Fokus::Pane) else { return };
-        let id = sitat(&pane.id);
-        // paste-buffer gjør LF om til CR, så CRLF ville blitt to linjeskift.
-        let tekst = tekst.replace("\r\n", "\n");
-        self.send(&format!("set-buffer -b nerdr {}", dobbelt_sitat(&tekst)), Svar::Ingenting);
-        self.send(&format!("paste-buffer -p -d -b nerdr -t {id}"), Svar::Ingenting);
-        self.rull_til(0);
-    }
-
-    /// Som `prefix [` i tmux. Fra lista går du inn i panen først.
+    /// Kopimodus på det som står på skjermen. Fra lista går du inn i panen først.
     pub(crate) fn start_kopimodus(&mut self) {
         self.bytt_fokus(Fokus::Pane);
         let (Some(innhold), Some(pane)) = (self.innhold(), self.aktiv().map(|p| p.id.clone())) else { return };
@@ -269,7 +173,7 @@ impl App {
 
     pub(crate) fn innhold(&self) -> Option<Innhold> {
         let pane = self.aktiv()?;
-        let bilde = self.bilder.get(&pane.id).map_or(&[][..], Vec::as_slice);
+        let bilde = self.bilde.as_slice();
         Some(Innhold::ny(bilde, self.aktiv_pane.historie, self.aktiv_pane.rull, pane.bredde, pane.høyde))
     }
 
@@ -287,19 +191,16 @@ impl App {
         true
     }
 
-    /// Linjene hentes på nytt, fordi bildet bare har det som står på
-    /// skjermen, og markeringen kan være lengre.
+    /// Teksten tas fra det som står på skjermen, så det er ingen historikk.
     pub(crate) fn kopier(&mut self, markering: Markering) {
-        let Some(pane) = self.aktiv() else { return };
-        let (id, bredde) = (sitat(&pane.id), pane.bredde);
-        let (fra, til) = markering.spenn();
-        let fra = fra.max(0);
-        let historie = self.aktiv_pane.historie as i64;
-        let kommando = format!("capture-pane -p -N -t {id} -S {} -E {}", fra - historie, til - historie);
-        self.send(&kommando, Svar::Kopi { markering, fra, bredde });
+        let Some(bredde) = self.aktiv().map(|t| t.bredde) else { return };
+        let tekst = markering.tekst(&self.bilde, 0, bredde);
+        if !tekst.is_empty() && self.ut.kopier(&tekst) {
+            self.kopiert = Some(Instant::now());
+        }
     }
 
-    /// Som i tmux står panen nederst igjen etterpå.
+    /// Panen står nederst igjen etterpå.
     pub(crate) fn avslutt_kopimodus(&mut self) {
         self.aktiv_pane.kopimodus = None;
         self.rull_til(0);

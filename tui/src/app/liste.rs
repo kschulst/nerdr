@@ -2,7 +2,7 @@
 
 use super::App;
 use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::paner::Pane;
+use nerdr_kjerne::terminaler::Terminal;
 use crate::{Fokus, grupper, tekst};
 use crate::agent::Agent;
 use crate::grupper::{Del, Plassering, Rad};
@@ -12,7 +12,7 @@ impl App {
     /// Prosjektet til kortet som er markert, når lista er ordnet etter mappe.
     pub(crate) fn valgt_prosjekt(&self) -> Option<String> {
         let id = self.markert().filter(|_| self.utseende.orden == Orden::Mappe)?;
-        self.agent_paner.iter().find(|p| p.id == id).map(|p| self.prosjekt(p))
+        self.agent_terminaler.iter().find(|p| p.id == id).map(|p| self.prosjekt(p))
     }
 
     pub(crate) fn brett(&mut self, sammen: bool) -> bool {
@@ -30,7 +30,7 @@ impl App {
     }
 
     /// Claude-en `steg` kort fra `fra` i lista, stoppet ved endene.
-    pub(crate) fn nabo(&self, fra: Option<&str>, steg: isize) -> Option<Pane> {
+    pub(crate) fn nabo(&self, fra: Option<&str>, steg: isize) -> Option<Terminal> {
         let paner = self.i_rekkefølge();
         if paner.is_empty() {
             return None;
@@ -49,12 +49,12 @@ impl App {
         }
     }
 
-    /// Velger kortet pekeren står på, og går inn i det, også når et annet
-    /// vindu i sesjonen vises, som `choose-tree` i tmux.
+    /// Velger kortet pekeren står på, og går inn i det, også når en annen
+    /// terminal i sesjonen vises.
     pub(crate) fn gå_inn(&mut self) {
-        let pekt = self.peker.as_ref().and_then(|id| self.agent_paner.iter().find(|p| &p.id == id)).cloned();
+        let pekt = self.peker.as_ref().and_then(|id| self.agent_terminaler.iter().find(|p| &p.id == id)).cloned();
         if let Some(pane) = pekt {
-            let vises = self.valgt.as_ref().is_some_and(|v| v.id == pane.id) && Some(&pane.vindu_id) == self.vist.as_ref();
+            let vises = self.vist.as_ref() == Some(&pane.id);
             if !vises {
                 self.velg(pane);
             }
@@ -62,12 +62,12 @@ impl App {
         self.bytt_fokus(Fokus::Pane);
     }
 
-    pub(crate) fn merke(&self, pane: &Pane) -> Option<Merke> {
+    pub(crate) fn merke(&self, pane: &Terminal) -> Option<Merke> {
         let agent = self.agenter.get(&pane.id)?;
         Some(agent.merke(self.sett.get(&pane.id).copied().unwrap_or(0)))
     }
 
-    pub(crate) fn plass(&self, pane: &Pane) -> Option<Plassering> {
+    pub(crate) fn plass(&self, pane: &Terminal) -> Option<Plassering> {
         let merke = self.merke(pane)?;
         let del = Del::fra(merke);
         // Som tiden på kortet, så de ledige ikke flytter seg når du har vært inne i en.
@@ -86,7 +86,7 @@ impl App {
     }
 
     pub(crate) fn rader(&self) -> Vec<Rad<'_>> {
-        let paner = &self.agent_paner;
+        let paner = &self.agent_terminaler;
         match self.utseende.orden {
             Orden::Nerdr => grupper::rader(paner, |p| self.plass(p)),
             Orden::Mappe => {
@@ -97,17 +97,17 @@ impl App {
     }
 
     /// Repoet panen jobber i, eller mappa når den ikke er i et repo.
-    pub(crate) fn sted(&self, pane: &Pane) -> String {
+    pub(crate) fn sted(&self, pane: &Terminal) -> String {
         tekst::sted(pane, self.mappe(pane), self.repoer.get(&pane.id))
     }
 
-    pub(crate) fn mappe<'a>(&'a self, pane: &Pane) -> Option<&'a std::path::Path> {
+    pub(crate) fn mappe<'a>(&'a self, pane: &Terminal) -> Option<&'a std::path::Path> {
         self.agenter.get(&pane.id)?.mappe()
     }
 
     /// Stien til repoet panen jobber i, så et worktree hører til repoet det
     /// er laget fra, og to repoer med samme navn er to prosjekter.
-    pub(crate) fn prosjekt(&self, pane: &Pane) -> String {
+    pub(crate) fn prosjekt(&self, pane: &Terminal) -> String {
         match (self.repoer.get(&pane.id), self.mappe(pane)) {
             (Some(repo), _) => tekst::med_tilde(&repo.rot),
             (None, Some(mappe)) => tekst::med_tilde(mappe),
@@ -117,7 +117,7 @@ impl App {
 
     /// Hvor panen jobber, når det ikke er i mappa til prosjektet: stien inne
     /// i repoet, eller hele stien til et worktree.
-    pub(crate) fn undermappe(&self, pane: &Pane) -> Option<String> {
+    pub(crate) fn undermappe(&self, pane: &Terminal) -> Option<String> {
         let (repo, mappe) = (self.repoer.get(&pane.id)?, self.mappe(pane)?);
         if mappe == repo.rot {
             return None;
@@ -125,7 +125,7 @@ impl App {
         Some(mappe.strip_prefix(&repo.rot).map_or_else(|_| tekst::med_tilde(mappe), |inne| inne.display().to_string()))
     }
 
-    pub(crate) fn i_rekkefølge(&self) -> Vec<Pane> {
+    pub(crate) fn i_rekkefølge(&self) -> Vec<Terminal> {
         let rader = self.rader();
         rader
             .into_iter()

@@ -1,55 +1,81 @@
-use std::time::Duration;
-
+use nerdr_core_protocol::terminal::State;
 use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::register::Tilstand;
+use serde_json::json;
 
-use super::Prøve;
+use super::{Prøve, status};
 use crate::agent::Agent;
-use crate::Svar;
 
-/// `%1` er en Claude nerdr nettopp har startet, og som ikke er i registeret.
-fn starter(startet: std::time::Instant) -> Prøve {
+/// `t1` er en Claude nerdr nettopp har startet, uten status.
+fn starter() -> Prøve {
     let mut p = Prøve::ny();
-    p.paner = vec![Prøve::pane("%1", "@1", "$1")];
-    p.app.agenter.insert("%1".into(), Agent::Starter { mappe: "/finnes/ikke".into(), startet });
-    p.endret();
+    p.start("t1", "a");
     p
 }
 
-fn merke(p: &Prøve) -> Option<Merke> {
-    p.app.merke(&p.paner[0])
+fn merke(p: &Prøve, id: &str) -> Option<Merke> {
+    let t = p.app.agent_terminaler.iter().find(|t| t.id == id)?;
+    p.app.merke(t)
+}
+
+fn exited(p: &mut Prøve, id: &str, exit: serde_json::Value) {
+    p.varsel("events.exited", json!({ "id": id, "exit": exit }));
 }
 
 #[test]
-fn en_som_starter_har_kort_til_registeret_har_den() {
-    let mut p = starter(std::time::Instant::now());
-    assert_eq!(merke(&p), Some(Merke::Starter));
+fn en_som_starter_har_kort_til_den_melder_status() {
+    let mut p = starter();
+    assert_eq!(merke(&p, "t1"), Some(Merke::Starter));
     assert!(p.skjerm().iter().any(|l| l.contains("starter …")));
 
-    p.claude("%1", Tilstand::Jobber);
-    p.endret();
-    assert_eq!(merke(&p), Some(Merke::Jobber));
+    p.status("t1", Some(status(State::Working, 1)));
+    assert_eq!(merke(&p, "t1"), Some(Merke::Jobber));
     assert!(!p.skjerm().iter().any(|l| l.contains("starter …")));
 }
 
 #[test]
-fn en_som_starter_og_aldri_kommer_i_registeret_forsvinner() {
+fn en_terminal_med_status_fra_claude_code_er_en_claude_uten_etiketter() {
     let mut p = Prøve::ny();
-    p.app.starter_maks = Duration::ZERO;
-    p.paner = vec![Prøve::pane("%1", "@1", "$1")];
-    p.app.agenter.insert("%1".into(), Agent::Starter { mappe: "/finnes/ikke".into(), startet: std::time::Instant::now() });
-    p.endret();
-    assert_eq!(merke(&p), None);
-    assert!(p.app.agent_paner.is_empty());
+    p.claude("t1", State::Idle);
+    assert!(matches!(p.app.agenter.get("t1"), Some(Agent::Claude(_))));
+    p.start_terminal(super::kjerne_terminal("t2"));
+    assert!(!p.app.agenter.contains_key("t2"));
 }
 
 #[test]
-fn en_som_starter_står_igjen_når_lista_feiler() {
-    let mut p = starter(std::time::Instant::now());
-    p.melding(nerdr_kjerne::kontroll::Melding::Endret);
-    assert!(matches!(p.app.kø.front(), Some(Svar::Paner)));
-    p.melding(nerdr_kjerne::kontroll::Melding::Svar { ok: false, linjer: Vec::new() });
-    assert!(p.app.agenter.contains_key("%1"));
-    p.endret();
-    assert_eq!(merke(&p), Some(Merke::Starter));
+fn avsluttet_uten_feil_stoppes_og_får_ikke_kort() {
+    let mut p = starter();
+    p.kalt();
+    exited(&mut p, "t1", json!({ "code": 0 }));
+    assert_eq!(p.kalt(), [("terminal.stop", json!({ "id": "t1" }))]);
+    assert_eq!(merke(&p, "t1"), None);
+    exited(&mut p, "t1", json!({ "code": 0 }));
+    assert!(p.kalt().is_empty(), "stoppes bare én gang");
+}
+
+#[test]
+fn avsluttet_med_feil_står_som_kort_til_det_lukkes() {
+    let mut p = starter();
+    p.kalt();
+    exited(&mut p, "t1", json!({ "code": 127 }));
+    assert!(p.kalt().is_empty());
+    assert_eq!(merke(&p, "t1"), Some(Merke::Sett));
+    assert!(p.skjerm().iter().any(|l| l.contains("avsluttet, kode 127")));
+
+    let t = p.app.agent_terminaler[0].clone();
+    p.app.lukk_sesjon(&t);
+    assert_eq!(p.kalt(), [("terminal.stop", json!({ "id": "t1" }))]);
+    // Signalet fra stoppet gir ikke et nytt kort, og `removed` tar terminalen bort.
+    exited(&mut p, "t1", json!({ "signal": 15 }));
+    assert_eq!(merke(&p, "t1"), None);
+    p.fjern("t1");
+    assert!(p.app.terminaler.is_empty() && p.app.stoppet.is_empty());
+}
+
+#[test]
+fn en_terminal_som_ikke_er_fra_nerdr_ryddes_aldri() {
+    let mut p = Prøve::ny();
+    p.claude("t1", State::Idle);
+    p.kalt();
+    exited(&mut p, "t1", json!({ "code": 0 }));
+    assert!(p.kalt().is_empty());
 }

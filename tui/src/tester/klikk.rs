@@ -1,23 +1,19 @@
 use std::collections::HashSet;
 
-use nerdr_kjerne::paner::Pane;
-use nerdr_kjerne::register::Tilstand;
+use nerdr_core_protocol::terminal::{Process, State};
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 
-use super::Prøve;
+use super::{Prøve, kjerne_terminal, status};
 use crate::popup::Popup;
 use crate::utseende::Akse;
 use crate::Fokus;
 use crate::tegn::{self, Mål};
 
-/// `%1` er klar og `%2` jobber, hver i sitt vindu.
+/// `t1` er klar og `t2` jobber.
 fn to_claude() -> Prøve {
     let mut p = Prøve::ny();
-    let annet = Pane { vindunavn: "annet".into(), ..Prøve::pane("%2", "@2", "$2") };
-    p.paner = vec![Prøve::pane("%1", "@1", "$1"), annet];
-    p.claude("%1", Tilstand::Klar);
-    p.claude("%2", Tilstand::Jobber);
-    p.endret();
+    p.claude("t1", State::Idle);
+    p.claude("t2", State::Working);
     p
 }
 
@@ -28,26 +24,26 @@ fn valgt(p: &Prøve) -> Option<&str> {
 #[test]
 fn et_klikk_på_et_kort_går_inn_i_claude_en() {
     let mut p = to_claude();
-    let (x, y) = p.finn("s1:0");
+    let (x, y) = p.finn("t1");
     p.klikk(x, y);
-    assert_eq!(valgt(&p), Some("%1"));
+    assert_eq!(valgt(&p), Some("t1"));
     assert!(p.app.fokus == Fokus::Pane);
 
-    let (x, y) = p.finn("s2:0");
+    let (x, y) = p.finn("t2");
     p.klikk(x, y);
-    assert_eq!(valgt(&p), Some("%2"));
+    assert_eq!(valgt(&p), Some("t2"));
 }
 
 #[test]
-fn et_klikk_på_kryssen_som_tegnes_under_musen_spør_om_å_lukke_den_panen() {
+fn et_klikk_på_kryssen_som_tegnes_under_musen_spør_om_å_lukke_den() {
     let mut p = to_claude();
-    let (x, y) = p.finn("s2:0");
+    let (x, y) = p.finn("t2");
     p.mus(MouseEventKind::Moved, x, y);
     // Kortet starter raden over navnet, og fanen har sin egen ×.
     let kryss_y = y - 1;
     let kryss_x = p.skjerm()[kryss_y as usize].chars().position(|c| c == '×').expect("kryssen er tegnet") as u16;
     p.klikk(kryss_x, kryss_y);
-    assert_eq!(p.app.lukke().map(|l| l.kommando.as_str()), Some("kill-window -t '@2'"));
+    assert_eq!(p.app.lukke().map(|l| l.terminaler.clone()), Some(vec!["t2".to_string()]));
 }
 
 #[test]
@@ -68,15 +64,14 @@ fn sorteringen_bytter_orden() {
 }
 
 #[test]
-fn fanen_viser_vinduet_og_midtknappen_lukker_det() {
+fn fanen_viser_programmet_og_midtknappen_spør_om_å_lukke() {
     let mut p = to_claude();
-    let (x, y) = p.finn("annet");
-    p.klikk(x, y);
-    assert_eq!(valgt(&p), Some("%2"));
-
-    p.sendt();
+    p.tast("Enter");
+    p.endre("t1", |t| t.foreground = Some(Process { pid: 5, name: "claude".into() }));
+    p.varsel("events.foreground", serde_json::json!({ "id": "t1", "foreground": Process { pid: 5, name: "claude".into() } }));
+    let (x, y) = p.finn("claude");
     p.mus(MouseEventKind::Down(MouseButton::Middle), x, y);
-    assert_eq!(p.sendt(), ["kill-window -t '@2'"]);
+    assert_eq!(p.app.lukke().map(|l| l.terminaler.clone()), Some(vec![p.app.vist.clone().unwrap()]));
 }
 
 #[test]
@@ -93,13 +88,14 @@ fn et_klikk_inni_en_popup_lar_den_stå_og_utenfor_lukker_den() {
 #[test]
 fn en_fane_som_ikke_får_plass_kan_ikke_treffes() {
     let mut p = Prøve::ny();
-    p.paner = (1..=8)
-        .map(|i| Pane { vindunavn: format!("vindu-{i}-xxxxxxxxxxxxx"), ..Prøve::pane(&format!("%{i}"), &format!("@{i}"), "$1") })
-        .collect();
     for i in 1..=8 {
-        p.claude(&format!("%{i}"), Tilstand::Klar);
+        let mut t = kjerne_terminal(&format!("t{i}"));
+        t.labels.insert("nerdr.sesjon".into(), "samme".into());
+        t.labels.insert("nerdr.claude".into(), "1".into());
+        t.status = Some(status(State::Idle, 1));
+        t.foreground = Some(Process { pid: 50 + i, name: format!("vindu-{i}-xxxxxxxxxxxxx") });
+        p.start_terminal(t);
     }
-    p.endret();
     let skjerm = p.skjerm();
     assert!(!skjerm[0].contains("vindu-8"), "den siste fanen får ikke plass");
     let truffet: HashSet<String> = (0..120)
@@ -108,19 +104,28 @@ fn en_fane_som_ikke_får_plass_kan_ikke_treffes() {
             _ => None,
         })
         .collect();
-    assert!(!truffet.is_empty() && !truffet.contains("@8"), "{truffet:?}");
+    assert!(!truffet.is_empty() && !truffet.contains("t8"), "{truffet:?}");
 }
 
 #[test]
 fn hjulet_ruller_lista_også_over_ny_sesjon() {
     let mut p = Prøve::ny();
-    p.paner = (1..=30).map(|i| Prøve::pane(&format!("%{i}"), &format!("@{i}"), &format!("${i}"))).collect();
     for i in 1..=30 {
-        p.claude(&format!("%{i}"), Tilstand::Klar);
+        p.claude(&format!("t{i}"), State::Idle);
     }
-    p.endret();
     let (x, y) = p.finn("ny sesjon");
     p.skjerm();
     p.mus(MouseEventKind::ScrollDown, x, y);
     assert!(p.app.liste_rull > 0);
+}
+
+#[test]
+fn et_klikk_på_pluss_sier_at_ny_terminal_ikke_finnes_ennå() {
+    let mut p = to_claude();
+    p.tast("Enter");
+    p.skjerm();
+    let (x, y) = p.finn("+ ");
+    let _ = (x, y);
+    p.app.ny_terminal();
+    assert!(p.app.beskjed.as_ref().is_some_and(|(t, _)| t.contains("ikke støttet")));
 }

@@ -1,14 +1,14 @@
 //! Agentlista: kortene, sorteringen og rullingen.
 
 use nerdr_kjerne::merke::{Gruppe, Merke};
-use nerdr_kjerne::paner::Pane;
+use nerdr_kjerne::terminaler::Terminal;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use std::ops::Range;
 use crate::{App, Fokus, hjelp};
-use crate::agent::Agent;
+use crate::agent::{self, Agent};
 use crate::grupper::{Overskrift, Rad};
 use crate::tekst::varighet;
 use crate::utseende::{Akse, Orden, Kortdesign};
@@ -89,7 +89,7 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
         let Some(&(_, navn, tast)) = KNAPPER.iter().find(|k| k.0 == knapp) else { continue };
         buf.set_style(Rect::new(x.start, y, x.end - x.start, 1), stil);
         if y > TOPPEN {
-            let tast = app.bindinger.vis(&KeyEvent::new(KeyCode::Char(tast), KeyModifiers::NONE));
+            let tast = crate::taster::vis(&KeyEvent::new(KeyCode::Char(tast), KeyModifiers::NONE));
             let tast = format!("{} {tast}", app.prefiks.navn());
             let tast_x = x.end.saturating_sub(tast.chars().count() as u16 + 1);
             if knapp == Knapp::Ny {
@@ -173,14 +173,14 @@ pub(super) fn på_egen_rad(app: &App) -> bool {
     app.utseende.orden == Orden::Mappe && !stripe(app)
 }
 
-pub(super) fn er_valgt(app: &App, pane: &Pane) -> bool {
+pub(super) fn er_valgt(app: &App, pane: &Terminal) -> bool {
     app.valgt.as_ref().is_some_and(|v| v.id == pane.id)
 }
 
 /// En Claude i lista: oppgaven som tittel, med hvor lenge den har ventet,
 /// jobbet eller vært ferdig, og repoet og branchen. Uten oppgave er repoet
 /// tittelen.
-pub(super) fn kort_for_pane(app: &App, pane: &Pane, merke: Merke) -> Vec<kort::Kortlinje> {
+pub(super) fn kort_for_pane(app: &App, pane: &Terminal, merke: Merke) -> Vec<kort::Kortlinje> {
     let repo = app.repoer.get(&pane.id);
     // En som starter, er ikke i registeret ennå, og har ingen tid.
     let agent = app.agenter.get(&pane.id);
@@ -188,7 +188,7 @@ pub(super) fn kort_for_pane(app: &App, pane: &Pane, merke: Merke) -> Vec<kort::K
     let info = kort::Info {
         merke,
         oppgave: match agent {
-            Some(Agent::Rest { programmer, .. }) => Some(format!("uten Claude: {programmer}")),
+            Some(Agent::Avsluttet { exit, .. }) => Some(agent::avsluttet(exit)),
             _ => None,
         }
         .or_else(|| pane.oppgave().map(str::to_string)),
@@ -362,25 +362,24 @@ pub(super) fn tegn_lukk(buf: &mut Buffer, app: &App, x: u16, y: u16, pekt: bool)
     buf.set_string(x, y, "×", stil);
 }
 
-/// Det som står i stedet for panen når lista er tom, skrevet for den som
-/// ikke kjenner tmux.
-pub(super) fn tom_liste(utenfor_tmux: usize, prefiks: &str) -> Vec<String> {
+/// Det som står i stedet for panen når lista er tom.
+pub(super) fn tom_liste(utenfor: usize, prefiks: &str) -> Vec<String> {
     let mut avsnitt = vec![
         "Her er det tomt foreløpig.".to_string(),
         format!(
-            "nerdr viser Claude-ene dine som kjører i tmux, og lar deg bytte mellom dem. Klikk på «+ ny sesjon» \
+            "nerdr viser Claude-ene dine som kjører i nerdr, og lar deg bytte mellom dem. Klikk på «+ ny sesjon» \
              øverst, eller trykk {prefiks} f, for å starte en ny Claude i en av mappene dine, og {prefiks} r \
              for å fortsette en samtale du har hatt før."
         ),
     ];
-    avsnitt.push(match utenfor_tmux {
+    avsnitt.push(match utenfor {
         0 => return avsnitt,
         1 => format!(
-            "Du har én Claude åpen i en vanlig terminal, utenfor tmux, og den ser ikke nerdr. Vil du ha \
+            "Du har én Claude åpen i en vanlig terminal, utenfor nerdr, og den ser ikke nerdr. Vil du ha \
              den her, avslutter du den der den kjører, og fortsetter samtalen med {prefiks} r."
         ),
         n => format!(
-            "Du har {n} Claude-er åpne i vanlige terminaler, utenfor tmux, og dem ser ikke nerdr. Vil du ha \
+            "Du har {n} Claude-er åpne i vanlige terminaler, utenfor nerdr, og dem ser ikke nerdr. Vil du ha \
              en av dem her, avslutter du den der den kjører, og fortsetter samtalen med {prefiks} r."
         ),
     });

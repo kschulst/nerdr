@@ -105,7 +105,7 @@ pub fn alt(f: &mut Frame, app: &App) {
     tegn_hint(buf, område, app);
 
     match &app.popup {
-        Some(Popup::Hjelp(rull)) => tegn_hjelp(buf, område, &app.prefiks.navn(), &app.bindinger, *rull),
+        Some(Popup::Hjelp(rull)) => tegn_hjelp(buf, område, &app.prefiks.navn(), *rull),
         Some(Popup::Lukke(lukke)) => tegn_lukke(buf, område, app, lukke, mus.as_ref()),
         Some(Popup::Utseende(akse)) => tegn_utseende(buf, område, &app.utseende, *akse, mus.as_ref()),
         Some(Popup::Handlinger(handlinger)) => {
@@ -173,7 +173,6 @@ fn bryt(tekst: &str, første: usize, bredde: usize, maks: usize) -> Vec<String> 
 #[cfg(test)]
 mod tester {
     use super::*;
-    use crate::tmuxtaster::Bindinger;
 
     #[test]
     fn rammetegn_etter_naboene() {
@@ -217,13 +216,13 @@ mod tester {
     fn tegnet_hjelp(bredde: u16, høyde: u16, rull: u16) -> Vec<String> {
         let område = Rect::new(0, 0, bredde, høyde);
         let mut buf = Buffer::empty(område);
-        tegn_hjelp(&mut buf, område, "C-b", &Bindinger::default(), rull);
+        tegn_hjelp(&mut buf, område, "C-b", rull);
         (0..høyde).map(|y| (0..bredde).map(|x| buf[(x, y)].symbol()).collect()).collect()
     }
 
     #[test]
     fn hjelpen_får_plass_i_80x24() {
-        let linjer = hjelp_linjer("C-b", &Bindinger::default());
+        let linjer = hjelp_linjer("C-b");
         assert_eq!(hjelp_boks(Rect::new(0, 0, 80, 24), linjer.len()).unwrap().1, 0);
         let rader = tegnet_hjelp(80, 24, 0);
         for (tekst, _) in linjer.iter().filter(|(t, _)| !t.is_empty()) {
@@ -233,7 +232,7 @@ mod tester {
 
     #[test]
     fn pilene_i_rammen_viser_hva_som_er_over_og_under() {
-        let maks = hjelp_boks(Rect::new(0, 0, 80, 16), hjelp_linjer("C-b", &Bindinger::default()).len()).unwrap().1;
+        let maks = hjelp_boks(Rect::new(0, 0, 80, 16), hjelp_linjer("C-b").len()).unwrap().1;
         let pil = |rader: &[String], pil: &str| rader.iter().any(|r| r.contains(pil));
         let toppen = tegnet_hjelp(80, 16, 0);
         assert!(!pil(&toppen, " ↑ ") && pil(&toppen, " ↓ ") && pil(&toppen, "↑↓ rull · trykk en tast for å lukke"));
@@ -246,21 +245,16 @@ mod tester {
     }
 
     #[test]
-    fn hjelpen_viser_tastene_fra_tmux_oppsettet() {
-        let linjer: Vec<String> = ["| split-window -h", "- split-window -v", "h select-pane -L", "j select-pane -D", "k select-pane -U", "l select-pane -R"]
-            .iter()
-            .map(|b| format!("bind-key -T prefix {b}"))
-            .collect();
-        let bindinger = Bindinger::ny(&nerdr_kjerne::bindinger::les(&linjer));
-        let tekst: Vec<String> = hjelp_linjer("C-a", &bindinger).into_iter().map(|(t, _)| t).collect();
-        assert!(tekst.iter().any(|t| t.starts_with("C-a | -  ") && t.ends_with("del side om side, over og under")));
-        assert!(tekst.iter().any(|t| t.starts_with("C-a h k j l ")));
-        assert!(hjelp_linjer("C-b", &Bindinger::default()).iter().any(|(t, _)| t.starts_with("C-b ←↑↓→ ")));
+    fn hjelpen_viser_prefikset_foran_tastene() {
+        let tekst: Vec<String> = hjelp_linjer("C-a").into_iter().map(|(t, _)| t).collect();
+        assert!(tekst.iter().any(|t| t.starts_with("C-a f ") && t.ends_with("ny sesjon")));
+        assert!(tekst.iter().any(|t| t.starts_with("C-a ( ) ")));
+        assert!(tekst.iter().any(|t| t.starts_with("C-a n p ")));
     }
 
     #[test]
     fn hjelpen_som_får_plass_ruller_ikke() {
-        let (_, maks) = hjelp_boks(Rect::new(0, 0, 120, 60), hjelp_linjer("C-b", &Bindinger::default()).len()).unwrap();
+        let (_, maks) = hjelp_boks(Rect::new(0, 0, 120, 60), hjelp_linjer("C-b").len()).unwrap();
         assert_eq!(maks, 0);
         let rader = tegnet_hjelp(120, 60, 0);
         assert!(rader.iter().any(|r| r.contains("trykk en tast")));

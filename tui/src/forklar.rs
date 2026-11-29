@@ -17,8 +17,8 @@ enum Tast {
 use Tast::{Egen, Prefiks as P};
 
 /// Det brukeren vil, med musen og med tastaturet. Musen står først, for de
-/// fleste kan ikke tmux.
-const OFTEST: [(&str, &str, &[Tast]); 19] = [
+/// fleste kan ikke tastene.
+const OFTEST: [(&str, &str, &[Tast]); 17] = [
     ("Starte en ny Claude", "«+ ny sesjon» øverst i agentlista, søk fram mappa og trykk ⏎", &[P("f")]),
     ("Spørre om noe uten et prosjekt", "", &[P("F")]),
     ("Fortsette en tidligere samtale", "", &[P("r")]),
@@ -28,10 +28,8 @@ const OFTEST: [(&str, &str, &[Tast]); 19] = [
     ("Neste eller forrige Claude", "klikk på kortet i agentlista", &[P(")"), P("(")]),
     ("Lukke en Claude", "hold musen over kortet og klikk ×", &[P("&")]),
     ("Ny terminal ved siden av Claude-en", "+ etter fanene øverst", &[P("c")]),
-    ("Dele skjermen", "", &[P("%"), P("\"")]),
     ("Bytte mellom fanene øverst", "klikk på fanen", &[P("n"), P("p")]),
     ("Kopiere tekst", "dra over teksten, den kopieres når du slipper", &[P("[")]),
-    ("Rulle tilbake", "musehjulet", &[P("PgUp")]),
     ("Bredere eller smalere agentliste", "dra i streken mellom agentlista og Claude-en", &[]),
     ("Agentlista som en stripe med bare tegnene, og tilbake", "dobbeltklikk på streken", &[P("b")]),
     ("Endre utseendet", "", &[P("u")]),
@@ -67,11 +65,11 @@ de gjør noe bestemt der. Svar med det de vil få til, og hvordan.
 
 ## Slik svarer du
 
-- Forklar hva brukeren får til, ikke hvordan nerdr eller tmux virker.
+- Forklar hva brukeren får til, ikke hvordan nerdr virker.
 - Nevn knappen eller musen først, og tasten som et alternativ, som «Klikk
   «+ ny sesjon» øverst i agentlista, eller trykk {p} f.» Mange bruker bare musen.
 - Første gang du nevner en tast: «{p} f» betyr trykk {p}, slipp, og trykk f.
-- Unngå tmux-ord som pane, socket, tmux-sesjon og prefiks, med mindre brukeren
+- Unngå ord som pane, socket, kjerne og prefiks, med mindre brukeren
   bruker dem selv. Si Claude, agentliste, fane og terminal.
 - Svar på det brukeren spurte om. Tabellen under er for deg, ikke for å gjentas.
 
@@ -112,7 +110,7 @@ Merkene i agentlista:
   `export {mapper_variabel}=~/git:~/kode`.
 - **En annen tast enn {p}:** `export {PREFIKS_VARIABEL}=<tast>`, som C-s eller
   C-Space, i skallets oppstartsfil. Uten den gjelder C-b.
-- **Stoppe alle Claude-ene:** `tmux kill-server`. Spør brukeren først.
+- **Stoppe alle Claude-ene:** `nerdr-core stop <id>` for hver av dem i `nerdr-core ls`. Spør brukeren først.
 
 ## Det du kan gjøre selv
 
@@ -124,7 +122,7 @@ Merkene i agentlista:
   fortsetter én i mappa den hørte til.
 - `nerdr liste --json` viser Claude-ene. `merke` er `spør` når en spør om noe,
   `ulest` når den er ferdig og venter, og `jobber` eller `sett` ellers.
-- Endre ikke skallets oppstartsfil eller tmux-oppsettet uten å spørre brukeren.
+- Endre ikke skallets oppstartsfil uten å spørre brukeren.
 
 ## Feil og ønsker
 

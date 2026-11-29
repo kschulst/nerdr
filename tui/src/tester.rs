@@ -1,177 +1,208 @@
-//! Tester av `App` uten tmux: `Falsk` tar imot kommandoene og gir registeret
-//! testen har bestemt.
+//! Tester av `App` uten kjerne: `Falsk` husker kallene og gir samtalene testen
+//! har bestemt, og `Prøve` gir `App` hendelsene kjernen ville sendt.
 
 mod agenter;
+mod hendelser;
 mod klikk;
 mod lukke;
 mod plass;
 mod popup;
-mod rydd;
-mod svar;
 mod tilkobling;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use nerdr_kjerne::kontroll::Melding;
-use nerdr_kjerne::paner::Pane;
-use nerdr_kjerne::register::{Claude, Tilstand};
-use ratatui::Terminal;
+use nerdr_core_protocol::rpc::{JsonRpc, Notification, RpcError};
+use nerdr_core_protocol::terminal::{self as kjernen, State, Status};
+use nerdr_kjerne::kobling::Melding;
+use nerdr_kjerne::register::Samtale;
+use nerdr_kjerne::terminaler::{self, CLAUDE, SESJON, Terminal};
+use ratatui::Terminal as Skjerm;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Size;
+use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::omverden::Omverden;
-use crate::{App, Hendelse, Svar, taster, tegn};
+use crate::{App, Hendelse, taster, tegn};
 
 #[derive(Default)]
 struct Logg {
-    sendt: Vec<String>,
-    register: HashMap<String, Claude>,
-    /// Nummeret `koble_igjen` gir, eller `None` når tilkoblingen feiler.
-    ny_tilkobling: Option<u64>,
+    /// Alle kall, med id-en de fikk.
+    alle: Vec<(u64, &'static str, Value)>,
+    /// Kallene siden sist `kalt` ble spurt.
+    sendt: Vec<(&'static str, Value)>,
+    samtaler: HashMap<u32, Samtale>,
 }
 
 struct Falsk(Rc<RefCell<Logg>>);
 
 impl Omverden for Falsk {
-    fn send(&mut self, kommando: &str) -> io::Result<()> {
-        self.0.borrow_mut().sendt.push(kommando.to_string());
-        Ok(())
+    fn kall(&mut self, metode: &'static str, params: Value) -> io::Result<u64> {
+        let mut logg = self.0.borrow_mut();
+        let id = logg.alle.len() as u64 + 1;
+        logg.alle.push((id, metode, params.clone()));
+        logg.sendt.push((metode, params));
+        Ok(id)
     }
-
-    fn koble_igjen(&mut self) -> io::Result<u64> {
-        self.0.borrow().ny_tilkobling.ok_or_else(|| io::Error::other("ingen tmux"))
-    }
-
-    fn for_seg(&mut self, _: Option<&str>, _: &[String]) {}
 
     fn kopier(&mut self, _: &str) -> bool {
         true
     }
 
-    fn register(&self) -> HashMap<String, Claude> {
-        self.0.borrow().register.clone()
+    fn samtale(&self, pid: u32) -> Option<Samtale> {
+        self.0.borrow().samtaler.get(&pid).cloned()
     }
 
-    fn utenfor_tmux(&self) -> usize {
+    fn utenfor_kjernen(&self, _: &[u32]) -> usize {
         0
     }
+}
+
+/// En terminal slik kjernen sender den, uten etiketter og status. Mappa er
+/// `/finnes/ikke/<id>`, så hvert kort har sitt eget navn.
+pub fn kjerne_terminal(id: &str) -> kjernen::Terminal {
+    kjernen::Terminal {
+        id: id.into(),
+        command: vec!["claude".into()],
+        cwd: format!("/finnes/ikke/{id}"),
+        start_cwd: "/finnes/ikke".into(),
+        pid: 100 + id.trim_start_matches('t').parse::<u32>().unwrap_or(0),
+        cols: 80,
+        rows: 24,
+        labels: BTreeMap::new(),
+        started: 0,
+        exit: None,
+        title: String::new(),
+        foreground: None,
+        status: None,
+    }
+}
+
+pub fn terminal(id: &str) -> Terminal {
+    terminaler::fra_kjernen(&kjerne_terminal(id))
+}
+
+pub fn status(state: State, changed: u64) -> Status {
+    Status { state, kind: None, message: None, title: None, app: Some("claude-code".into()), changed }
 }
 
 pub struct Prøve {
     pub app: App,
     logg: Rc<RefCell<Logg>>,
-    /// Det tmux har. `svar` lager `list-panes` av dem.
-    pub paner: Vec<Pane>,
-    /// Svaret på `display-message` fra `hent`.
-    pub markør: String,
-}
-
-fn linje(p: &Pane) -> String {
-    let flagg = |b: bool| if b { "1" } else { "0" };
-    [
-        &p.sesjon_id,
-        &p.sesjon,
-        &p.vindu_id,
-        &p.vindu,
-        &p.id,
-        &p.tittel,
-        &p.vindu_bredde.to_string(),
-        &p.vindu_høyde.to_string(),
-        &p.bredde.to_string(),
-        &p.høyde.to_string(),
-        &p.venstre.to_string(),
-        &p.topp.to_string(),
-        flagg(p.aktiv),
-        &p.oppsett,
-        flagg(p.vindu_aktiv),
-        &p.vindunavn,
-        &p.sett.map(|s| s.to_string()).unwrap_or_default(),
-        &p.kommando,
-        flagg(p.fra_nerdr),
-        flagg(p.zoomet),
-        &p.mappe.display().to_string(),
-    ]
-    .join("\t")
+    /// Det kjernen har. Hendelsene endrer lista, og `events.subscribe` gir den.
+    pub kjerne: Vec<kjernen::Terminal>,
 }
 
 impl Prøve {
+    /// En nerdr som har startet og fått en tom liste fra kjernen.
     pub fn ny() -> Prøve {
-        let logg = Rc::new(RefCell::new(Logg::default()));
-        let (tx, _) = std::sync::mpsc::channel();
-        let mut app = App::ny(Box::new(Falsk(logg.clone())), 1, tx);
-        app.prefiks = taster::Prefiks::default();
-        app.konfig = PathBuf::from("/finnes/ikke");
-        let mut p = Prøve { app, logg, paner: Vec::new(), markør: "0\t0\t1\t0\t0\t0\t0".into() };
-        p.endret();
+        let mut p = Prøve::uten_svar();
+        p.lista();
         p
     }
 
-    /// Ett vindu med én pane som står i sin egen sesjon.
-    pub fn pane(id: &str, vindu: &str, sesjon: &str) -> Pane {
-        let tall = id.trim_start_matches('%');
-        Pane {
-            sesjon_id: sesjon.into(),
-            sesjon: format!("s{tall}"),
-            vindu_id: vindu.into(),
-            vindu: "0".into(),
-            id: id.into(),
-            tittel: String::new(),
-            vindu_bredde: 80,
-            vindu_høyde: 24,
-            bredde: 80,
-            høyde: 24,
-            venstre: 0,
-            topp: 0,
-            aktiv: true,
-            oppsett: String::new(),
-            vindu_aktiv: true,
-            vindunavn: "claude".into(),
-            sett: None,
-            kommando: "claude".into(),
-            fra_nerdr: false,
-            zoomet: false,
-            mappe: PathBuf::from("/finnes/ikke"),
+    /// En nerdr som har bedt om lista, og ikke har fått den.
+    pub fn uten_svar() -> Prøve {
+        let logg = Rc::new(RefCell::new(Logg::default()));
+        let (tx, _) = std::sync::mpsc::channel();
+        let mut app = App::ny(Box::new(Falsk(logg.clone())), tx);
+        app.prefiks = taster::Prefiks::default();
+        app.konfig = PathBuf::from("/finnes/ikke");
+        let mut p = Prøve { app, logg, kjerne: Vec::new() };
+        p.app.start_kjernen();
+        p
+    }
+
+    /// Svarer på `events.subscribe` med det kjernen har nå.
+    pub fn lista(&mut self) {
+        let liste = json!({ "terminals": self.kjerne });
+        self.svar_på("events.subscribe", liste);
+    }
+
+    /// Svarer på det siste kallet til `metode` som ikke er besvart.
+    pub fn svar_på(&mut self, metode: &str, svar: Value) {
+        let id = {
+            let logg = self.logg.borrow();
+            logg.alle.iter().rev().find(|(id, m, _)| *m == metode && self.app.venter.contains_key(id)).map(|(id, ..)| *id)
+        };
+        let id = id.unwrap_or_else(|| panic!("ingen ubesvart {metode}"));
+        self.melding(Melding::Svar { id, svar: Ok(svar) });
+    }
+
+    pub fn feil_på(&mut self, metode: &str, tekst: &str) {
+        let id = {
+            let logg = self.logg.borrow();
+            logg.alle.iter().rev().find(|(id, m, _)| *m == metode && self.app.venter.contains_key(id)).map(|(id, ..)| *id)
+        };
+        let svar = Err(RpcError::new(nerdr_core_protocol::ErrorKind::NotFound, tekst));
+        self.melding(Melding::Svar { id: id.expect("et ubesvart kall"), svar });
+    }
+
+    pub fn melding(&mut self, m: Melding) -> bool {
+        self.app.håndter(Hendelse::Kjerne(m))
+    }
+
+    pub fn varsel(&mut self, metode: &str, params: impl Serialize) -> bool {
+        let params = serde_json::to_value(params).expect("serialiserbar");
+        self.melding(Melding::Varsel(Notification { jsonrpc: JsonRpc, method: metode.into(), params }))
+    }
+
+    /// `events.started` for en terminal nerdr har startet: uten status, med
+    /// etikettene `nerdr.sesjon` og `nerdr.claude`.
+    pub fn start(&mut self, id: &str, sesjon: &str) {
+        let mut t = kjerne_terminal(id);
+        t.labels = BTreeMap::from([(SESJON.into(), sesjon.into()), (CLAUDE.into(), "1".into())]);
+        self.kjerne.push(t.clone());
+        self.varsel("events.started", t);
+    }
+
+    /// `events.started` for en ferdig terminal.
+    pub fn start_terminal(&mut self, t: kjernen::Terminal) {
+        self.kjerne.push(t.clone());
+        self.varsel("events.started", t);
+    }
+
+    /// En Claude med status, som en nerdr ikke har startet.
+    pub fn claude(&mut self, id: &str, state: State) {
+        self.claude_ved(id, state, 1);
+    }
+
+    pub fn claude_ved(&mut self, id: &str, state: State, changed: u64) {
+        match self.kjerne.iter().any(|t| t.id == id) {
+            true => self.status(id, Some(status(state, changed))),
+            false => {
+                let mut t = kjerne_terminal(id);
+                t.status = Some(status(state, changed));
+                self.kjerne.push(t.clone());
+                self.varsel("events.started", t);
+            }
         }
     }
 
-    pub fn claude(&mut self, pane: &str, tilstand: Tilstand) {
-        let c = Claude { tilstand: Some(tilstand), endret: 1, mappe: None, samtale: None };
-        self.logg.borrow_mut().register.insert(pane.into(), c);
+    pub fn status(&mut self, id: &str, status: Option<Status>) {
+        self.kjerne.iter_mut().find(|t| t.id == id).expect("terminalen finnes").status = status.clone();
+        self.varsel("events.status", json!({ "id": id, "status": status }));
     }
 
-    pub fn uten_claude(&mut self, pane: &str) {
-        self.logg.borrow_mut().register.remove(pane);
+    pub fn endre(&mut self, id: &str, f: impl FnOnce(&mut kjernen::Terminal)) -> &kjernen::Terminal {
+        let t = self.kjerne.iter_mut().find(|t| t.id == id).expect("terminalen finnes");
+        f(t);
+        self.kjerne.iter().find(|t| t.id == id).unwrap()
     }
 
-    pub fn svar(&mut self) {
-        while let Some(neste) = self.app.kø.front() {
-            let linjer = match neste {
-                Svar::Paner => self.paner.iter().map(linje).collect(),
-                Svar::Markør => vec![self.markør.clone()],
-                _ => Vec::new(),
-            };
-            self.melding(Melding::Svar { ok: true, linjer });
-        }
+    pub fn fjern(&mut self, id: &str) {
+        self.kjerne.retain(|t| t.id != id);
+        self.varsel("events.removed", json!({ "id": id }));
     }
 
-    pub fn endret(&mut self) {
-        self.melding(Melding::Endret);
-        self.svar();
-    }
-
-    pub fn melding(&mut self, m: Melding) {
-        let nr = self.app.tilkobling;
-        self.app.håndter(Hendelse::Tmux(nr, m));
-    }
-
-    pub fn output(&mut self, pane: &str, data: &str) {
-        self.melding(Melding::Output { pane: pane.into(), data: data.into() });
+    pub fn samtale(&mut self, pid: u32, id: &str, endret: u64) {
+        self.logg.borrow_mut().samtaler.insert(pid, Samtale { id: id.into(), endret: Some(endret) });
     }
 
     /// `"C-b"`, `"Enter"` eller ett tegn.
@@ -209,12 +240,17 @@ impl Prøve {
         ((start + tekst.chars().count() / 2) as u16, y as u16)
     }
 
-    pub fn sendt(&mut self) -> Vec<String> {
+    /// Kallene til kjernen siden sist.
+    pub fn kalt(&mut self) -> Vec<(&'static str, Value)> {
         std::mem::take(&mut self.logg.borrow_mut().sendt)
     }
 
+    pub fn kalt_metoder(&mut self) -> Vec<&'static str> {
+        self.kalt().into_iter().map(|(m, _)| m).collect()
+    }
+
     pub fn skjerm(&mut self) -> Vec<String> {
-        let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("testbackend");
+        let mut terminal = Skjerm::new(TestBackend::new(120, 40)).expect("testbackend");
         self.app.forbered_tegning(Size::new(120, 40));
         terminal.draw(|f| tegn::alt(f, &self.app)).expect("tegning");
         let buf = terminal.backend().buffer();
@@ -226,10 +262,4 @@ impl Prøve {
 
 pub fn for_lenge_siden(tid: Duration) -> Instant {
     Instant::now().checked_sub(tid).expect("maskinen har gått lenge nok")
-}
-
-#[test]
-fn linje_er_det_motsatte_av_fra_linje() {
-    let p = Pane { sett: Some(17), fra_nerdr: true, tittel: "✳ Fiks".into(), ..Prøve::pane("%3", "@2", "$1") };
-    assert_eq!(Pane::fra_linje(&linje(&p)), Some(p));
 }

@@ -1,44 +1,42 @@
-use nerdr_kjerne::kontroll::Melding;
-use nerdr_kjerne::register::Tilstand;
+use nerdr_core_protocol::terminal::State;
+use nerdr_kjerne::kobling::Melding;
 
 use super::Prøve;
-use crate::Hendelse;
 
-fn med_claude() -> Prøve {
+#[test]
+fn oppstarten_ber_om_lista_og_hendelsene_med_en_gang() {
+    let mut p = Prøve::uten_svar();
+    assert_eq!(p.kalt_metoder(), ["events.subscribe"]);
+    assert!(p.app.venter.len() == 1);
+    p.lista();
+    assert!(p.app.venter.is_empty());
+}
+
+#[test]
+fn kjernen_som_lukker_gir_en_ferdig_nerdr_med_grunnen() {
     let mut p = Prøve::ny();
-    p.paner = vec![Prøve::pane("%1", "@1", "$1")];
-    p.claude("%1", Tilstand::Klar);
-    p.endret();
-    p.tast("Enter");
-    p
+    p.claude("t1", State::Idle);
+    p.melding(Melding::Lukket("Kjernen lukket tilkoblingen".into()));
+    assert_eq!(p.app.ferdig.as_deref(), Some("Kjernen lukket tilkoblingen"));
 }
 
 #[test]
-fn frakoblet_tmux_kobler_til_igjen_og_velger_sesjonen_på_nytt() {
-    let mut p = med_claude();
-    p.logg.borrow_mut().ny_tilkobling = Some(2);
-    p.sendt();
-    p.melding(Melding::Slutt(String::new()));
-    assert_eq!(p.app.tilkobling, 2);
+fn en_linje_som_ikke_kan_tolkes_gjør_ingenting() {
+    let mut p = Prøve::ny();
+    assert!(!p.melding(Melding::Ugyldig("tull".into())));
     assert!(p.app.ferdig.is_none());
-    let sendt = p.sendt();
-    assert_eq!(sendt[0], "switch-client -t '$1'");
-    assert!(sendt.iter().any(|k| k.starts_with("list-panes")));
 }
 
 #[test]
-fn uten_ny_tilkobling_er_nerdr_ferdig() {
-    let mut p = med_claude();
-    p.melding(Melding::Slutt(String::new()));
-    assert_eq!(p.app.ferdig.as_deref(), Some("tmux koblet fra"));
+fn feil_på_abonnementet_stopper_nerdr() {
+    let mut p = Prøve::uten_svar();
+    p.feil_på("events.subscribe", "ingen kjerne");
+    assert!(p.app.ferdig.as_deref().is_some_and(|f| f.contains("ingen kjerne")));
 }
 
 #[test]
-fn meldinger_fra_en_gammel_tilkobling_hoppes_over() {
-    let mut p = med_claude();
-    p.logg.borrow_mut().ny_tilkobling = Some(2);
-    p.melding(Melding::Slutt(String::new()));
-    p.sendt();
-    p.app.håndter(Hendelse::Tmux(1, Melding::Endret));
-    assert!(p.sendt().is_empty());
+fn svar_på_ukjente_kall_og_ukjente_hendelser_hoppes_over() {
+    let mut p = Prøve::ny();
+    assert!(!p.melding(Melding::Svar { id: 999, svar: Ok(serde_json::json!({})) }));
+    assert!(!p.varsel("events.noe-nytt", serde_json::json!({})));
 }

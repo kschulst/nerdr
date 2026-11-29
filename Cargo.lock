@@ -374,6 +374,7 @@ dependencies = [
  "nerdr-core-protocol",
  "nerdr-kjerne",
  "ratatui",
+ "serde",
  "serde_json",
 ]
 
