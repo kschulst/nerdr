@@ -15,6 +15,7 @@ pub mod register;
 pub mod samtaler;
 pub mod sgr;
 pub mod start;
+pub mod terminaler;
 pub mod tmux;
 
 /// Samme katalog som Claude Code bruker: `$CLAUDE_CONFIG_DIR`, ellers `~/.claude`.

@@ -400,6 +400,7 @@ dependencies = [
 name = "nerdr-kjerne"
 version = "0.13.0"
 dependencies = [
+ "nerdr-core-protocol",
  "serde",
  "serde_json",
 ]

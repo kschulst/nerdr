@@ -1,0 +1,172 @@
+//! Terminalene i kjernen slik TUI-et og kommandoene ser dem, med tilstanden
+//! fra `Status` og etikettene nerdr selv har satt.
+
+use std::path::PathBuf;
+
+use nerdr_core_protocol::terminal as kjernen;
+
+use crate::register::{Claude, Samtale, Tilstand};
+
+/// Sesjonen terminalen hører til. Bare terminaler nerdr har startet, har den.
+pub const SESJON: &str = "nerdr.sesjon";
+/// Da du sist var inne i terminalen, i millisekunder siden 1970.
+pub const SETT: &str = "nerdr.sett";
+/// Terminalen er startet for en Claude, også før den har meldt noen status.
+pub const CLAUDE: &str = "nerdr.claude";
+
+const CLAUDE_CODE: &str = "claude-code";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Terminal {
+    pub id: String,
+    /// Etiketten `nerdr.sesjon`, ellers id-en.
+    pub sesjon: String,
+    pub tittel: String,
+    /// Navnet på forgrunnsprosessen, tomt når kjernen ikke vet det.
+    pub forgrunn: String,
+    pub mappe: PathBuf,
+    pub bredde: u16,
+    pub høyde: u16,
+    pub sett: Option<u64>,
+    pub fra_nerdr: bool,
+    pub claude: bool,
+    pub avsluttet: Option<kjernen::Exit>,
+    pub status: Option<kjernen::Status>,
+    /// Forgrunnens pid når kjernen vet den, ellers terminalens egen. Claude
+    /// Code skriver registerfila på sin egen pid.
+    pub pid: u32,
+}
+
+pub fn fra_kjernen(t: &kjernen::Terminal) -> Terminal {
+    let sesjon = t.labels.get(SESJON);
+    let status_claude = t.status.as_ref().and_then(|s| s.app.as_deref()) == Some(CLAUDE_CODE);
+    Terminal {
+        id: t.id.clone(),
+        sesjon: sesjon.cloned().unwrap_or_else(|| t.id.clone()),
+        tittel: t.title.clone(),
+        forgrunn: t.foreground.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
+        mappe: PathBuf::from(&t.cwd),
+        bredde: t.cols,
+        høyde: t.rows,
+        sett: t.labels.get(SETT).and_then(|s| s.parse().ok()),
+        fra_nerdr: sesjon.is_some(),
+        claude: t.labels.contains_key(CLAUDE) || status_claude,
+        avsluttet: t.exit.clone(),
+        status: t.status.clone(),
+        pid: t.foreground.as_ref().map_or(t.pid, |p| p.pid),
+    }
+}
+
+/// `None` for en status nerdr ikke kjenner, så kortet ikke blir tatt for å
+/// vente på deg.
+pub fn tilstand(status: Option<&kjernen::Status>) -> Option<Tilstand> {
+    use kjernen::State;
+    match status?.state {
+        State::Blocked => Some(Tilstand::Spør),
+        State::Working => Some(Tilstand::Jobber),
+        State::Idle | State::Done | State::Error => Some(Tilstand::Klar),
+        State::Other => None,
+    }
+}
+
+impl Terminal {
+    /// `samtale` er oppslaget i registeret på `pid`. Kjernen har ikke noe
+    /// tidspunkt på statusen ennå, så `endret` kommer derfra.
+    pub fn claude(&self, samtale: Option<&Samtale>) -> Claude {
+        Claude {
+            tilstand: tilstand(self.status.as_ref()),
+            endret: samtale.and_then(|s| s.endret).unwrap_or(0),
+            mappe: Some(self.mappe.clone()),
+            samtale: samtale.map(|s| s.id.clone()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tester {
+    use super::*;
+    use kjernen::{Process, State, Status};
+    use std::collections::BTreeMap;
+
+    fn kjerne_terminal(labels: &[(&str, &str)]) -> kjernen::Terminal {
+        kjernen::Terminal {
+            id: "t3".into(),
+            command: vec!["claude".into()],
+            cwd: "/a/nerdr".into(),
+            start_cwd: "/a".into(),
+            pid: 10,
+            cols: 80,
+            rows: 24,
+            labels: labels.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>(),
+            started: 0,
+            exit: None,
+            title: "✳ Fiks testene".into(),
+            foreground: None,
+            status: None,
+        }
+    }
+
+    fn status(state: State, app: Option<&str>) -> Status {
+        Status { state, kind: None, message: None, title: None, app: app.map(String::from) }
+    }
+
+    #[test]
+    fn status_gir_tilstand() {
+        let t = |s| tilstand(Some(&status(s, None)));
+        assert_eq!(t(State::Blocked), Some(Tilstand::Spør));
+        assert_eq!(t(State::Working), Some(Tilstand::Jobber));
+        for klar in [State::Idle, State::Done, State::Error] {
+            assert_eq!(t(klar), Some(Tilstand::Klar));
+        }
+        assert_eq!(t(State::Other), None);
+        assert_eq!(tilstand(None), None);
+    }
+
+    #[test]
+    fn uten_etiketter_er_terminalen_ikke_fra_nerdr() {
+        let t = fra_kjernen(&kjerne_terminal(&[]));
+        assert_eq!(t.sesjon, "t3");
+        assert!(!t.fra_nerdr && !t.claude);
+        assert_eq!((t.sett, t.pid, t.forgrunn.as_str()), (None, 10, ""));
+        assert_eq!(t.mappe, PathBuf::from("/a/nerdr"));
+    }
+
+    #[test]
+    fn etikettene_gir_sesjon_sett_og_claude() {
+        let t = fra_kjernen(&kjerne_terminal(&[(SESJON, "nerdr-2"), (SETT, "1234"), (CLAUDE, "1")]));
+        assert_eq!(t.sesjon, "nerdr-2");
+        assert_eq!(t.sett, Some(1234));
+        assert!(t.fra_nerdr && t.claude);
+        assert_eq!(fra_kjernen(&kjerne_terminal(&[(SETT, "ikke et tall")])).sett, None);
+    }
+
+    #[test]
+    fn claude_code_i_status_er_nok_til_å_være_claude() {
+        let mut k = kjerne_terminal(&[]);
+        k.status = Some(status(State::Idle, Some("claude-code")));
+        assert!(fra_kjernen(&k).claude);
+        k.status = Some(status(State::Idle, Some("annet")));
+        assert!(!fra_kjernen(&k).claude);
+    }
+
+    #[test]
+    fn forgrunnen_gir_navn_og_pid() {
+        let mut k = kjerne_terminal(&[]);
+        k.foreground = Some(Process { pid: 99, name: "claude".into() });
+        let t = fra_kjernen(&k);
+        assert_eq!((t.pid, t.forgrunn.as_str()), (99, "claude"));
+    }
+
+    #[test]
+    fn claude_får_tilstand_fra_status_og_resten_fra_registeret() {
+        let mut k = kjerne_terminal(&[]);
+        k.status = Some(status(State::Blocked, Some("claude-code")));
+        let samtale = Samtale { id: "abc".into(), endret: Some(7) };
+        let c = fra_kjernen(&k).claude(Some(&samtale));
+        assert_eq!(
+            c,
+            Claude { tilstand: Some(Tilstand::Spør), endret: 7, mappe: Some("/a/nerdr".into()), samtale: Some("abc".into()) }
+        );
+        assert_eq!(fra_kjernen(&k).claude(None).samtale, None);
+    }
+}
