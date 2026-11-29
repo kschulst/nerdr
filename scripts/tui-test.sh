@@ -62,6 +62,11 @@ sjekk() {
       echo "FEIL i sjekk $antall: $hva"
       echo "  ($*)"
       vert capture-pane -p -t "${skjerm_til:-vert}" | sed 's/^/  │/'
+      # På CI er maskinen ikke for hånden, så mappene nerdr så, skrives ut.
+      if [ -n "${CI:-}" ]; then
+        echo "  KONFIG=$KONFIG TMPDIR=${TMPDIR:-}"
+        find "$KONFIG" -maxdepth 6 -type d ! -path "$KONFIG/data*" | sort | sed "s|^$KONFIG|  ~|"
+      fi
       exit 1
     fi
     sleep 0.05
