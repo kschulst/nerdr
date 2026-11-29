@@ -204,7 +204,9 @@ kjerne rename "$ALFA_SESJON" alfa > /dev/null
 
 # Fargene vertsserveren svarer nerdr med, så testen ser at terminalene får dem.
 # NERDR_TEST har bare nerdr, ikke kjernen.
-MILJO="NERDR_TEST=fra-nerdr HOME=$KONFIG XDG_DATA_HOME=$KONFIG/data PATH=$KONFIG/bin:$PATH SHELL=$KONFIG/bin/skall NERDR_MAPPER=~/git:$KONFIG/kode CLAUDE_CONFIG_DIR=$KONFIG NERDR_CORE=$NERDR_CORE NERDR_CORE_SOCKET=$KJ/maal.sock"
+# `git` uten `~`: bash, som tmux kan starte kommandoen med, bytter ut `~`
+# etter `=` med det ekte hjemmet før HOME er satt.
+MILJO="NERDR_TEST=fra-nerdr HOME=$KONFIG XDG_DATA_HOME=$KONFIG/data PATH=$KONFIG/bin:$PATH SHELL=$KONFIG/bin/skall NERDR_MAPPER=git:$KONFIG/kode CLAUDE_CONFIG_DIR=$KONFIG NERDR_CORE=$NERDR_CORE NERDR_CORE_SOCKET=$KJ/maal.sock"
 vert -f /dev/null start-server \; set -g window-style 'fg=#d0d1d2,bg=#0a0b0c' \; \
   new-session -d -s vert -x 110 -y 20 "env $MILJO $NERDR; echo nerdr avsluttet \$?; sleep 30"
 
