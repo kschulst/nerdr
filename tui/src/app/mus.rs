@@ -1,11 +1,10 @@
 //! Musen, og det den drar og ruller.
 
 use super::App;
-use nerdr_kjerne::kontroll::sitat;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use std::time::{Duration, Instant};
-use crate::{Fokus, Svar, taster, tegn};
+use crate::{Fokus, tegn};
 use crate::markering::{Markering, Punkt};
 use crate::popup::Popup;
 use crate::tegn::Mål;
@@ -19,11 +18,7 @@ const DOBBELTKLIKK: Duration = Duration::from_millis(500);
 
 impl App {
     pub(crate) fn rull_til(&mut self, rull: u32) {
-        let rull = rull.min(self.aktiv_pane.historie);
-        if rull != self.aktiv_pane.rull {
-            self.aktiv_pane.rull = rull;
-            self.utdatert = true;
-        }
+        self.aktiv_pane.rull = rull.min(self.aktiv_pane.historie);
     }
 
     pub(crate) fn rull_hjelp(&mut self, steg: i16) {
@@ -92,8 +87,8 @@ impl App {
         // Målet er funnet før noe endres, så kortene ikke flytter seg under klikket.
         match mål {
             Mål::Pane(_) | Mål::Visning => self.mus_i_panen(m),
-            Mål::Fane(vindu) | Mål::LukkFane(vindu) if m.kind == MouseEventKind::Down(MouseButton::Middle) => {
-                self.send(&format!("kill-window -t {}", sitat(&vindu)), Svar::Ingenting);
+            Mål::Fane(id) | Mål::LukkFane(id) if m.kind == MouseEventKind::Down(MouseButton::Middle) => {
+                self.lukk_fane(&id);
                 true
             }
             _ if !venstre => false,
@@ -111,16 +106,16 @@ impl App {
                 self.prefikstast(KeyEvent::new(KeyCode::Char(tegn::tasten_til(knapp)), KeyModifiers::NONE));
                 true
             }
-            Mål::LukkFane(vindu) => {
-                self.send(&format!("kill-window -t {}", sitat(&vindu)), Svar::Ingenting);
+            Mål::LukkFane(id) => {
+                self.lukk_fane(&id);
                 true
             }
-            Mål::Fane(vindu) => {
-                self.vis_vindu(vindu);
+            Mål::Fane(id) => {
+                self.vis_vindu(id);
                 true
             }
             Mål::NyFane => {
-                self.prefikstast(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
+                self.ny_terminal();
                 true
             }
             Mål::Sortering => {
@@ -133,8 +128,8 @@ impl App {
                 self.rull_lista(if opp { -side } else { side })
             }
             Mål::Lukk(id) => {
-                if let Some(pane) = self.alle.iter().find(|p| p.id == id).cloned() {
-                    self.lukk_sesjon(&pane);
+                if let Some(t) = self.terminaler.iter().find(|t| t.id == id).cloned() {
+                    self.lukk_sesjon(&t);
                 }
                 true
             }
@@ -219,7 +214,7 @@ impl App {
                 match mål {
                     Some(Mål::Svar(true)) => {
                         if let Some(Popup::Lukke(lukke)) = self.popup.take() {
-                            self.send(&lukke.kommando, Svar::Ingenting);
+                            self.lukk(&lukke);
                         }
                     }
                     Some(Mål::Popup) => {}
@@ -231,57 +226,39 @@ impl App {
         true
     }
 
+    /// Musen går ikke til terminalen ennå. Et klikk markerer teksten, og
+    /// klikket som tar deg inn, gjør ikke noe mer.
     pub(crate) fn mus_i_panen(&mut self, m: MouseEvent) -> bool {
         let byttet = matches!(m.kind, MouseEventKind::Down(_)) && self.fokus != Fokus::Pane;
         if byttet {
             self.bytt_fokus(Fokus::Pane);
         }
         let inni = |r: Rect| (r.left()..r.right()).contains(&m.column) && (r.top()..r.bottom()).contains(&m.row);
-        let bokser = self.bokser();
-        let Some(boks) = bokser.iter().find(|b| inni(b.ramme.unwrap_or(b.innhold))) else { return byttet };
-        let Some(pane) = self.vindu.iter().find(|p| p.id == boks.pane).cloned() else { return byttet };
-        if !pane.aktiv {
-            if matches!(m.kind, MouseEventKind::Down(_)) {
-                self.aktiver(&pane.id);
-                return true;
-            }
-            return byttet;
-        }
-        if !inni(boks.innhold) {
-            return byttet;
-        }
-        // Klikket som tar deg inn, går ikke videre, så det ikke trykker på et
-        // valg i en dialog.
+        let Some(boks) = self.bokser().into_iter().find(|b| inni(b.innhold)) else { return byttet };
         if byttet {
             return true;
         }
         self.svelg_slipp = false;
-        let (id, x, y) = (sitat(&pane.id), m.column - boks.innhold.x, m.row - boks.innhold.y);
-        if !self.aktiv_pane.mus && m.kind == MouseEventKind::Down(MouseButton::Left) {
-            self.aktiv_pane.markering = Some(Markering::ny(pane.id, self.punkt(x, y)));
+        if m.kind == MouseEventKind::Down(MouseButton::Left) {
+            let punkt = self.punkt(m.column - boks.innhold.x, m.row - boks.innhold.y);
+            self.aktiv_pane.markering = Some(Markering::ny(boks.pane, punkt));
             return true;
         }
-        let opp = match m.kind {
-            MouseEventKind::ScrollUp => Some(true),
-            MouseEventKind::ScrollDown => Some(false),
-            _ => None,
-        };
-        match opp {
-            _ if m.kind == MouseEventKind::Moved && !self.aktiv_pane.bevegelse => {}
-            _ if self.aktiv_pane.mus => {
-                if let Some(args) = taster::mus(&m, x, y) {
-                    self.send(&format!("send-keys -t {id} {args}"), Svar::Ingenting);
-                }
-            }
-            Some(opp) if self.aktiv_pane.alternativ => {
-                let tast = if opp { "Up" } else { "Down" };
-                self.send(&format!("send-keys -t {id} -N {RULL_STEG} {tast}"), Svar::Ingenting);
-            }
-            Some(true) => self.rull_til(self.aktiv_pane.rull.saturating_add(RULL_STEG)),
-            Some(false) => self.rull_til(self.aktiv_pane.rull.saturating_sub(RULL_STEG)),
-            None => {}
+        false
+    }
+
+    /// × på en fane stopper terminalen den hører til, med spørsmål først.
+    pub(crate) fn lukk_fane(&mut self, id: &str) {
+        if let Some(t) = self.terminaler.iter().find(|t| t.id == id).cloned() {
+            self.lukk_sesjon(&t);
         }
-        byttet
+    }
+
+    /// Stopper terminalene du har svart `y` på.
+    pub(crate) fn lukk(&mut self, lukke: &crate::Lukke) {
+        for id in &lukke.terminaler {
+            self.stopp(id);
+        }
     }
 
     /// Markeringen følger musen også utenfor panen, men stopper ved kanten.
@@ -306,8 +283,8 @@ impl App {
             return true;
         }
         let topp = self.punkt(0, 0).0;
-        if let (Some(markering), Some(bilde)) = (&self.aktiv_pane.markering, self.bilder.get(&boks.pane))
-            && self.ut.kopier(&markering.tekst(bilde, topp, i.width))
+        if let Some(markering) = &self.aktiv_pane.markering
+            && self.ut.kopier(&markering.tekst(&self.bilde, topp, i.width))
         {
             self.kopiert = Some(Instant::now());
         }

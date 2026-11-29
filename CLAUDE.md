@@ -5,25 +5,22 @@ tmux eier terminalene, og nerdr kobler seg til som en klient i control mode.
 
 ## Oppbygning
 
-- `core/` er nerdr-core, kjernen som skal ta over terminalene fra tmux. Den er
-  på engelsk og har sin egen `CLAUDE.md` og `docs/design.md`. Første bygg
-  trenger Zig og `core/scripts/fetch-ghostty.sh`.
-- `kjerne/` vet ikke hvordan noe vises: control mode (`kontroll`), enkeltstående
-  tmux-kommandoer (`tmux`), panene (`paner`), hvordan et vindu er delt
-  (`oppsett`), registeret (`register`), hva som venter på deg (`merke`),
-  tidligere samtaler (`samtaler`), repoet og branchen (`git`), farger fra
-  `capture-pane -e` (`sgr`), prefiks- og root-tabellen fra `list-keys` (`bindinger`)
-  og å starte en Claude (`start`).
+- `kjerne/` vet ikke hvordan noe vises: tilkoblingen til nerdr-core
+  (`kobling`), terminalene slik nerdr ser dem (`terminaler`), registeret
+  (`register`), hva som venter på deg (`merke`), tidligere samtaler
+  (`samtaler`), repoet og branchen (`git`), farger og stil i linjer (`sgr`) og
+  å starte en Claude (`start`).
 - `tui/` er binæren. `main.rs` har argumentene, hendelsene og svartypene,
   `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
-  etter hva som utløser dem: `svar.rs` svarene fra tmux, `vindu.rs` vinduet og
-  størrelsen, `tast.rs` tastene og kopimodus, `mus.rs` musen, `liste.rs`
-  rekkefølgen i lista og `handling.rs` handlingene og nye Claude-er.
-  `agent.rs` er hva et kort i agentlista er, `kommandoer.rs`
-  `liste`, `samtaler` og `ny`, `ny.rs` mappevelgeren, `handlinger.rs`
-  handlingene bak `:`, `tmuxtaster.rs` hva tastene fra tmux-oppsettet gjør i
-  nerdr, `utseende.rs` valgene i innstillingene, `innstillinger.rs` fila de og bredden på lista lagres i, og `palett.rs`
-  fargene til terminalen, som markeringen og tonene blandes av.
+  etter hva som utløser dem: `hendelser.rs` svarene og varslene fra kjernen,
+  `vindu.rs` terminalen som vises og fanene, `tast.rs` tastene og kopimodus,
+  `mus.rs` musen, `liste.rs` rekkefølgen i lista og `handling.rs` handlingene
+  og nye Claude-er. `agent.rs` er hva et kort i agentlista er, `bilde.rs`
+  skjermen fra kjernen som linjer, `kommandoer.rs` `liste`, `samtaler` og
+  `ny`, `ny.rs` mappevelgeren, `handlinger.rs` handlingene bak `:`,
+  `utseende.rs` valgene i innstillingene, `innstillinger.rs` fila de og
+  bredden på lista lagres i, og `palett.rs` fargene til terminalen, som
+  markeringen og tonene blandes av.
 - `tegn.rs` er tegningen, delt etter flate: `tegn/liste.rs` agentlista,
   `tegn/kort.rs` kortene og overskriftene, `tegn/faner.rs` fanene,
   `tegn/knapper.rs` knappene og hintet, `tegn/pane.rs` panene og rammene,

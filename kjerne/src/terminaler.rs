@@ -69,7 +69,15 @@ pub fn tilstand(status: Option<&kjernen::Status>) -> Option<Tilstand> {
     }
 }
 
+/// Det som står i en terminal når ingenting kjører i den.
+const SKALL: [&str; 10] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish"];
+
 impl Terminal {
+    /// Et innloggingsskall står med `-` foran, som `-zsh`.
+    pub fn bare_skall(&self) -> bool {
+        SKALL.contains(&self.forgrunn.trim_start_matches('-'))
+    }
+
     /// Oppgaven Claude Code skriver i tittelen, etter tegnet som viser om den
     /// jobber (`✳ Fiks testene`). Uten et slikt tegn er tittelen satt av noe
     /// annet, som vertsnavnet.
@@ -198,5 +206,16 @@ mod tester {
         k.status = Some(s);
         let samtale = Samtale { id: "abc".into(), endret: Some(7) };
         assert_eq!(fra_kjernen(&k).claude(Some(&samtale)).endret, 1_700_000_000_000);
+    }
+
+    #[test]
+    fn skall_også_når_det_er_et_innloggingsskall() {
+        let med = |navn: &str| {
+            let mut k = kjerne_terminal(&[]);
+            k.foreground = Some(Process { pid: 1, name: navn.into() });
+            fra_kjernen(&k)
+        };
+        assert!(med("zsh").bare_skall() && med("-zsh").bare_skall());
+        assert!(!med("nvim").bare_skall() && !med("claude").bare_skall());
     }
 }

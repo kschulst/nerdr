@@ -1,7 +1,8 @@
 //! Handlingene bak `:` og det som starter nye Claude-er.
 
 use super::App;
-use nerdr_kjerne::{start, tmux};
+use nerdr_kjerne::start;
+use serde_json::json;
 use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 use std::{env, thread};
 use std::collections::HashSet;
@@ -13,12 +14,21 @@ use crate::popup::Popup;
 use crate::utseende::Akse;
 
 impl App {
-    /// Samme kommandoer som `start::start`, men gjennom control mode, så svaret
-    /// kommer som en melding.
+    /// Starter Claude i en ny sesjon med navnet til mappa. Svaret kommer som en
+    /// terminal, og nerdr går inn i den.
     pub(crate) fn start_claude(&mut self, mappe: PathBuf, samtale: Option<&str>) {
-        let navn = start::sesjonsnavn(&mappe);
-        let claude_kommando = start::claude(start::Valg { samtale, ..start::Valg::default() });
-        self.send(&tmux::linje(&start::ny_sesjon(&navn, &mappe)), Svar::NySesjon { navn, forsøk: 1, mappe, claude_kommando });
+        let tatt: Vec<&str> = self.terminaler.iter().filter(|t| t.fra_nerdr).map(|t| t.sesjon.as_str()).collect();
+        let sesjon = start::ledig_sesjonsnavn(&mappe, &tatt);
+        let mut params = json!({
+            "command": start::kommando(start::Valg { samtale, ..start::Valg::default() }),
+            "cwd": mappe,
+            "labels": start::etiketter(&sesjon),
+        });
+        if let Some((cols, rows)) = self.start_størrelse() {
+            params["cols"] = cols.into();
+            params["rows"] = rows.into();
+        }
+        self.kall("terminal.start", params, Svar::Startet);
     }
 
     pub(crate) fn velg_treff(&mut self) {
@@ -52,7 +62,7 @@ impl App {
     }
 
     pub(crate) fn åpne_handlinger(&mut self) {
-        self.popup = Some(Popup::Handlinger(Handlinger::ny(&self.prefiks.navn(), &self.bindinger, &self.utseende)));
+        self.popup = Some(Popup::Handlinger(Handlinger::ny(&self.prefiks.navn(), &self.utseende)));
     }
 
     pub(crate) fn kjør(&mut self, handling: Handling) {
@@ -74,8 +84,6 @@ impl App {
             self.liste_bredde = self.utseende.bredde.kolonner();
             self.liste_stripe = false;
         }
-        // Rammene endrer hvor mye plass tmux får.
-        self.utdatert = true;
         self.lagre_innstillinger();
     }
 

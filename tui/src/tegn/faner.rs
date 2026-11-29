@@ -1,7 +1,6 @@
 //! Fanene over visningen.
 
-use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::paner::Pane;
+use nerdr_kjerne::terminaler::Terminal;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -35,15 +34,15 @@ pub(super) fn fanerom(app: &App) -> Range<u16> {
     }
 }
 
-/// Et vindu i sesjonen, som fane over panene.
+/// En terminal i sesjonen, som fane over panen.
 pub(super) struct Fane {
     pub(super) fra: u16,
     pub(super) til: u16,
     pub(super) navn: String,
+    /// Id-en til terminalen.
     pub(super) vindu: String,
     pub(super) vist: bool,
     pub(super) ikon: Ikon,
-    pub(super) zoomet: bool,
 }
 
 /// Tegnet foran navnet på fanen, og kolonnene til navnet.
@@ -60,16 +59,11 @@ pub(super) const FANELUFT: u16 = 3;
 /// det er flere i vinduet, og ellers nummeret på vinduet. Glyfene har
 /// tvetydig bredde i Unicode, og mange fonter tegner dem bredere enn
 /// sifrene, så de får et mellomrom ekstra.
-pub(super) fn ikon(app: &App, p: &Pane) -> Ikon {
-    let haster = app
-        .alle
-        .iter()
-        .filter(|q| q.vindu_id == p.vindu_id)
-        .filter_map(|q| app.merke(q))
-        .min_by_key(|m| (m.gruppe(), *m != Merke::Spør));
+pub(super) fn ikon(app: &App, p: &Terminal, nummer: usize) -> Ikon {
+    let haster = app.merke(p);
     let (tegn, stil) = match haster {
         Some(m) => (glyf(m).to_string(), kort::glyfstil(m)),
-        None => (p.vindu.clone(), SVAK),
+        None => (nummer.to_string(), SVAK),
     };
     let bredde = tegn.chars().count() as u16 + 1 + haster.is_some() as u16;
     Ikon { tegn, stil, bredde }
@@ -83,25 +77,30 @@ impl Fane {
     }
 }
 
-/// Etter navnet på fanen, som i statuslinja til tmux.
-pub(super) const ZOOM: &str = " Z";
-
 /// Fanene som får plass. De andre tegnes ikke, så de kan heller ikke treffes.
 pub(super) fn synlige_faner(app: &App) -> Vec<Fane> {
     let slutt = fanerom_til_fanene(app).end;
     faner(app).into_iter().take_while(|f| f.til < slutt).collect()
 }
 
+/// Programmet som kjører i terminalen, ellers hva den er.
+fn fanenavn(t: &Terminal) -> &str {
+    match () {
+        _ if !t.forgrunn.is_empty() => &t.forgrunn,
+        _ if t.claude => "claude",
+        _ => "terminal",
+    }
+}
+
 pub(super) fn faner(app: &App) -> Vec<Fane> {
     let mut x = fanerom(app).start;
     let mut ut = Vec::new();
-    for p in app.faner() {
-        let navn = kutt(&p.vindunavn, 20);
-        let ikon = ikon(app, p);
-        let zoom = if p.zoomet { ZOOM.len() as u16 } else { 0 };
-        let til = x + 1 + ikon.bredde + navn.chars().count() as u16 + zoom + FANELUFT;
-        let vist = app.vist.as_ref() == Some(&p.vindu_id);
-        ut.push(Fane { fra: x, til, navn, vindu: p.vindu_id.clone(), vist, ikon, zoomet: p.zoomet });
+    for (nummer, p) in app.faner().into_iter().enumerate() {
+        let navn = kutt(fanenavn(p), 20);
+        let ikon = ikon(app, p, nummer);
+        let til = x + 1 + ikon.bredde + navn.chars().count() as u16 + FANELUFT;
+        let vist = app.vist.as_ref() == Some(&p.id);
+        ut.push(Fane { fra: x, til, navn, vindu: p.id.clone(), vist, ikon });
         x = til;
     }
     ut
@@ -169,10 +168,6 @@ pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
         buf.set_style(Rect::new(f.fra, rad, f.til - f.fra, 1), lapp);
         buf.set_string(f.fra + 1, rad, &f.ikon.tegn, lapp.patch(f.ikon.stil));
         buf.set_string(f.fra + 1 + f.ikon.bredde, rad, &f.navn, lapp.patch(tekst));
-        if f.zoomet {
-            let x = f.fra + 1 + f.ikon.bredde + f.navn.chars().count() as u16;
-            buf.set_string(x, rad, ZOOM, lapp.patch(tekst));
-        }
         if pekt || f.vist {
             let kryss = match på_kryss {
                 true => Style::new().fg(ORANSJE).add_modifier(Modifier::BOLD),

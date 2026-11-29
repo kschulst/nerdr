@@ -1,9 +1,8 @@
 //! Handlingene: alt nerdr kan gjøre, søkbart, med tasten ved siden av, så
-//! du kommer i gang uten å kunne tmux og lærer tastene etter hvert.
+//! du kommer i gang uten å kunne tastene og lærer dem etter hvert.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::tmuxtaster::Bindinger;
 use crate::ny;
 use crate::popup::Søkefelt;
 use crate::utseende::{Akse, Utseende};
@@ -23,29 +22,19 @@ pub struct Oppføring {
 }
 
 /// Rekkefølgen er den lista har uten søk, med det du oftest trenger først.
-const PREFIKSTASTER: [(KeyCode, bool, &str); 26] = [
+const PREFIKSTASTER: [(KeyCode, bool, &str); 16] = [
     (KeyCode::Char('f'), false, "ny sesjon"),
     (KeyCode::Char('F'), false, "ny chat"),
     (KeyCode::Char('r'), false, "hent samtale"),
     (KeyCode::Char('c'), false, "ny terminal"),
-    (KeyCode::Char('%'), false, "del side om side"),
-    (KeyCode::Char('"'), false, "del over og under"),
     (KeyCode::Char('w'), false, "tilbake til agentlista"),
     (KeyCode::Char(')'), false, "neste sesjon"),
     (KeyCode::Char('('), false, "forrige sesjon"),
-    (KeyCode::Char('n'), false, "neste vindu"),
-    (KeyCode::Char('p'), false, "forrige vindu"),
-    (KeyCode::Char('l'), false, "siste vindu"),
-    (KeyCode::Char('o'), false, "neste pane"),
-    (KeyCode::Char(';'), false, "siste pane"),
-    (KeyCode::Char('z'), false, "zoom pane"),
+    (KeyCode::Char('n'), false, "neste fane"),
+    (KeyCode::Char('p'), false, "forrige fane"),
+    (KeyCode::Char('l'), false, "siste fane"),
     (KeyCode::Char('['), false, "kopimodus"),
-    (KeyCode::Char('{'), false, "flytt pane bakover"),
-    (KeyCode::Char('}'), false, "flytt pane framover"),
-    (KeyCode::Char(' '), false, "neste oppsett"),
-    (KeyCode::Char('o'), true, "roter paner"),
-    (KeyCode::Char('x'), false, "lukk pane"),
-    (KeyCode::Char('&'), false, "lukk vindu"),
+    (KeyCode::Char('&'), false, "lukk"),
     (KeyCode::Char('b'), false, "agentlista som stripe"),
     (KeyCode::Char('u'), false, "innstillinger"),
     (KeyCode::Char('?'), false, "hjelp"),
@@ -58,14 +47,14 @@ pub struct Handlinger {
 }
 
 impl Handlinger {
-    pub fn ny(prefiks: &str, bindinger: &Bindinger, utseende: &Utseende) -> Handlinger {
+    pub fn ny(prefiks: &str, utseende: &Utseende) -> Handlinger {
         let mut alle: Vec<Oppføring> = PREFIKSTASTER
             .iter()
             .map(|&(kode, ctrl, navn)| {
                 let m = if ctrl { KeyModifiers::CONTROL } else { KeyModifiers::NONE };
                 Oppføring {
                     navn: navn.into(),
-                    tast: format!("{prefiks} {}", bindinger.vis(&KeyEvent::new(kode, m))),
+                    tast: format!("{prefiks} {}", crate::taster::vis(&KeyEvent::new(kode, m))),
                     handling: Handling::Prefiks(kode, ctrl),
                 }
             })
@@ -114,10 +103,10 @@ mod tester {
 
     #[test]
     fn søket_finner_handlingen_med_tasten() {
-        let mut h = Handlinger::ny("C-b", &Bindinger::default(), &Utseende::ny(Rammer::Linjer));
-        h.felt.skriv("zoom");
+        let mut h = Handlinger::ny("C-b", &Utseende::ny(Rammer::Linjer));
+        h.felt.skriv("kopimodus");
         let (k, _) = &h.treff()[0];
-        assert_eq!((k.navn.as_str(), k.tast.as_str()), ("zoom pane", "C-b z"));
+        assert_eq!((k.navn.as_str(), k.tast.as_str()), ("kopimodus", "C-b ["));
         h.felt.søk.clear();
         h.felt.skriv("sesjon");
         assert_eq!(h.valgt(), Some(Handling::Prefiks(KeyCode::Char('f'), false)));
@@ -125,7 +114,7 @@ mod tester {
 
     #[test]
     fn utseendet_som_er_valgt_står_som_valgt() {
-        let h = Handlinger::ny("C-b", &Bindinger::default(), &Utseende::ny(Rammer::Linjer));
+        let h = Handlinger::ny("C-b", &Utseende::ny(Rammer::Linjer));
         let linjer = h.alle.iter().find(|k| k.navn == "paner med linjer").unwrap();
         assert_eq!(linjer.tast, "✓");
         assert_eq!(h.alle.iter().find(|k| k.navn == "paner i bokser").unwrap().tast, "");

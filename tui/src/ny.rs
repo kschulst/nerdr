@@ -1,5 +1,5 @@
 //! Ny Claude: mappa, eller en tidligere samtale, velges i en popup, og
-//! sesjonen i tmux får navnet til mappa.
+//! sesjonen får navnet til mappa.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};

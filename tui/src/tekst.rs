@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use nerdr_kjerne::git::Repo;
-use nerdr_kjerne::paner::Pane;
+use nerdr_kjerne::terminaler::Terminal;
 
 /// Kort nok til å stå ytterst på en linje i et kort.
 pub fn varighet(ms: u64) -> String {
@@ -21,8 +21,8 @@ pub fn mappenavn(mappe: &Path) -> String {
     mappe.file_name().map_or_else(|| mappe.display().to_string(), |n| n.to_string_lossy().into())
 }
 
-/// Stien med `~` for hjemmemappa. tmux gir stien uten symlenker, så
-/// hjemmemappa prøves også slik.
+/// Stien med `~` for hjemmemappa. Programmet kan melde stien uten
+/// symlenker, så hjemmemappa prøves også slik.
 pub fn med_tilde(mappe: &Path) -> String {
     let Some(hjem) = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) else {
         return mappe.display().to_string();
@@ -35,13 +35,13 @@ pub fn med_tilde(mappe: &Path) -> String {
     }
 }
 
-/// Hvor en Claude jobber: repoet, mappa utenfor git, eller vinduet i tmux når
-/// mappa er ukjent.
-pub fn sted(pane: &Pane, mappe: Option<&Path>, repo: Option<&Repo>) -> String {
+/// Hvor en Claude jobber: repoet, mappa utenfor git, eller sesjonen når mappa
+/// er ukjent.
+pub fn sted(pane: &Terminal, mappe: Option<&Path>, repo: Option<&Repo>) -> String {
     match (repo, mappe) {
         (Some(repo), _) => repo.navn.clone(),
         (None, Some(mappe)) => mappenavn(mappe),
-        (None, None) => format!("{}:{}", pane.sesjon, pane.vindu),
+        (None, None) => pane.sesjon.clone(),
     }
 }
 

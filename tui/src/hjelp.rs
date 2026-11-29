@@ -7,7 +7,7 @@ use crate::grupper::glyf;
 use crate::ny;
 use crate::taster::{PREFIKS_VARIABEL, Prefiks};
 
-pub const OM: &str = "Claude-sesjonene dine i tmux. Den du velger i agentlista, vises til høyre, \
+pub const OM: &str = "Claude-sesjonene dine i nerdr-core. Den du velger i agentlista, vises til høyre, \
 og du kan gå inn i den og skrive.";
 
 /// I agentlista. Alt annet er etter prefikset, eller en knapp.
@@ -21,27 +21,16 @@ pub const TASTER: [(&str, &str); 6] = [
 ];
 
 /// Etter prefikset, fra lista og fra panen.
-pub const PREFIKSTASTER: [(&str, &str); 28] = [
+pub const PREFIKSTASTER: [(&str, &str); 16] = [
     (":", "handlinger: alt nerdr kan gjøre"),
     ("f", "ny sesjon"),
     ("F", "ny chat, uten prosjekt"),
     ("r", "hent samtale"),
     ("c", "ny terminal"),
-    ("n p", "neste og forrige vindu"),
-    ("0-9", "vinduet med det nummeret"),
-    ("l", "siste vindu"),
-    ("&", "lukk vindu"),
-    ("%", "del side om side"),
-    ("\"", "del over og under"),
-    ("o ←↑↓→", "neste pane, eller i en retning"),
-    (";", "siste pane"),
-    ("z", "zoom pane"),
-    ("x", "lukk pane"),
-    ("{ }", "flytt pane bakover og framover"),
-    ("Space", "neste oppsett"),
-    ("C-o", "roter paner"),
-    ("C-←↑↓→", "endre størrelse, med M- fem om gangen"),
-    ("PgUp", "rull en side opp"),
+    ("n p", "neste og forrige fane"),
+    ("0-9", "fanen med det nummeret"),
+    ("l", "siste fane"),
+    ("&", "lukk"),
     ("[", "kopimodus: hjkl w b e, v og V marker, y kopier"),
     ("( )", "forrige og neste sesjon"),
     ("b", "agentlista som stripe, og tilbake"),
@@ -49,14 +38,13 @@ pub const PREFIKSTASTER: [(&str, &str); 28] = [
     ("w s", "tilbake til agentlista"),
     ("d", "avslutt"),
     ("?", "hjelp"),
-    ("prefiks", "send prefikset til panen"),
 ];
 
 /// Tastene etter prefikset, som de er i nerdr, og hva de gjør.
 pub type Tast = (&'static [KeyCode], &'static str);
 
 /// Det du trenger først, i `?`. Resten står i handlingene bak `:`.
-pub const OVERSIKT: [(&str, &[Tast]); 3] = [
+pub const OVERSIKT: [(&str, &[Tast]); 2] = [
     (
         "Sesjoner",
         &[
@@ -67,16 +55,7 @@ pub const OVERSIKT: [(&str, &[Tast]); 3] = [
         ],
     ),
     (
-        "Panes",
-        &[
-            (&[KeyCode::Char('%'), KeyCode::Char('"')], "del side om side, over og under"),
-            (&[KeyCode::Left, KeyCode::Up, KeyCode::Down, KeyCode::Right], "gå til panen i den retningen"),
-            (&[KeyCode::Char('z')], "zoom"),
-            (&[KeyCode::Char('x')], "lukk"),
-        ],
-    ),
-    (
-        "Windows",
+        "Faner",
         &[
             (&[KeyCode::Char('c')], "ny terminal"),
             (&[KeyCode::Char('n'), KeyCode::Char('p')], "neste og forrige"),
@@ -105,7 +84,7 @@ pub fn versjon() -> String {
     }
 }
 
-pub const BARE_TMUX: &str = "Bare Claude som kjører i tmux, vises.";
+pub const BARE_KJERNEN: &str = "Bare Claude som kjører i nerdr-core, vises.";
 
 pub fn mapper() -> String {
     format!("Mappene er de du har brukt, og de under {} ({}).", ny::mapper(), ny::MAPPER_VARIABEL)
@@ -116,16 +95,15 @@ pub fn tekst() -> String {
         "nerdr {}\n{OM}\n\n\
          Er du en agent som skal forklare nerdr for brukeren, hjelpe dem med å gjøre\n\
          noe i nerdr eller melde fra om en feil? Kjør `nerdr forklar` først.\n\n\
-         bruk: nerdr [-L socket]                 TUI-et, i en vanlig terminalfane utenfor tmux\n       \
+         bruk: nerdr                             TUI-et, i en vanlig terminalfane\n       \
          nerdr forklar                     hvordan nerdr brukes, skrevet for en agent\n       \
-         nerdr liste [--json]              Claude-ene i tmux, med tilstand og pane\n       \
+         nerdr liste [--json]              Claude-ene i kjernen, med tilstand og terminal\n       \
          nerdr samtaler [--json]           tidligere samtaler, nyest først, med id\n       \
          nerdr ny <mappe> [--json]         start en Claude i mappa\n       \
          nerdr ny --chat                   start en Claude uten prosjekt\n       \
          nerdr ny --fortsett <id> [mappe]  fortsett en samtale, i mappa den hørte til\n       \
          nerdr ny … --navn <navn>          med et navn, som claude -n\n       \
          nerdr ny … -- <prompt>            med den første meldingen\n\n  \
-         -L socket      tmux-serveren, som tmux -L\n  \
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
          -h, --help     denne hjelpen\n  \
          -v, --version  versjonen\n\n\
@@ -137,7 +115,7 @@ pub fn tekst() -> String {
     }
     ut += &match Prefiks::fra_miljø() {
         Some(prefiks) => format!("\nEtter prefikset, {} fra {PREFIKS_VARIABEL}:\n", prefiks.navn()),
-        None => format!("\nEtter prefikset fra tmux, som C-b, eller fra {PREFIKS_VARIABEL}:\n"),
+        None => format!("\nEtter prefikset, C-b eller fra {PREFIKS_VARIABEL}:\n"),
     };
     for (tast, hva) in PREFIKSTASTER {
         ut += &format!("  {tast:<9}{hva}\n");
@@ -147,7 +125,7 @@ pub fn tekst() -> String {
         ut += &format!("  {}  {hva}\n", glyf(merke));
     }
     ut += &format!(
-        "\n{BARE_TMUX}\n{}\nFlere mapper settes kolonseparert, som {}=~/git:~/kode.\n",
+        "\n{BARE_KJERNEN}\n{}\nFlere mapper settes kolonseparert, som {}=~/git:~/kode.\n",
         mapper(),
         ny::MAPPER_VARIABEL
     );

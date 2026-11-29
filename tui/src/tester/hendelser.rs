@@ -1,0 +1,149 @@
+use std::path::PathBuf;
+
+use nerdr_core_protocol::terminal::{Process, State};
+use serde_json::json;
+
+use super::{Prøve, kjerne_terminal, status};
+use crate::Fokus;
+use crate::agent::Agent;
+
+fn skjerm(id: &str, tekst: &str) -> serde_json::Value {
+    json!({ "id": id, "full": true, "cols": 80, "rows": 2, "lines": [{ "y": 0, "runs": [{ "text": tekst }] }] })
+}
+
+#[test]
+fn started_før_svaret_på_start_gir_én_terminal_og_går_inn_i_den() {
+    let mut p = Prøve::ny();
+    p.skjerm();
+    p.kalt();
+    p.app.start_claude(PathBuf::from("/finnes/ikke/api"), None);
+    let kall = p.kalt();
+    assert_eq!(kall[0].0, "terminal.start");
+    assert_eq!(kall[0].1["labels"]["nerdr.sesjon"], "api");
+    // Visningen er 120 minus lista, under fanene.
+    assert_eq!((kall[0].1["cols"].as_u64(), kall[0].1["rows"].as_u64()), (Some(84), Some(38)));
+
+    p.start("t1", "api");
+    p.svar_på("terminal.start", json!(p.kjerne[0]));
+    assert_eq!(p.app.terminaler.len(), 1);
+    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    assert!(p.app.fokus == Fokus::Pane);
+}
+
+#[test]
+fn svaret_på_start_før_started_gir_også_én_terminal() {
+    let mut p = Prøve::ny();
+    p.app.start_claude(PathBuf::from("/finnes/ikke/api"), None);
+    let mut t = kjerne_terminal("t1");
+    t.labels.insert("nerdr.sesjon".into(), "api".into());
+    t.labels.insert("nerdr.claude".into(), "1".into());
+    p.svar_på("terminal.start", json!(t));
+    assert!(p.app.agenter.contains_key("t1"));
+    p.start_terminal(t);
+    assert_eq!(p.app.terminaler.len(), 1);
+    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+}
+
+#[test]
+fn et_sesjonsnavn_som_er_tatt_får_nummer() {
+    let mut p = Prøve::ny();
+    p.start("t1", "api");
+    p.kalt();
+    p.app.start_claude(PathBuf::from("/finnes/ikke/api"), Some("abc"));
+    let kall = p.kalt();
+    assert_eq!(kall[0].1["labels"]["nerdr.sesjon"], "api-2");
+    assert!(kall[0].1["command"].to_string().contains("--resume"));
+}
+
+#[test]
+fn en_feil_fra_kjernen_vises_som_beskjed() {
+    let mut p = Prøve::ny();
+    p.app.start_claude(PathBuf::from("/finnes/ikke/api"), None);
+    p.feil_på("terminal.start", "fant ikke claude");
+    assert_eq!(p.app.beskjed.as_ref().map(|(t, _)| t.as_str()), Some("fant ikke claude"));
+}
+
+#[test]
+fn forgrunnen_slår_opp_samtalen_på_nytt() {
+    let mut p = Prøve::ny();
+    p.claude("t1", State::Idle);
+    assert!(p.app.samtaler.is_empty());
+    p.samtale(99, "abc", 7);
+    p.endre("t1", |_| ());
+    p.varsel("events.foreground", json!({ "id": "t1", "foreground": Process { pid: 99, name: "claude".into() } }));
+    assert_eq!(p.app.samtaler["t1"].id, "abc");
+    assert!(matches!(&p.app.agenter["t1"], Agent::Claude(c) if c.samtale.as_deref() == Some("abc")));
+}
+
+#[test]
+fn etikettene_gir_sett_og_sesjon() {
+    let mut p = Prøve::ny();
+    p.claude("t1", State::Idle);
+    p.varsel("events.labels", json!({ "id": "t1", "labels": { "nerdr.sett": "123", "nerdr.sesjon": "x" } }));
+    let t = &p.app.terminaler[0];
+    assert_eq!((t.sett, t.sesjon.as_str(), t.fra_nerdr), (Some(123), "x", true));
+}
+
+#[test]
+fn tittelen_blir_oppgaven_på_kortet() {
+    let mut p = Prøve::ny();
+    p.claude("t1", State::Idle);
+    p.varsel("events.title", json!({ "id": "t1", "title": "✳ Fiks testene" }));
+    assert!(p.skjerm().iter().any(|l| l.contains("Fiks testene")));
+}
+
+#[test]
+fn den_valgte_kobles_til_som_observatør_og_forrige_fra() {
+    let mut p = Prøve::ny();
+    p.claude("t1", State::Idle);
+    p.claude("t2", State::Working);
+    let kall = p.kalt();
+    let attach: Vec<_> = kall.iter().filter(|(m, _)| m.ends_with("tach")).collect();
+    assert_eq!(attach.len(), 1);
+    assert_eq!(attach[0].1, json!({ "id": "t1", "role": "observe" }));
+
+    // t2 jobber og står over t1, som er ledig.
+    p.app.bla(-1);
+    assert_eq!(
+        p.kalt().into_iter().filter(|(m, _)| m.ends_with("tach")).collect::<Vec<_>>(),
+        [("terminal.detach", json!({ "id": "t1" })), ("terminal.attach", json!({ "id": "t2", "role": "observe" }))]
+    );
+}
+
+#[test]
+fn skjermen_til_den_som_vises_tegnes_og_andre_hoppes_over() {
+    let mut p = Prøve::ny();
+    p.claude("t1", State::Working);
+    p.claude("t2", State::Idle);
+    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    assert!(!p.varsel("terminal.screen", skjerm("t2", "annen")));
+    assert!(p.varsel("terminal.screen", skjerm("t1", "hei fra claude")));
+    assert_eq!(p.app.bilde[0][0].tekst, "hei fra claude");
+    assert!(p.skjerm().iter().any(|l| l.contains("hei fra claude")));
+    // Byttes terminal, er skjermen til den forrige borte til den nye sender sin.
+    p.app.bla(1);
+    assert!(p.app.bilde.is_empty());
+}
+
+#[test]
+fn den_valgte_som_forsvinner_gir_plassen_til_neste() {
+    let mut p = Prøve::ny();
+    p.claude("t1", State::Working);
+    p.claude("t2", State::Idle);
+    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    p.kalt();
+    p.fjern("t1");
+    assert_eq!(p.app.valgt.as_ref().map(|t| t.id.as_str()), Some("t2"));
+    assert_eq!(p.kalt(), [("terminal.attach", json!({ "id": "t2", "role": "observe" }))]);
+    p.fjern("t2");
+    assert!(p.app.valgt.is_none() && p.app.vist.is_none());
+}
+
+#[test]
+fn en_status_som_forsvinner_gir_en_uten_status() {
+    let mut p = Prøve::ny();
+    p.start("t1", "a");
+    p.status("t1", Some(status(State::Idle, 1)));
+    p.status("t1", None);
+    assert!(matches!(p.app.agenter.get("t1"), Some(Agent::Starter { .. })));
+}

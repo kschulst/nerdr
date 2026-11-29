@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use crate::{App, Fokus, markering};
-use crate::bokser::{Boks, Rammer};
+use crate::bokser::Boks;
 use super::*;
 
 /// Rammen rundt lista, der skillelinja er høyrekanten, og rammen rundt panen,
@@ -49,8 +49,8 @@ pub(super) fn rammene(app: &App) -> (Rect, Rect) {
     (Rect::new(0, 0, f.right(), h), Rect::new(v.x.saturating_sub(1), 0, v.width + 2, h))
 }
 
-/// Strekene tmux legger mellom panene, møter rammen og streken under fanene.
-/// Bare rutene ingen pane dekker, er strek, så innholdet i panene ikke gir
+/// Strekene ved kanten av visningen møter rammen og streken under fanene.
+/// Bare rutene ingen pane dekker, er strek, så innholdet i panen ikke gir
 /// skjøter.
 pub(super) fn skjøt_strekene(buf: &mut Buffer, app: &App, bokser: &[Boks]) {
     let (_, r) = rammene(app);
@@ -89,7 +89,7 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
     if app.valgt.is_none() {
         let bredde = v.width.saturating_sub(4).min(64) as usize;
         let mut y = v.y + 1..v.bottom();
-        for (i, avsnitt) in tom_liste(app.utenfor_tmux, &app.prefiks.navn()).iter().enumerate() {
+        for (i, avsnitt) in tom_liste(app.utenfor_kjernen, &app.prefiks.navn()).iter().enumerate() {
             let stil = if i == 0 { VANLIG } else { SVAK };
             for linje in bryt(avsnitt, bredde, bredde, usize::MAX) {
                 let Some(y) = y.next() else { return };
@@ -107,15 +107,13 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
         .filter(|b| aktiv == Some(&b.pane) || matches!(mus, Some(Mål::Pane(id)) if *id == b.pane))
         .collect();
     for boks in bokser {
-        if let Some(bilde) = app.bilder.get(&boks.pane) {
-            tegn_bilde(buf, boks.innhold, bilde);
+        if app.vist.as_ref() == Some(&boks.pane) {
+            tegn_bilde(buf, boks.innhold, &app.bilde);
         }
         let i = boks.innhold;
         let topp = app.aktiv_pane.historie as i64 - app.aktiv_pane.rull as i64;
-        if let (Some(markering), Some(bilde)) =
-            (app.vist_markering().filter(|m| m.pane == boks.pane), app.bilder.get(&boks.pane))
-        {
-            for (y, rad) in (0..i.height).zip(bilde) {
+        if let Some(markering) = app.vist_markering().filter(|m| m.pane == boks.pane) {
+            for (y, rad) in (0..i.height).zip(&app.bilde) {
                 let innhold = markering::innhold(rad);
                 for x in markering.kolonner(topp + y as i64, i.width).into_iter().flatten().filter(|&x| x < innhold) {
                     // Snudd, så det som allerede er invertert, også synes markert.
@@ -137,9 +135,6 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
         }
     }
     tegn_rammer(buf, bokser, &lyse);
-    if app.utseende.paner != Rammer::Bokser && bokser.len() > 1 {
-        tegn_linjer(buf, app, bokser, &lyse);
-    }
     let merkelapp = match () {
         _ if app.beskjed.is_some() => app.beskjed.as_ref().map(|(tekst, _)| format!(" {tekst} ")),
         _ if app.kopiert.is_some() => Some(" kopiert ".to_string()),
@@ -174,33 +169,6 @@ pub(super) fn tegn_bilde(buf: &mut Buffer, område: Rect, bilde: &[Linje]) {
                 break;
             }
             x = buf.set_stringn(x, y, &bit.tekst, (område.right() - x) as usize, stil(bit.stil)).0;
-        }
-    }
-}
-
-/// Rutene i vinduet som ingen pane dekker, er strekene tmux legger mellom
-/// panene. Tegnet i hver rute avhenger av hvilke naboer som også er strek, så
-/// kryss og hjørner blir riktige.
-pub(super) fn tegn_linjer(buf: &mut Buffer, app: &App, bokser: &[Boks], lyse: &[&Boks]) {
-    let Some(oppsett) = app.oppsett() else { return };
-    let v = app.visning;
-    let (bredde, høyde) = (oppsett.bredde.min(v.width), oppsett.høyde.min(v.height));
-    let inni = |r: Rect, x: u16, y: u16| (r.left()..r.right()).contains(&x) && (r.top()..r.bottom()).contains(&y);
-    let dekket = |x: u16, y: u16| bokser.iter().any(|b| inni(b.innhold, v.x + x, v.y + y));
-    let strek = |x: i32, y: i32| x >= 0 && y >= 0 && x < bredde as i32 && y < høyde as i32 && !dekket(x as u16, y as u16);
-    for y in 0..høyde {
-        for x in 0..bredde {
-            if dekket(x, y) {
-                continue;
-            }
-            let (xi, yi) = (x as i32, y as i32);
-            let tegn = rammetegn(strek(xi, yi - 1), strek(xi, yi + 1), strek(xi - 1, yi), strek(xi + 1, yi));
-            let ved_lys = lyse.iter().map(|b| b.innhold).any(|a| {
-                let (x, y) = (v.x + x, v.y + y);
-                x + 1 >= a.x && x <= a.right() && y + 1 >= a.y && y <= a.bottom()
-            });
-            let stil = if ved_lys { VANLIG } else { SVAK };
-            buf.set_string(v.x + x, v.y + y, tegn, stil);
         }
     }
 }
