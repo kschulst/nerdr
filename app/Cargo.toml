@@ -1,0 +1,14 @@
+[package]
+name = "nerdr-app"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures = "0.3"
+# Shaders compile at start, so building needs no Metal toolchain from Xcode.
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "runtime_shaders"] }
+nerdr-core-protocol = { path = "../core/crates/protocol" }
+nerdr-kjerne = { path = "../kjerne" }
+serde_json = "1"

@@ -1,5 +1,7 @@
 [workspace]
-members = ["kjerne", "tui", "core/crates/*"]
+members = ["kjerne", "tui", "app", "core/crates/*"]
+# GPUI tar lang tid å bygge, så `cargo test` og `cargo build` i roten tar ikke appen.
+default-members = ["kjerne", "tui", "core/crates/nerdr-core", "core/crates/protocol", "core/crates/ghostty-sys"]
 resolver = "3"
 
 [workspace.package]
