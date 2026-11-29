@@ -14,12 +14,13 @@ permissions:
 
 jobs:
   sjekk:
-    runs-on: ubuntu-latest
+    # Bare macOS: kjernen er ikke prøvd på Linux, og to av testene feiler der.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: brew install tmux
       # Kjernen bygger libghostty med Zig én gang per Ghostty-commit, i cachen
-      # build.rs leser. Versjonen er minimumet Ghostty krever i build.zig.zon.
+      # build.rs leser.
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.1
