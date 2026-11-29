@@ -1,5 +1,6 @@
-# Bygger nerdr og nerdr-core, med skillen, for macOS og Linux når en tag som v1.0.0 pushes,
-# og legger dem i samme pakke i en GitHub-release. scripts/installer.sh henter dem derfra.
+# Bygger nerdr og nerdr-core for macOS når en tag som v1.0.0 pushes, og legger
+# dem med skillen i samme pakke i en GitHub-release. scripts/installer.sh henter
+# dem derfra. Linux er med igjen når kjernen er prøvd der, se core/docs/design.md.
 #
 # Releasen er et utkast til alle binærene er lastet opp, så installer.sh aldri
 # finner en siste release uten dem. Scriptene legges ved, så de som hentes fra
@@ -41,8 +42,6 @@ jobs:
             os: macos-latest
           - target: x86_64-apple-darwin
             os: macos-latest
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
