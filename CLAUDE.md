@@ -15,23 +15,8 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
   (`samtaler`), repoet og branchen (`git`) og å starte en Claude (`start`).
 - `tui/` er binæren. `main.rs` har argumentene, hendelsene og svartypene,
   `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
-  etter hva som utløser dem: `hendelser.rs` svarene og varslene fra kjernen,
-  `vindu.rs` terminalen som vises og fanene, `tast.rs` tastene og kopimodus,
-  `mus.rs` musen, `liste.rs` rekkefølgen i lista og `handling.rs` handlingene
-  og nye Claude-er. `agent.rs` er hva et kort i agentlista er, `kommandoer.rs` `liste`, `samtaler` og
-  `ny`, `ny.rs` mappevelgeren, `handlinger.rs` handlingene bak `:`,
-  `utseende.rs` valgene i innstillingene, `innstillinger.rs` fila de og
-  bredden på lista lagres i, og `palett.rs` fargene til terminalen, som
-  markeringen og tonene blandes av. `taster.rs` er prefikset og tastene og
-  musen som hendelser til kjernen, `historikk.rs` radene over skjermen fra
-  `terminal.scrollback`, `markering.rs` og `kopimodus.rs` det som kopieres,
-  `rydd.rs` sesjoner med bare skall igjen, `bokser.rs` hvor panen tegnes og
-  `omverden.rs` det `App` gjør utenfor seg selv, med en falsk i testene.
-- `tegn.rs` er tegningen, delt etter flate: `tegn/liste.rs` agentlista,
-  `tegn/kort.rs` kortene og overskriftene, `tegn/faner.rs` fanene,
-  `tegn/knapper.rs` knappene og hintet, `tegn/pane.rs` panene og rammene,
-  `tegn/popup.rs` popupene og søkemenyene, `tegn/stil.rs` fargene og stilene,
-  og `tegn/treff.rs` hva musen står over (`Mål`).
+  etter hva som utløser dem. `tegn.rs` er tegningen, delt etter flate i
+  `tegn/`. Resten er én fil per tema, og `//!` øverst sier hva den har.
 
 ## Begreper
 
@@ -78,4 +63,4 @@ ingen tilstand, aldri en feil.
 - `~/.claude/projects/<mappe>/<id>.jsonl`: `custom-title`, `ai-title`,
   `last-prompt` og `cwd` skrives på nytt nær slutten etter hver tur, så bare de
   siste 256 KB leses.
-- Panetittelen er oppgaven, etter tegnet foran (`✳ Fiks testene`).
+- Tittelen er oppgaven, etter tegnet foran (`✳ Fiks testene`).

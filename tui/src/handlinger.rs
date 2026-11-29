@@ -113,8 +113,8 @@ mod tester {
     #[test]
     fn utseendet_som_er_valgt_står_som_valgt() {
         let h = Handlinger::ny("C-b", &Utseende::ny(Rammer::Linjer));
-        let linjer = h.alle.iter().find(|k| k.navn == "paner med linjer").unwrap();
+        let linjer = h.alle.iter().find(|k| k.navn == "terminalen med linjer").unwrap();
         assert_eq!(linjer.tast, "✓");
-        assert_eq!(h.alle.iter().find(|k| k.navn == "paner i bokser").unwrap().tast, "");
+        assert_eq!(h.alle.iter().find(|k| k.navn == "terminalen i boks").unwrap().tast, "");
     }
 }
