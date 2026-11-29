@@ -107,8 +107,10 @@ pub(crate) struct App {
     /// Terminalen som vises til høyre, og som nerdr er koblet til.
     pub(crate) vist: Option<String>,
     pub(crate) forrige_vindu: Option<String>,
-    /// Skjermen til `vist`, slik kjernen sender den.
-    pub(crate) skjerm_fra_kjernen: Screen,
+    /// Skjermene til terminalene nerdr er koblet til, slik kjernen sender dem.
+    /// nerdr kobler ikke fra en terminal den har vist, fordi kjernen ikke
+    /// sender skjermen på nytt når samme tilkobling kobler til igjen.
+    pub(crate) skjermer: HashMap<String, Screen>,
     /// Det samme som linjer med stil, til markeringen og kopimodus.
     pub(crate) bilde: Vec<Linje>,
     /// Tilstanden til terminalen som vises.
@@ -170,7 +172,7 @@ impl App {
             liste_følger: true,
             vist: None,
             forrige_vindu: None,
-            skjerm_fra_kjernen: Screen::default(),
+            skjermer: HashMap::new(),
             bilde: Vec::new(),
             aktiv_pane: AktivPane::default(),
             fokus: Fokus::Liste,

@@ -93,7 +93,7 @@ fn tittelen_blir_oppgaven_på_kortet() {
 }
 
 #[test]
-fn den_valgte_kobles_til_som_observatør_og_forrige_fra() {
+fn den_valgte_kobles_til_som_observatør_én_gang() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Idle);
     p.claude("t2", State::Working);
@@ -106,8 +106,11 @@ fn den_valgte_kobles_til_som_observatør_og_forrige_fra() {
     p.app.bla(-1);
     assert_eq!(
         p.kalt().into_iter().filter(|(m, _)| m.ends_with("tach")).collect::<Vec<_>>(),
-        [("terminal.detach", json!({ "id": "t1" })), ("terminal.attach", json!({ "id": "t2", "role": "observe" }))]
+        [("terminal.attach", json!({ "id": "t2", "role": "observe" }))]
     );
+    // Tilbake til t1 er den fortsatt koblet til.
+    p.app.bla(1);
+    assert!(p.kalt().iter().all(|(m, _)| !m.ends_with("tach")));
 }
 
 #[test]
@@ -116,13 +119,18 @@ fn skjermen_til_den_som_vises_tegnes_og_andre_hoppes_over() {
     p.claude("t1", State::Working);
     p.claude("t2", State::Idle);
     assert_eq!(p.app.vist.as_deref(), Some("t1"));
-    assert!(!p.varsel("terminal.screen", skjerm("t2", "annen")));
+    assert!(!p.varsel("terminal.screen", skjerm("t2", "annen")), "ikke koblet til");
     assert!(p.varsel("terminal.screen", skjerm("t1", "hei fra claude")));
     assert_eq!(p.app.bilde[0][0].tekst, "hei fra claude");
     assert!(p.skjerm().iter().any(|l| l.contains("hei fra claude")));
     // Byttes terminal, er skjermen til den forrige borte til den nye sender sin.
     p.app.bla(1);
     assert!(p.app.bilde.is_empty());
+    assert!(p.varsel("terminal.screen", skjerm("t2", "annen")));
+    assert!(!p.varsel("terminal.screen", skjerm("t1", "hei fra claude")), "tas vare på, men tegnes ikke");
+    // Tilbake har nerdr skjermen fra før, uten å koble til på nytt.
+    p.app.bla(-1);
+    assert_eq!(p.app.bilde[0][0].tekst, "hei fra claude");
 }
 
 #[test]

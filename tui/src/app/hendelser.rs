@@ -100,6 +100,7 @@ impl App {
             "events.removed" => {
                 let Some(e) = les::<IdParams>(params) else { return false };
                 self.rå.retain(|t| t.id != e.id);
+                self.skjermer.remove(&e.id);
                 self.stoppet.remove(&e.id);
                 self.samtaler.remove(&e.id);
             }
@@ -148,17 +149,23 @@ impl App {
         }
     }
 
-    /// Bare skjermen til terminalen som vises, tegnes. En skjerm for en annen
-    /// er fra før nerdr koblet fra den.
+    /// Skjermene til terminaler som ikke vises, tas vare på, men tegnes ikke.
     fn ny_skjerm(&mut self, skjerm: ScreenParams) -> bool {
-        if self.vist.as_deref() != Some(skjerm.id.as_str()) {
+        let id = skjerm.id.clone();
+        let Some(gammel) = self.skjermer.get_mut(&id) else { return false };
+        gammel.apply(skjerm);
+        if self.vist.as_ref() != Some(&id) {
             return false;
         }
-        self.skjerm_fra_kjernen.apply(skjerm);
-        self.bilde = bilde::fra_skjerm(&self.skjerm_fra_kjernen);
-        let m = self.skjerm_fra_kjernen.cursor;
-        self.aktiv_pane.markør = m.visible.then_some((m.x, m.y));
+        self.les_bilde();
         true
+    }
+
+    /// Linjene og markøren til terminalen som vises.
+    pub(crate) fn les_bilde(&mut self) {
+        let skjerm = self.vist.as_ref().and_then(|id| self.skjermer.get(id));
+        self.bilde = skjerm.map(bilde::fra_skjerm).unwrap_or_default();
+        self.aktiv_pane.markør = skjerm.map(|s| s.cursor).filter(|m| m.visible).map(|m| (m.x, m.y));
     }
 
     fn slå_opp_samtale(&mut self, id: &str) {
