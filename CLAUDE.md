@@ -1,18 +1,18 @@
 # nerdr
 
 TUI og kommandoer for Claude-sesjoner. nerdr kjører ikke Claude selv.
-nerdr-core (eget repo, `../nerdr-core-v1`) eier terminalene og holder dem i live,
+nerdr-core i `core/` eier terminalene og holder dem i live,
 og nerdr kobler seg til som en klient over en Unix-socket med JSON-RPC.
 tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
 
 ## Oppbygning
 
+- `core/` er nerdr-core. Den er på engelsk og har sin egen `CLAUDE.md` og
+  `docs/design.md`. Første bygg trenger Zig og `core/scripts/fetch-ghostty.sh`.
 - `kjerne/` vet ikke hvordan noe vises: tilkoblingen til nerdr-core
   (`kobling`), terminalene slik nerdr ser dem (`terminaler`), registeret
   (`register`), hva som venter på deg (`merke`), tidligere samtaler
   (`samtaler`), repoet og branchen (`git`) og å starte en Claude (`start`).
-  Begge crates har protokollen til nerdr-core som sti-avhengighet, så repoene
-  må ligge ved siden av hverandre.
 - `tui/` er binæren. `main.rs` har argumentene, hendelsene og svartypene,
   `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
   etter hva som utløser dem: `hendelser.rs` svarene og varslene fra kjernen,

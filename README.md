@@ -268,14 +268,12 @@ fjernes fra skallets oppstartsfil.
 
 ## Bygge fra kildekoden
 
-Krever Rust 1.85 eller nyere. `nerdr-core` er et eget repo og trenger Zig for
-å bygge Ghostty, se `CLAUDE.md` der. `nerdr` har kjernens protokoll som
-sti-avhengighet, så repoene må ligge ved siden av hverandre som
-`nerdr-core-v1` og `nerdr`.
+Krever Rust 1.85 eller nyere, og Zig for å bygge Ghostty til `nerdr-core`
+(versjonen står i `core/CLAUDE.md`).
 
 ```
-cargo build --release --manifest-path nerdr-core-v1/Cargo.toml
-cargo build --release --manifest-path nerdr/Cargo.toml
+core/scripts/fetch-ghostty.sh
+cargo build --release
 ```
 
 Legg `nerdr` og `nerdr-core` fra `target/release` i samme mappe i `PATH`, eller
