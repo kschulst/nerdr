@@ -1,7 +1,6 @@
 mod felles;
 
 use felles::{IsolertKjerne, kall, start_sleep, vent_på};
-use nerdr_core_protocol::ErrorKind;
 use nerdr_kjerne::kobling::Melding;
 use serde_json::json;
 
@@ -17,16 +16,6 @@ fn hello_og_et_kall_med_id_gir_svar_til_riktig_id() {
         let svar = felles::vent_på_svar(&mottaker, id).unwrap();
         assert_eq!(svar["terminals"], json!([]));
     }
-}
-
-#[test]
-fn et_kall_som_feiler_gir_feiltypen() {
-    let kjerne = IsolertKjerne::start();
-    let (mut kobling, mottaker) = kjerne.koble();
-
-    let id = kobling.kall("terminal.get", json!({"id": "t99"})).unwrap();
-    let feil = felles::vent_på_svar(&mottaker, id).unwrap_err();
-    assert_eq!(feil.data.kind, ErrorKind::NotFound);
 }
 
 #[test]

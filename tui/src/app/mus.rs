@@ -113,7 +113,7 @@ impl App {
                 true
             }
             Mål::Fane(id) => {
-                self.vis_vindu(id);
+                self.vis_fane(id);
                 true
             }
             Mål::NyFane => {

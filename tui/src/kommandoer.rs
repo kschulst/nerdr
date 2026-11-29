@@ -127,7 +127,7 @@ pub fn ny(mappe: Option<&str>, valg: start::Valg, som_json: bool) -> io::Result<
     let params = json!({
         "command": start::kommando(valg),
         "cwd": mappe,
-        "labels": start::etiketter(),
+        "labels": start::etiketter(true),
         "session_name": valg.navn.map_or_else(|| start::sesjonsnavn(&mappe), String::from),
         "env": start::miljø(),
     });

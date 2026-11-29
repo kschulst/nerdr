@@ -30,7 +30,7 @@ fn kortet_du_er_inne_i_blir_ikke_ledig_før_du_er_ute() {
     // Kjernen har ikke meldt noe siden du gikk ut, og tilstanden kan være
     // eldre enn prompten du sendte.
     assert_eq!(del(&p, "t1"), Del::Aktive);
-    p.app.forlatt_siden = Some(for_lenge_siden(std::time::Duration::from_secs(3)));
+    p.app.forlatt.as_mut().unwrap().2 = for_lenge_siden(std::time::Duration::from_secs(3));
     assert!(p.app.tikk());
     assert_eq!(del(&p, "t1"), Del::Ledige);
 }
@@ -96,7 +96,7 @@ fn en_ny_ulest_havner_øverst_blant_de_aktive() {
     p.tast("Enter");
     p.tast("C-b");
     p.tast("w");
-    p.app.forlatt_siden = Some(for_lenge_siden(std::time::Duration::from_secs(3)));
+    p.app.forlatt.as_mut().unwrap().2 = for_lenge_siden(std::time::Duration::from_secs(3));
     p.app.tikk();
     p.claude_ved("t1", State::Idle, nå + 9000);
     assert_eq!(p.app.rader().iter().filter_map(|r| match r {

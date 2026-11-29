@@ -190,11 +190,7 @@ fn tegn_rad(buf: &mut Buffer, område: Rect, y: u16, rad: &Row) {
     for run in &rad.runs {
         let bredde = u16::from(run.width.max(1));
         let stil = stil(&run.style);
-        let tegn = match run.cluster {
-            true => vec![run.text.as_str()],
-            false => run.text.char_indices().map(|(i, c)| &run.text[i..i + c.len_utf8()]).collect(),
-        };
-        for celle in tegn {
+        for celle in markering::celler(&run.text, run.cluster) {
             if x + bredde > område.right() {
                 return;
             }

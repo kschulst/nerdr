@@ -78,15 +78,13 @@ pub(crate) struct App {
     /// stående der i delen til du går ut, så kortet ikke flytter seg for hver
     /// melding.
     pub(crate) låst: Option<(String, Plassering)>,
-    /// Terminalen du sist gikk ut av, med plassen fra `låst`. Den holdes til
-    /// neste endring fra kjernen, fordi tilstanden nerdr har, kan være eldre
-    /// enn prompten du nettopp sendte.
-    pub(crate) forlatt: Option<(String, Plassering)>,
+    /// Terminalen du sist gikk ut av, med plassen fra `låst` og når du gikk
+    /// ut. Den holdes til neste endring fra kjernen, fordi tilstanden nerdr
+    /// har, kan være eldre enn prompten du nettopp sendte.
+    pub(crate) forlatt: Option<(String, Plassering, Instant)>,
     /// Da repoene og branchene sist ble lest. Kjernen sier ikke fra når en
     /// branch byttes.
     pub(crate) repoer_lest: Instant,
-    /// Da `forlatt` ble satt.
-    pub(crate) forlatt_siden: Option<Instant>,
     /// Da en sesjon nerdr har startet, ble stående med bare skall.
     pub(crate) bare_skall_siden: HashMap<String, Instant>,
     /// Prosjektene som er brettet sammen, når lista er ordnet etter mappe.
@@ -110,25 +108,22 @@ pub(crate) struct App {
     pub(crate) liste_følger: bool,
     /// Terminalen som vises til høyre, og som nerdr er koblet til.
     pub(crate) vist: Option<String>,
-    pub(crate) forrige_vindu: Option<String>,
+    pub(crate) forrige_fane: Option<String>,
     /// Terminalen nerdr er koblet til som `control`. Er det en annen enn
     /// `vist`, er `terminal.detach` på vei.
     pub(crate) festet: Option<String>,
     /// Terminalen og størrelsen nerdr sist ba om, så en tegning med samme boks
     /// ikke gir et nytt kall.
     pub(crate) sendt_størrelse: Option<(String, (u16, u16))>,
-    /// Formen på markøren nerdr sist ba terminalen om.
     pub(crate) markørform: SetCursorStyle,
     /// Vertsterminalen har fokus. Terminalen som vises, har det da også, og
     /// det er det som gir nerdr ledelsen over størrelsen.
     pub(crate) vert_fokus: bool,
-    /// Tilstanden til terminalen som vises.
     pub(crate) aktiv_pane: AktivPane,
 
     pub(crate) fokus: Fokus,
     pub(crate) prefiks: crate::taster::Prefiks,
     pub(crate) utseende: Utseende,
-    /// Hjelp, innstillinger, spørsmål, handlinger eller mappevelger.
     pub(crate) popup: Option<Popup>,
     /// Prefikset er trykket, og neste tast er en kommando.
     pub(crate) etter_prefiks: bool,
@@ -170,7 +165,6 @@ impl App {
             låst: None,
             forlatt: None,
             repoer_lest: Instant::now(),
-            forlatt_siden: None,
             bare_skall_siden: HashMap::new(),
             brettet: HashSet::new(),
             valgt: None,
@@ -182,7 +176,7 @@ impl App {
             liste_rull: 0,
             liste_følger: true,
             vist: None,
-            forrige_vindu: None,
+            forrige_fane: None,
             festet: None,
             sendt_størrelse: None,
             markørform: SetCursorStyle::DefaultUserShape,
@@ -315,12 +309,11 @@ impl App {
             self.beskjed = None;
             tegne = true;
         }
-        if self.forlatt_siden.is_some_and(|t| t.elapsed() >= FORLATT_MAKS) {
+        if self.forlatt.as_ref().is_some_and(|(.., siden)| siden.elapsed() >= FORLATT_MAKS) {
             self.forlatt = None;
-            self.forlatt_siden = None;
             tegne = true;
         }
-        if self.rydd_skall() {
+        if self.rydd() {
             tegne = true;
         }
         if self.ferdig_med_å_starte() {

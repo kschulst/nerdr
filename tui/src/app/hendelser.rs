@@ -36,25 +36,23 @@ impl App {
 
     fn svar(&mut self, id: u64, svar: Result<Value, RpcError>) -> bool {
         let Some(hva) = self.venter.remove(&id) else { return false };
-        let verdi = match svar {
-            Ok(verdi) => verdi,
-            Err(feil) if feil.data.kind == ErrorKind::UnsafePaste && matches!(hva, Svar::Limt { .. }) => {
-                if let Svar::Limt { id, tekst } = hva {
-                    self.spør_om_innliming(id, tekst);
-                }
+        let verdi = match (svar, &hva) {
+            (Ok(verdi), _) => verdi,
+            (Err(feil), Svar::Limt { id, tekst }) if feil.data.kind == ErrorKind::UnsafePaste => {
+                self.spør_om_innliming(id.clone(), tekst.clone());
                 return true;
             }
             // Radene hentes igjen neste gang de trengs.
-            Err(_) if matches!(hva, Svar::Historikk { .. }) => return false,
-            Err(feil) if matches!(hva, Svar::NyttNavn) => {
+            (Err(_), Svar::Historikk { .. }) => return false,
+            (Err(feil), Svar::NyttNavn) => {
                 self.navnet_ble_ikke_tatt_imot(&feil);
                 return true;
             }
-            Err(feil) if matches!(hva, Svar::Abonnert) => {
+            (Err(feil), Svar::Abonnert) => {
                 self.ferdig = Some(format!("fikk ikke lista over terminaler: {}", feil.message));
                 return false;
             }
-            Err(feil) => {
+            (Err(feil), _) => {
                 self.beskjed = Some((feil.message, Instant::now()));
                 return true;
             }
@@ -83,7 +81,7 @@ impl App {
                 let id = startet.id.clone();
                 self.sett_inn(startet);
                 self.oppdater_lista();
-                self.vis_vindu(id);
+                self.vis_fane(id);
                 self.bytt_fokus(Fokus::Pane);
                 true
             }
@@ -190,7 +188,7 @@ impl App {
             "events.status" => {
                 let Some(e) = les::<StatusEvent>(params) else { return false };
                 self.endre(&e.id, |t| t.status = e.status.clone());
-                if self.forlatt.as_ref().is_some_and(|(id, _)| *id == e.id) {
+                if self.forlatt.as_ref().is_some_and(|(id, ..)| *id == e.id) {
                     self.forlatt = None;
                 }
                 if !self.samtaler.contains_key(&e.id) {
@@ -336,24 +334,8 @@ impl App {
         self.repoer_lest = Instant::now();
     }
 
-    /// Terminalene nerdr har startet, der Claude avsluttet uten feil, har ikke
-    /// mer å vise.
-    fn rydd(&mut self) {
-        let ferdige: Vec<String> = self
-            .terminaler
-            .iter()
-            .filter(|t| t.fra_nerdr && t.avsluttet.as_ref().is_some_and(|e| e.code == Some(0)))
-            .map(|t| t.id.clone())
-            .filter(|id| !self.stoppet.contains(id))
-            .collect();
-        for id in ferdige {
-            self.stopp(&id);
-        }
-        self.rydd_skall();
-    }
-
-    /// Stopper sesjonene som har stått med bare skall en stund. Sier om noe ble stoppet.
-    pub(crate) fn rydd_skall(&mut self) -> bool {
+    /// Stopper det `rydd::ryddes` peker ut. Sier om noe ble stoppet.
+    pub(crate) fn rydd(&mut self) -> bool {
         let ider = rydd::ryddes(&self.terminaler, &self.stoppet, &mut self.bare_skall_siden, Instant::now());
         for id in &ider {
             self.stopp(id);

@@ -65,7 +65,7 @@ fn c_starter_et_skall_i_mappa_og_sesjonen_og_går_inn_i_det() {
 fn fra_lista_går_du_inn_i_claude_fanen() {
     let mut p = med_claude();
     p.start_terminal(fane("t2", "a", "zsh"));
-    p.app.vis_vindu("t2".into());
+    p.app.vis_fane("t2".into());
     p.app.bytt_fokus(Fokus::Liste);
     p.tast("Enter");
     assert_eq!(p.app.vist.as_deref(), Some("t1"));
@@ -87,7 +87,7 @@ fn og_på_den_siste_fanen_stopper_sesjonen_og_kortet_forsvinner() {
 fn og_på_en_fane_blant_flere_stopper_bare_den() {
     let mut p = med_claude();
     p.start_terminal(fane("t2", "a", "zsh"));
-    p.app.vis_vindu("t2".into());
+    p.app.vis_fane("t2".into());
     p.tast("C-b");
     p.tast("&");
     assert_eq!(p.app.spørsmål().unwrap().spørsmål, "lukke fanen?");
@@ -108,6 +108,15 @@ fn kryss_på_kortet_stopper_alle_terminalene_og_sier_hva_som_kjører() {
     p.app.lukk_sesjon(&t);
     assert_eq!(stoppes(&p), Some(vec!["t1".into(), "t2".into(), "t3".into()]));
     assert!(p.app.spørsmål().unwrap().hva.ends_with("Kjører også: nvim."));
+}
+
+#[test]
+fn spørsmålet_om_å_lukke_sesjonen_nevner_oppgaven() {
+    let mut p = med_claude();
+    p.varsel("events.title", json!({ "id": "t1", "title": "✳ Lukk meg" }));
+    let t = p.app.agent_terminaler[0].clone();
+    p.app.lukk_sesjon(&t);
+    assert_eq!(p.app.spørsmål().unwrap().hva, "«Lukk meg».");
 }
 
 #[test]

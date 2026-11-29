@@ -271,24 +271,23 @@ mod tester {
         assert_eq!(fra_kjernen_uten(&k).claude(Some(&samtale)).endret, 1_700_000_000_000);
     }
 
+    /// Tom `forgrunn` er en terminal uten kjent forgrunnsprosess.
+    fn med_forgrunn(forgrunn: &str, etiketter: &[(&str, &str)]) -> Terminal {
+        let mut k = kjerne_terminal(etiketter);
+        k.foreground = (!forgrunn.is_empty()).then(|| Process { pid: 1, name: forgrunn.into() });
+        fra_kjernen_uten(&k)
+    }
+
     #[test]
     fn skall_også_når_det_er_et_innloggingsskall() {
-        let med = |navn: &str| {
-            let mut k = kjerne_terminal(&[]);
-            k.foreground = Some(Process { pid: 1, name: navn.into() });
-            fra_kjernen_uten(&k)
-        };
+        let med = |navn: &str| med_forgrunn(navn, &[]);
         assert!(med("zsh").bare_skall() && med("-zsh").bare_skall());
         assert!(!med("nvim").bare_skall() && !med("claude").bare_skall());
     }
 
     #[test]
     fn fanen_til_en_claude_heter_claude_selv_når_skallet_står_i_forgrunnen() {
-        let med = |forgrunn: &str, etiketter: &[(&str, &str)]| {
-            let mut k = kjerne_terminal(etiketter);
-            k.foreground = (!forgrunn.is_empty()).then(|| Process { pid: 1, name: forgrunn.into() });
-            fra_kjernen_uten(&k)
-        };
+        let med = med_forgrunn;
         assert_eq!(med("zsh", &[(CLAUDE, "1")]).fanenavn(), "claude");
         assert_eq!(med("-zsh", &[]).fanenavn(), "zsh");
         assert_eq!(med("nvim", &[]).fanenavn(), "nvim");
@@ -297,11 +296,7 @@ mod tester {
 
     #[test]
     fn et_program_kjører_bare_når_forgrunnen_er_kjent_og_ikke_et_skall() {
-        let med = |forgrunn: &str| {
-            let mut k = kjerne_terminal(&[]);
-            k.foreground = (!forgrunn.is_empty()).then(|| Process { pid: 1, name: forgrunn.into() });
-            fra_kjernen_uten(&k)
-        };
+        let med = |forgrunn: &str| med_forgrunn(forgrunn, &[]);
         assert!(med("nvim").kjører_program());
         assert!(!med("-zsh").kjører_program() && !med("").kjører_program());
         let mut ferdig = med("nvim");

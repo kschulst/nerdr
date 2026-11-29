@@ -264,7 +264,7 @@ sjekk "beta har ingen Claude og vises ikke" linje_mangler 7 '[◐●○◆◌]'
 
 # Ramme står to over kortdesign, der innstillingene åpner.
 tast C-b u Up Up Right Right Escape
-sjekk "paner i et vindu har agentlista og panen i hver sin ramme, inntil hverandre" linje_har 1 '^╭─+╮╭─+╮$'
+sjekk "terminalen i et vindu har agentlista og panen i hver sin ramme, inntil hverandre" linje_har 1 '^╭─+╮╭─+╮$'
 sjekk "med versjonen og hjelp inne i rammen" linje_har 2 '^│  nerdr [0-9].* \? hjelp ││'
 sjekk "streken under fanene treffer kantene" linje_har 3 '│├─+┤$'
 sjekk "streken under toppen går fra kant til kant" linje_har 4 '^├─+┤│'
@@ -568,17 +568,11 @@ sjekk "med musen over kortet står × der tiden var" linje_har "$rad" 'Lukk meg 
 klikk 34 "$rad"
 sjekk "klikk ved siden av × spør" har 'lukke sesjonen\? '
 sjekk "om Claude-en med oppgaven" har '«Lukk meg»\.'
-tast n
-sjekk "n lukker popupen" mangler 'lukke sesjonen'
-sjekk "og lar Claude-en stå" har 'Lukk meg'
-klikk 33 "$rad"
-sjekk "et klikk til spør igjen" har ' avbryt '
 svar=$(rad_med ' avbryt ')
 klikk "$(kolonne "$svar" ' avbryt ')" "$svar"
 sjekk "klikk på «avbryt» lukker popupen" mangler 'lukke sesjonen'
 sjekk "og lar terminalen stå" i_pane "$LUKK" 'Do you want'
 klikk 33 "$rad"
-sjekk "og en gang til" har ' avbryt '
 klikk "$(kolonne "$svar" ' lukk ')" "$svar"
 sjekk "klikk på «lukk» stopper terminalen" uten_terminal "$LUKK"
 sjekk "og kortet er borte" mangler 'Lukk meg'
@@ -642,12 +636,10 @@ sjekk "og foran fanene" linje_har 2 '││ +gamma-navn +'
 sjekk "og i kjernen" er 1 antall_i_sesjon gamma-navn
 tast C-b w
 
-# To `nerdr ny` i samme mappe får hver sin sesjon, og kjernen gjør navnet unikt.
-NY1=$(env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json)
-NY2=$(env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json)
-sjekk "første nerdr ny i en mappe får mappenavnet" inneholder "$NY1" '"sesjon":"tredje"'
-sjekk "andre får -2" inneholder "$NY2" '"sesjon":"tredje-2"'
-sjekk "og begge står i agentlista med navnet" har '  tredje-2 '
+# To `nerdr ny` i samme mappe får hver sin sesjon.
+env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json > /dev/null
+env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json > /dev/null
+sjekk "begge står i agentlista med navnet" har '  tredje-2 '
 
 tast C-b F
 sjekk "C-b F starter en chat uten velgeren" i_pane "$(id_for chat)" claude

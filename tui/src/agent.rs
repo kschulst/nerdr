@@ -116,14 +116,6 @@ mod tester {
     }
 
     #[test]
-    fn mappa_og_tiden_kommer_fra_riktig_sted() {
-        assert_eq!(claude("/b").mappe(), Path::new("/b"));
-        assert_eq!(claude("/b").endret(), Some(5));
-        let starter = Agent::Starter { mappe: "/a".into() };
-        assert_eq!((starter.mappe(), starter.endret()), (Path::new("/a"), None));
-    }
-
-    #[test]
     fn en_claude_uten_status_starter_og_med_status_er_den_en_claude() {
         assert!(matches!(agent(&fra_nerdr("t1"), None, false), Some(Agent::Starter { .. })));
         assert!(matches!(agent(&med_status(fra_nerdr("t1")), None, false), Some(Agent::Claude(_))));

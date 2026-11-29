@@ -1,9 +1,6 @@
 //! Å starte en Claude i kjernen: kommandoen, etikettene, navnet på sesjonen og
 //! miljøet. Med en sesjon hver hører terminalene du lager ved siden av en
 //! Claude, til den, og ikke til alle som jobber i samme mappe.
-//!
-//! Kommandoen går gjennom et innlogget, interaktivt skall, så en
-//! `claude`-funksjon i oppstartsfila blir med.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -50,8 +47,11 @@ pub struct Valg<'a> {
 /// oppstartsfila, så en `claude`-funksjon der virker, og argumentene når
 /// `claude` som `"$@"` uten å siteres.
 pub fn kommando(valg: Valg) -> Vec<String> {
-    let skall = env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    kommando_med(&skall, valg)
+    kommando_med(&skall(), valg)
+}
+
+fn skall() -> String {
+    env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into())
 }
 
 fn kommando_med(skall: &str, valg: Valg) -> Vec<String> {
@@ -67,20 +67,19 @@ fn kommando_med(skall: &str, valg: Valg) -> Vec<String> {
     ut
 }
 
-/// Etikettene på en terminal nerdr starter for en Claude.
-pub fn etiketter() -> BTreeMap<String, String> {
-    BTreeMap::from([(terminaler::STARTET.into(), "1".into()), (terminaler::CLAUDE.into(), "1".into())])
+/// Etikettene på en terminal nerdr starter, for en Claude eller for en
+/// fane med bare et skall.
+pub fn etiketter(claude: bool) -> BTreeMap<String, String> {
+    let mut etiketter = BTreeMap::from([(terminaler::STARTET.into(), "1".into())]);
+    if claude {
+        etiketter.insert(terminaler::CLAUDE.into(), "1".into());
+    }
+    etiketter
 }
 
 /// Argumentene til `terminal.start` for en fane med et vanlig skall.
 pub fn skallkommando() -> Vec<String> {
-    let skall = env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    vec![skall, "-l".into()]
-}
-
-/// En fane er startet av nerdr, men er ikke en Claude.
-pub fn skalletiketter() -> BTreeMap<String, String> {
-    BTreeMap::from([(terminaler::STARTET.into(), "1".into())])
+    vec![skall(), "-l".into()]
 }
 
 #[cfg(test)]
@@ -114,9 +113,9 @@ mod tester {
     }
 
     #[test]
-    fn en_claude_og_en_skallfane_er_startet_av_nerdr_og_bare_claude_er_claude() {
-        assert!(etiketter().contains_key(terminaler::STARTET) && etiketter().contains_key(terminaler::CLAUDE));
-        assert!(skalletiketter().contains_key(terminaler::STARTET) && !skalletiketter().contains_key(terminaler::CLAUDE));
-        assert_eq!(skallkommando()[1..], ["-l"]);
+    fn bare_etiketten_til_en_claude_gjør_terminalen_til_claude() {
+        assert!(etiketter(true).contains_key(terminaler::CLAUDE));
+        assert!(!etiketter(false).contains_key(terminaler::CLAUDE));
+        assert!(etiketter(false).contains_key(terminaler::STARTET));
     }
 }

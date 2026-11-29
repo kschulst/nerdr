@@ -3,7 +3,7 @@
 //! hendelser kan komme hele tiden mens kall går ut med id.
 
 use std::ffi::OsString;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -160,42 +160,23 @@ fn koble(socket: &Path) -> io::Result<(Kobling, Receiver<Melding>)> {
     ))
 }
 
-fn les(mut strøm: UnixStream, sender: Sender<Melding>) {
-    let mut leser = Leser::default();
-    let mut buffer = [0u8; 16 * 1024];
+fn les(strøm: UnixStream, sender: Sender<Melding>) {
+    let mut leser = BufReader::new(strøm);
+    let mut linje = Vec::new();
     let slutt = loop {
-        match strøm.read(&mut buffer) {
+        linje.clear();
+        match leser.read_until(b'\n', &mut linje) {
             Ok(0) => break "Kjernen lukket tilkoblingen".to_string(),
-            Ok(n) => {
-                for melding in leser.mat(&buffer[..n]) {
-                    if sender.send(melding).is_err() {
-                        return;
-                    }
+            Ok(_) => {
+                linje.pop_if(|b| *b == b'\n');
+                if sender.send(tolk(&linje)).is_err() {
+                    return;
                 }
             }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => break format!("Leste ikke fra kjernen: {e}"),
         }
     };
     let _ = sender.send(Melding::Lukket(slutt));
-}
-
-/// Deler bytene fra kjernen i linjer, også når en linje kommer i flere lesinger.
-#[derive(Default)]
-struct Leser {
-    rest: Vec<u8>,
-}
-
-impl Leser {
-    fn mat(&mut self, bytes: &[u8]) -> Vec<Melding> {
-        self.rest.extend_from_slice(bytes);
-        let mut meldinger = Vec::new();
-        while let Some(slutt) = self.rest.iter().position(|&b| b == b'\n') {
-            let linje: Vec<u8> = self.rest.drain(..=slutt).collect();
-            meldinger.push(tolk(&linje[..slutt]));
-        }
-        meldinger
-    }
 }
 
 fn tolk(linje: &[u8]) -> Melding {
@@ -275,17 +256,13 @@ mod tester {
     const SVAR: &str = r#"{"jsonrpc":"2.0","id":7,"result":{"x":1}}"#;
     const VARSEL: &str = r#"{"jsonrpc":"2.0","method":"events.bell","params":{"id":"t1"}}"#;
 
-    fn linjer(tekst: &[&str]) -> Vec<u8> {
-        tekst
-            .iter()
-            .flat_map(|l| format!("{l}\n").into_bytes())
-            .collect()
+    fn tolk_alle(linjer: &[&str]) -> Vec<Melding> {
+        linjer.iter().map(|l| tolk(l.as_bytes())).collect()
     }
 
     #[test]
     fn svar_og_varsler_om_hverandre_blir_hver_sin_melding() {
-        let mut leser = Leser::default();
-        let meldinger = leser.mat(&linjer(&[VARSEL, SVAR, VARSEL]));
+        let meldinger = tolk_alle(&[VARSEL, SVAR, VARSEL]);
         assert!(matches!(&meldinger[..], [
             Melding::Varsel(a),
             Melding::Svar { id: 7, svar: Ok(v) },
@@ -294,36 +271,9 @@ mod tester {
     }
 
     #[test]
-    fn en_linje_delt_over_to_lesinger_kommer_hel() {
-        let mut leser = Leser::default();
-        let (a, b) = SVAR.split_at(15);
-        assert!(leser.mat(a.as_bytes()).is_empty());
-        assert!(leser.mat(b.as_bytes()).is_empty());
-        let meldinger = leser.mat(b"\n");
-        assert!(matches!(
-            &meldinger[..],
-            [Melding::Svar { id: 7, svar: Ok(_) }]
-        ));
-    }
-
-    #[test]
-    fn en_delt_utf8_byte_midt_i_et_tegn_overlever() {
-        let linje =
-            r#"{"jsonrpc":"2.0","method":"events.title","params":{"id":"t1","title":"æøå"}}"#;
-        let bytes = linje.as_bytes();
-        let midt = linje.find('ø').unwrap() + 1;
-        let mut leser = Leser::default();
-        assert!(leser.mat(&bytes[..midt]).is_empty());
-        let mut resten = bytes[midt..].to_vec();
-        resten.push(b'\n');
-        let meldinger = leser.mat(&resten);
-        assert!(matches!(&meldinger[..], [Melding::Varsel(v)] if v.params["title"] == "æøå"));
-    }
-
-    #[test]
     fn feilsvar_beholder_id_og_feiltype() {
         let linje = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"ingen t9","data":{"kind":"not_found"}}}"#;
-        let meldinger = Leser::default().mat(&linjer(&[linje]));
+        let meldinger = tolk_alle(&[linje]);
         assert!(
             matches!(&meldinger[..], [Melding::Svar { id: 3, svar: Err(e) }]
             if e.data.kind == nerdr_core_protocol::ErrorKind::NotFound)
@@ -331,12 +281,12 @@ mod tester {
     }
 
     #[test]
-    fn en_ugyldig_linje_stopper_ikke_de_neste() {
-        let meldinger = Leser::default().mat(&linjer(&[
+    fn en_ugyldig_linje_gir_ugyldig_og_svar_uten_id_også() {
+        let meldinger = tolk_alle(&[
             "ikke json",
             r#"{"jsonrpc":"2.0","id":null,"result":{}}"#,
             SVAR,
-        ]));
+        ]);
         assert!(matches!(
             &meldinger[..],
             [

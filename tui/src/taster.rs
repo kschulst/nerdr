@@ -22,11 +22,11 @@ impl Default for Prefiks {
 impl Prefiks {
     /// Fra `NERDR_PREFIKS`, når den er satt til et prefiks nerdr kan bruke.
     pub fn fra_miljø() -> Option<Prefiks> {
-        Prefiks::fra_tmux(&std::env::var(PREFIKS_VARIABEL).ok()?)
+        Prefiks::fra_navn(&std::env::var(PREFIKS_VARIABEL).ok()?)
     }
 
     /// Fra navnet tmux bruker, som `C-b`, `M-a` eller `C-Space`.
-    pub fn fra_tmux(navn: &str) -> Option<Prefiks> {
+    pub fn fra_navn(navn: &str) -> Option<Prefiks> {
         let (mut ctrl, mut alt, mut rest) = (false, false, navn.trim());
         loop {
             if let Some(r) = rest.strip_prefix("C-") {
@@ -252,14 +252,14 @@ mod tester {
     }
 
     #[test]
-    fn prefiks_fra_tmux() {
-        let p = Prefiks::fra_tmux("C-a").unwrap();
+    fn prefiks_fra_navn() {
+        let p = Prefiks::fra_navn("C-a").unwrap();
         assert!(p.er(&KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL)));
         assert!(!p.er(&KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)));
         assert_eq!(p.navn(), "C-a");
-        assert_eq!(Prefiks::fra_tmux("C-Space").map(|p| p.navn()).as_deref(), Some("C-Space"));
-        assert_eq!(Prefiks::fra_tmux("`").map(|p| p.navn()).as_deref(), Some("`"));
-        assert_eq!(Prefiks::fra_tmux("F12"), None);
+        assert_eq!(Prefiks::fra_navn("C-Space").map(|p| p.navn()).as_deref(), Some("C-Space"));
+        assert_eq!(Prefiks::fra_navn("`").map(|p| p.navn()).as_deref(), Some("`"));
+        assert_eq!(Prefiks::fra_navn("F12"), None);
         assert_eq!(Prefiks::default().navn(), "C-b");
     }
 

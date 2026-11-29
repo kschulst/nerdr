@@ -63,7 +63,7 @@ fn kjernen_og_ikke_nerdr_gjør_et_sesjonsnavn_som_er_tatt_unikt() {
 fn en_feil_fra_kjernen_vises_som_beskjed() {
     let mut p = Prøve::ny();
     p.app.start_claude(PathBuf::from("/finnes/ikke/api"), None);
-    p.feil_på("terminal.start", "fant ikke claude");
+    p.feil_med("terminal.start", nerdr_core_protocol::ErrorKind::NotFound, "fant ikke claude");
     assert_eq!(p.app.beskjed.as_ref().map(|(t, _)| t.as_str()), Some("fant ikke claude"));
 }
 

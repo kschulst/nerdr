@@ -6,7 +6,6 @@ mod faner;
 mod hendelser;
 mod historikk;
 mod klikk;
-mod lukke;
 mod panen;
 mod plass;
 mod popup;
@@ -140,31 +139,21 @@ impl Prøve {
         self.svar_på("events.subscribe", liste);
     }
 
+    /// Id-en til det siste kallet til `metode` som ikke er besvart.
+    fn ubesvart(&self, metode: &str) -> Option<u64> {
+        let logg = self.logg.borrow();
+        logg.alle.iter().rev().find(|(id, m, _)| *m == metode && self.app.venter.contains_key(id)).map(|(id, ..)| *id)
+    }
+
     /// Svarer på det siste kallet til `metode` som ikke er besvart.
     pub fn svar_på(&mut self, metode: &str, svar: Value) {
-        let id = {
-            let logg = self.logg.borrow();
-            logg.alle.iter().rev().find(|(id, m, _)| *m == metode && self.app.venter.contains_key(id)).map(|(id, ..)| *id)
-        };
-        let id = id.unwrap_or_else(|| panic!("ingen ubesvart {metode}"));
+        let id = self.ubesvart(metode).unwrap_or_else(|| panic!("ingen ubesvart {metode}"));
         self.melding(Melding::Svar { id, svar: Ok(svar) });
     }
 
     pub fn feil_med(&mut self, metode: &str, kind: nerdr_core_protocol::ErrorKind, tekst: &str) {
-        let id = {
-            let logg = self.logg.borrow();
-            logg.alle.iter().rev().find(|(id, m, _)| *m == metode && self.app.venter.contains_key(id)).map(|(id, ..)| *id)
-        };
-        self.melding(Melding::Svar { id: id.expect("et ubesvart kall"), svar: Err(RpcError::new(kind, tekst)) });
-    }
-
-    pub fn feil_på(&mut self, metode: &str, tekst: &str) {
-        let id = {
-            let logg = self.logg.borrow();
-            logg.alle.iter().rev().find(|(id, m, _)| *m == metode && self.app.venter.contains_key(id)).map(|(id, ..)| *id)
-        };
-        let svar = Err(RpcError::new(nerdr_core_protocol::ErrorKind::NotFound, tekst));
-        self.melding(Melding::Svar { id: id.expect("et ubesvart kall"), svar });
+        let id = self.ubesvart(metode).unwrap_or_else(|| panic!("ingen ubesvart {metode}"));
+        self.melding(Melding::Svar { id, svar: Err(RpcError::new(kind, tekst)) });
     }
 
     pub fn melding(&mut self, m: Melding) -> bool {
@@ -182,16 +171,18 @@ impl Prøve {
         let mut t = kjerne_terminal(id);
         t.session = sesjon_id(sesjon);
         t.labels = BTreeMap::from([(STARTET.into(), "1".into()), (CLAUDE.into(), "1".into())]);
-        self.ny_sesjon(&t.session, sesjon);
-        self.kjerne.push(t.clone());
-        self.varsel("events.started", t);
+        self.start_i_sesjon(t, sesjon);
     }
 
     /// `events.started` for en ferdig terminal. Finnes ikke sesjonen, kommer
     /// `events.session` først, med navnet til mappa, som i kjernen.
     pub fn start_terminal(&mut self, t: kjernen::Terminal) {
         let navn = crate::tekst::mappenavn(std::path::Path::new(&t.cwd));
-        self.ny_sesjon(&t.session, &navn);
+        self.start_i_sesjon(t, &navn);
+    }
+
+    fn start_i_sesjon(&mut self, t: kjernen::Terminal, sesjonsnavn: &str) {
+        self.ny_sesjon(&t.session, sesjonsnavn);
         self.kjerne.push(t.clone());
         self.varsel("events.started", t);
     }
