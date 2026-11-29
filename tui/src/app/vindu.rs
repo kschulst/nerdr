@@ -54,35 +54,27 @@ impl App {
         }
     }
 
-    /// Kobler nerdr fra terminalen som vises og til `id`, som observatør. Det
-    /// er kjernen som sender skjermen.
+    /// Viser terminalen `id`. nerdr kobler seg til den som observatør første
+    /// gang, og så sender kjernen skjermen.
     pub(crate) fn vis(&mut self, id: String) {
         if self.vist.as_ref() == Some(&id) {
             return;
         }
-        self.frakoble();
         self.forrige_vindu = self.vist.replace(id.clone()).filter(|forrige| self.rå.iter().any(|t| &t.id == forrige));
         // En terminal som er avsluttet, har ingen skjerm å vise.
-        if self.rå.iter().any(|t| t.id == id && t.exit.is_none()) {
+        if !self.skjermer.contains_key(&id) && self.rå.iter().any(|t| t.id == id && t.exit.is_none()) {
+            self.skjermer.insert(id.clone(), Default::default());
             self.kall("terminal.attach", json!({ "id": id, "role": "observe" }), Svar::Ingenting);
         }
         self.nullstill_aktiv();
+        self.les_bilde();
     }
 
     /// Når ingen terminal skal vises.
     pub(crate) fn vis_ingen(&mut self) {
-        self.frakoble();
         self.vist = None;
         self.nullstill_aktiv();
-    }
-
-    fn frakoble(&mut self) {
-        let Some(forrige) = self.vist.clone() else { return };
-        if self.rå.iter().any(|t| t.id == forrige && t.exit.is_none()) {
-            self.kall("terminal.detach", json!({ "id": forrige }), Svar::Ingenting);
-        }
-        self.skjerm_fra_kjernen = Default::default();
-        self.bilde.clear();
+        self.les_bilde();
     }
 
     pub(crate) fn velg(&mut self, t: Terminal) {
