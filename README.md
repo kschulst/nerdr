@@ -16,9 +16,17 @@ selv. Den virker bare med Claude Code, på macOS og Linux.
 
 ## Installere
 
-Foreløpig bygges både `nerdr` og `nerdr-core` fra kildekoden, se
-[Bygge fra kildekoden](#bygge-fra-kildekoden). `scripts/installer.sh` og
-releasene har ikke `nerdr-core` ennå.
+```
+curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer.sh | sh
+```
+
+- `nerdr` og `nerdr-core` legges i `~/opt/bin`, `~/bin` eller `~/.local/bin`,
+  den første som finnes, eller der nerdr ligger fra før.
+- `NERDR_BIN=<mappe>` foran `sh` velger en annen mappe, og
+  `NERDR_VERSJON=v0.1.0` en bestemt versjon.
+- Kjør kommandoen på nytt for å oppdatere. nerdr oppdaterer seg ikke selv.
+- Kommer du fra en versjon med tmux, står de gamle tmux-sesjonene igjen. nerdr
+  ser dem ikke lenger, så fortsett samtalene i nerdr med prefikset og `r`.
 
 nerdr finner `nerdr-core` i `NERDR_CORE`, ellers ved siden av `nerdr`, ellers i
 `PATH`.
@@ -266,8 +274,12 @@ hoppes over, og fila kan slettes.
 
 ## Avinstallere
 
-Fjern `nerdr` og `nerdr-core`, for eksempel med `cargo uninstall nerdr`.
-Terminalene i kjernen kjører til du stopper dem, og kjernen med dem.
+```
+curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/avinstaller.sh | sh
+```
+
+Det fjerner `nerdr` og `nerdr-core` fra mappene over. Terminalene i kjernen
+kjører til du stopper dem, og kjernen med dem.
 nerdr lagrer ingenting annet enn innstillingene og mappa for chat,
 `~/.local/share/nerdr`, som du kan slette. Har du satt `NERDR_MAPPER`, kan linja
 fjernes fra skallets oppstartsfil.

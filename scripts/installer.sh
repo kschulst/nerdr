@@ -1,11 +1,10 @@
 #!/bin/sh
-# Installerer nerdr fra en release på GitHub. Kjør på nytt for å oppdatere.
+# Installerer nerdr og nerdr-core fra en release på GitHub. Kjør på nytt for å
+# oppdatere.
 #
 #   NERDR_VERSJON  en bestemt versjon, som v0.1.0, ellers den siste
-#   NERDR_BIN      mappa nerdr legges i, ellers der den ligger fra før, eller
+#   NERDR_BIN      mappa de legges i, ellers der nerdr ligger fra før, eller
 #                  den første som finnes av ~/opt/bin, ~/bin og ~/.local/bin
-#   NERDR_TMUX     ja eller nei til å installere tmux når den mangler, ellers
-#                  spør scriptet, eller skriver kommandoen uten en terminal
 set -eu
 
 REPO=nicolayro/nerdr
@@ -13,8 +12,8 @@ REPO=nicolayro/nerdr
 URL=${NERDR_URL:-https://github.com/$REPO/releases}
 
 bygg_selv() {
-  echo "Bygg den selv med Rust 1.85 eller nyere:" >&2
-  echo "  cargo install --locked --git https://github.com/$REPO nerdr" >&2
+  echo "Bygg den selv med Rust og Zig, se «Bygge fra kildekoden» i" >&2
+  echo "  https://github.com/$REPO#bygge-fra-kildekoden" >&2
   exit 1
 }
 
@@ -44,11 +43,13 @@ else
   fi
 fi
 
-if [ -L "$bin/nerdr" ]; then
-  echo "nerdr: $bin/nerdr er en lenke til $(readlink "$bin/nerdr"), så nerdr er installert på en annen måte." >&2
-  echo "Sett NERDR_BIN for å installere et annet sted." >&2
-  exit 1
-fi
+for program in nerdr nerdr-core; do
+  if [ -L "$bin/$program" ]; then
+    echo "nerdr: $bin/$program er en lenke til $(readlink "$bin/$program"), så $program er installert på en annen måte." >&2
+    echo "Sett NERDR_BIN for å installere et annet sted." >&2
+    exit 1
+  fi
+done
 
 if [ -n "${NERDR_VERSJON:-}" ]; then
   kilde=$URL/download/$NERDR_VERSJON
@@ -72,36 +73,18 @@ if ! (cd "$tmp" && $sjekk "$pakke.sha256" >/dev/null 2>&1); then
   exit 1
 fi
 
-# Pakket ut ved siden av og flyttet på plass, så en nerdr som kjører, ikke
-# skrives over mens den er i bruk.
+# Pakket ut ved siden av og flyttet på plass, så en nerdr eller kjerne som
+# kjører, ikke skrives over mens den er i bruk.
 mkdir -p "$bin"
 tar -xzf "$tmp/$pakke" -C "$tmp"
-mv "$tmp/nerdr" "$bin/nerdr.ny"
-mv "$bin/nerdr.ny" "$bin/nerdr"
-echo "$("$bin/nerdr" --version) er installert i $bin/nerdr."
+for program in nerdr-core nerdr; do
+  mv "$tmp/$program" "$bin/$program.ny"
+  mv "$bin/$program.ny" "$bin/$program"
+done
+echo "$("$bin/nerdr" --version) er installert i $bin, med nerdr-core ved siden av."
 
 case ":$PATH:" in
   *":$bin:"*) ;;
   *) echo "$bin står ikke i PATH. Legg til i skallets oppstartsfil: export PATH=\"$bin:\$PATH\"" ;;
 esac
 
-command -v tmux >/dev/null && exit 0
-if command -v brew >/dev/null; then tmux="brew install tmux"
-elif command -v dnf >/dev/null; then tmux="sudo dnf install -y tmux"
-elif command -v apt-get >/dev/null; then tmux="sudo apt-get update && sudo apt-get install -y tmux"
-elif command -v pacman >/dev/null; then tmux="sudo pacman -S --noconfirm tmux"
-else
-  echo "nerdr trenger tmux, og den er ikke installert."
-  exit 0
-fi
-svar=${NERDR_TMUX:-}
-# Med curl | sh er stdin selve scriptet, så svaret må leses fra terminalen.
-if [ -z "$svar" ] && (exec </dev/tty) 2>/dev/null; then
-  printf "nerdr trenger tmux. Installere det med «%s»? [J/n] " "$tmux"
-  read -r svar </dev/tty || svar=nei
-  svar=${svar:-ja}
-fi
-case $svar in
-  [JjYy]*) sh -c "$tmux" || echo "nerdr: tmux ble ikke installert. Prøv selv: $tmux" >&2 ;;
-  *) echo "nerdr trenger tmux. Installer det med: $tmux" ;;
-esac

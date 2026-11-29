@@ -13,7 +13,7 @@ esac
 pakke=nerdr-$maal.tar.gz
 for mappe in latest/download download/v0.1.0; do
   mkdir -p "$T/releases/$mappe"
-  tar -czf "$T/releases/$mappe/$pakke" -C "$NERDR/target/debug" nerdr
+  tar -czf "$T/releases/$mappe/$pakke" -C "$NERDR/target/debug" nerdr nerdr-core
   (cd "$T/releases/$mappe" && shasum -a 256 "$pakke" > "$pakke.sha256")
 done
 
@@ -30,9 +30,10 @@ nytt_hjem() {
   for mappe in "$@"; do mkdir -p "$T/hjem/$mappe"; done
 }
 
-echo "=== med ~/opt/bin og ~/bin havner nerdr i ~/opt/bin ==="
+echo "=== med ~/opt/bin og ~/bin havner nerdr og nerdr-core i ~/opt/bin ==="
 nytt_hjem opt/bin bin
 installer
+ls "$T/hjem/opt/bin"
 
 echo "=== med bare ~/bin havner den i ~/bin ==="
 nytt_hjem bin
@@ -63,41 +64,10 @@ printf '%064d  %s\n' 0 "$pakke" > "$T/releases/latest/download/$pakke.sha256"
 installer
 ls "$T/hjem/.local/bin" 2>/dev/null
 
-tar -czf "$T/releases/latest/download/$pakke" -C "$NERDR/target/debug" nerdr
-(cd "$T/releases/latest/download" && shasum -a 256 "$pakke" > "$pakke.sha256")
-# Uten tmux i PATH, og med en brew som bare sier hva den ble bedt om.
-mkdir -p "$T/brew"
-printf '#!/bin/sh\necho "brew $*"\n' > "$T/brew/brew"
-chmod +x "$T/brew/brew"
-# Og en dnf med en sudo som bare kjører den, så ingenting spør etter passord.
-mkdir -p "$T/dnf"
-printf '#!/bin/sh\necho "dnf $*"\n' > "$T/dnf/dnf"
-printf '#!/bin/sh\n"$@"\n' > "$T/dnf/sudo"
-chmod +x "$T/dnf/dnf" "$T/dnf/sudo"
-if env PATH=/usr/bin:/bin sh -c 'command -v tmux' >/dev/null; then
-  echo "=== tmux ligger i /usr/bin, så tilfellene uten tmux hoppes over ==="
-else
-  echo "=== NERDR_TMUX=ja installerer tmux med brew ==="
-  nytt_hjem
-  installer PATH="$T/brew:/usr/bin:/bin" NERDR_TMUX=ja
-
-  echo "=== NERDR_TMUX=nei skriver bare kommandoen ==="
-  nytt_hjem
-  installer PATH="$T/brew:/usr/bin:/bin" NERDR_TMUX=nei
-
-  echo "=== uten brew brukes dnf ==="
-  nytt_hjem
-  installer PATH="$T/dnf:/usr/bin:/bin" NERDR_TMUX=ja
-
-  echo "=== uten pakkebehandler sier den fra ==="
-  nytt_hjem
-  installer PATH=/usr/bin:/bin
-fi
-
-echo "=== avinstaller fjerner filen og lar lenken stå ==="
+echo "=== avinstaller fjerner filene og lar lenken stå ==="
 nytt_hjem opt/bin bin
 ln -s /et/annet/sted "$T/hjem/opt/bin/nerdr"
-cp "$NERDR/target/debug/nerdr" "$T/hjem/bin/nerdr"
+cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$T/hjem/bin/"
 avinstaller
 ls -A "$T/hjem/bin"
 

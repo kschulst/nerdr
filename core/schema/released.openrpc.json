@@ -1,11 +1,2095 @@
 {
-  "openrpc": "1.3.2",
+  "components": {
+    "schemas": {
+      "AttachParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "id",
+          "role"
+        ],
+        "type": "object"
+      },
+      "CellPx": {
+        "properties": {
+          "height": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "width": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "Color": {
+        "anyOf": [
+          {
+            "description": "An index into the 256-color palette.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "$ref": "#/components/schemas/Rgb"
+          }
+        ],
+        "description": "A color the program chose. The client resolves a palette index with its own theme."
+      },
+      "ColorOverrides": {
+        "description": "The program's own OSC 4, 10, 11 and 12 changes. The client's theme, which the core\ngot from `display.set`, is not repeated here.",
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "palette": {
+            "additionalProperties": false,
+            "description": "Palette index to color.",
+            "patternProperties": {
+              "^\\d+$": {
+                "$ref": "#/components/schemas/Rgb"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "Colors": {
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rgb"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Without a foreground and a background the core does not answer OSC 10 and 11."
+          },
+          "palette": {
+            "description": "Up to 256. Entry `i` replaces palette color `i`; the rest keep the default.",
+            "items": {
+              "$ref": "#/components/schemas/Rgb"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Cursor": {
+        "properties": {
+          "blinking": {
+            "type": "boolean"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/CursorShape",
+            "default": "block"
+          },
+          "visible": {
+            "description": "False when the program hid it or it is outside the screen.",
+            "type": "boolean"
+          },
+          "x": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "CursorShape": {
+        "enum": [
+          "block",
+          "bar",
+          "underline",
+          "block_hollow"
+        ],
+        "type": "string"
+      },
+      "CwdEvent": {
+        "properties": {
+          "cwd": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cwd"
+        ],
+        "type": "object"
+      },
+      "DisplaySetParams": {
+        "properties": {
+          "cell_px": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CellPx"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size reports in pixels are 0 without it."
+          },
+          "colors": {
+            "$ref": "#/components/schemas/Colors",
+            "default": {},
+            "description": "Replaces the previous colors as a whole: a color left out is unset."
+          }
+        },
+        "type": "object"
+      },
+      "Empty": {
+        "type": "object"
+      },
+      "Exit": {
+        "description": "How a terminal's program ended.",
+        "properties": {
+          "code": {
+            "description": "Set when the program exited by itself.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "signal": {
+            "description": "Set when a signal killed the program.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ExitedEvent": {
+        "properties": {
+          "exit": {
+            "$ref": "#/components/schemas/Exit"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "exit"
+        ],
+        "type": "object"
+      },
+      "ForegroundEvent": {
+        "properties": {
+          "foreground": {
+            "$ref": "#/components/schemas/Process"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "foreground"
+        ],
+        "type": "object"
+      },
+      "HelloParams": {
+        "properties": {
+          "version": {
+            "description": "Protocol version the client speaks.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "HelloResult": {
+        "properties": {
+          "core_version": {
+            "description": "Version of the nerdr-core binary.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Protocol version the core speaks.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "core_version"
+        ],
+        "type": "object"
+      },
+      "IdParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "InputEvent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/KeyEvent",
+            "properties": {
+              "type": {
+                "const": "key",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Typed or IME-committed text, written as UTF-8 and never bracketed. A message that a\nkey submits afterwards is a `Paste` instead: a program may read both at once and take\na long unbracketed read as a paste, Enter included.",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "const": "text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Bracketed when the program asked for it. Text that could run commands is\nrefused with `unsafe_paste` unless `allow_unsafe` is set.",
+            "properties": {
+              "allow_unsafe": {
+                "default": false,
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "const": "paste",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "type": "object"
+          },
+          {
+            "$ref": "#/components/schemas/MouseEvent",
+            "properties": {
+              "type": {
+                "const": "mouse",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Sent only to a program that asked for focus reports.",
+            "properties": {
+              "focused": {
+                "type": "boolean"
+              },
+              "type": {
+                "const": "focus",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "focused"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "InputParams": {
+        "properties": {
+          "events": {
+            "description": "Encoded in order. If one is refused, none of them is written.",
+            "items": {
+              "$ref": "#/components/schemas/InputEvent"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "events"
+        ],
+        "type": "object"
+      },
+      "Key": {
+        "enum": [
+          "Backquote",
+          "Backslash",
+          "BracketLeft",
+          "BracketRight",
+          "Comma",
+          "Digit0",
+          "Digit1",
+          "Digit2",
+          "Digit3",
+          "Digit4",
+          "Digit5",
+          "Digit6",
+          "Digit7",
+          "Digit8",
+          "Digit9",
+          "Equal",
+          "IntlBackslash",
+          "IntlRo",
+          "IntlYen",
+          "KeyA",
+          "KeyB",
+          "KeyC",
+          "KeyD",
+          "KeyE",
+          "KeyF",
+          "KeyG",
+          "KeyH",
+          "KeyI",
+          "KeyJ",
+          "KeyK",
+          "KeyL",
+          "KeyM",
+          "KeyN",
+          "KeyO",
+          "KeyP",
+          "KeyQ",
+          "KeyR",
+          "KeyS",
+          "KeyT",
+          "KeyU",
+          "KeyV",
+          "KeyW",
+          "KeyX",
+          "KeyY",
+          "KeyZ",
+          "Minus",
+          "Period",
+          "Quote",
+          "Semicolon",
+          "Slash",
+          "AltLeft",
+          "AltRight",
+          "Backspace",
+          "CapsLock",
+          "ContextMenu",
+          "ControlLeft",
+          "ControlRight",
+          "Enter",
+          "MetaLeft",
+          "MetaRight",
+          "ShiftLeft",
+          "ShiftRight",
+          "Space",
+          "Tab",
+          "Convert",
+          "KanaMode",
+          "NonConvert",
+          "Delete",
+          "End",
+          "Help",
+          "Home",
+          "Insert",
+          "PageDown",
+          "PageUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "ArrowUp",
+          "NumLock",
+          "Numpad0",
+          "Numpad1",
+          "Numpad2",
+          "Numpad3",
+          "Numpad4",
+          "Numpad5",
+          "Numpad6",
+          "Numpad7",
+          "Numpad8",
+          "Numpad9",
+          "NumpadAdd",
+          "NumpadBackspace",
+          "NumpadClear",
+          "NumpadClearEntry",
+          "NumpadComma",
+          "NumpadDecimal",
+          "NumpadDivide",
+          "NumpadEnter",
+          "NumpadEqual",
+          "NumpadMemoryAdd",
+          "NumpadMemoryClear",
+          "NumpadMemoryRecall",
+          "NumpadMemoryStore",
+          "NumpadMemorySubtract",
+          "NumpadMultiply",
+          "NumpadParenLeft",
+          "NumpadParenRight",
+          "NumpadSubtract",
+          "NumpadSeparator",
+          "NumpadUp",
+          "NumpadDown",
+          "NumpadRight",
+          "NumpadLeft",
+          "NumpadBegin",
+          "NumpadHome",
+          "NumpadEnd",
+          "NumpadInsert",
+          "NumpadDelete",
+          "NumpadPageUp",
+          "NumpadPageDown",
+          "Escape",
+          "F1",
+          "F2",
+          "F3",
+          "F4",
+          "F5",
+          "F6",
+          "F7",
+          "F8",
+          "F9",
+          "F10",
+          "F11",
+          "F12",
+          "F13",
+          "F14",
+          "F15",
+          "F16",
+          "F17",
+          "F18",
+          "F19",
+          "F20",
+          "F21",
+          "F22",
+          "F23",
+          "F24",
+          "F25",
+          "Fn",
+          "FnLock",
+          "PrintScreen",
+          "ScrollLock",
+          "Pause",
+          "BrowserBack",
+          "BrowserFavorites",
+          "BrowserForward",
+          "BrowserHome",
+          "BrowserRefresh",
+          "BrowserSearch",
+          "BrowserStop",
+          "Eject",
+          "LaunchApp1",
+          "LaunchApp2",
+          "LaunchMail",
+          "MediaPlayPause",
+          "MediaSelect",
+          "MediaStop",
+          "MediaTrackNext",
+          "MediaTrackPrevious",
+          "Power",
+          "Sleep",
+          "AudioVolumeDown",
+          "AudioVolumeMute",
+          "AudioVolumeUp",
+          "WakeUp",
+          "Copy",
+          "Cut",
+          "Paste"
+        ],
+        "type": "string"
+      },
+      "KeyAction": {
+        "enum": [
+          "press",
+          "repeat",
+          "release"
+        ],
+        "type": "string"
+      },
+      "KeyEvent": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/KeyAction",
+            "default": "press"
+          },
+          "key": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "mods": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Mod"
+            },
+            "type": "array"
+          },
+          "text": {
+            "default": null,
+            "description": "What the key types on the user's layout. Needed for Kitty's associated text and\nfor layouts that are not US.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unshifted": {
+            "default": null,
+            "description": "The key's character without modifiers. Defaults to the US layout's.",
+            "maxLength": 1,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "LabelParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "remove": {
+            "default": [],
+            "description": "Keys the terminal does not have are ignored.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "set": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "A key is not empty and has no `=`. A key cannot be in both `set` and `remove`.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "LabelsEvent": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "All labels after the change.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "labels"
+        ],
+        "type": "object"
+      },
+      "Line": {
+        "description": "What follows the last run, up to the right edge, is empty with the default style.",
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            },
+            "type": "array"
+          },
+          "wrapped": {
+            "description": "The line continues on the next row (soft wrap).",
+            "type": "boolean"
+          },
+          "y": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "y"
+        ],
+        "type": "object"
+      },
+      "ListResult": {
+        "properties": {
+          "terminals": {
+            "items": {
+              "$ref": "#/components/schemas/Terminal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "terminals"
+        ],
+        "type": "object"
+      },
+      "Mod": {
+        "enum": [
+          "shift",
+          "ctrl",
+          "alt",
+          "super",
+          "caps_lock",
+          "num_lock"
+        ],
+        "type": "string"
+      },
+      "Modes": {
+        "description": "What the program has asked of the terminal. Kitty keyboard flags and the mouse format\nare not here: the core encodes input.",
+        "properties": {
+          "alternate_screen": {
+            "type": "boolean"
+          },
+          "bracketed_paste": {
+            "type": "boolean"
+          },
+          "focus": {
+            "type": "boolean"
+          },
+          "mouse": {
+            "description": "Some mouse tracking is on: clicks and the wheel go to the program, not to selection\nand scrollback.",
+            "type": "boolean"
+          },
+          "reverse_video": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "MouseAction": {
+        "description": "A drag is `motion` with the button held; a wheel step is `press` of a `wheel_*` button.",
+        "enum": [
+          "press",
+          "release",
+          "motion"
+        ],
+        "type": "string"
+      },
+      "MouseButton": {
+        "enum": [
+          "left",
+          "right",
+          "middle",
+          "wheel_up",
+          "wheel_down",
+          "wheel_left",
+          "wheel_right",
+          "back",
+          "forward"
+        ],
+        "type": "string"
+      },
+      "MouseEvent": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/MouseAction"
+          },
+          "button": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MouseButton"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Absent for motion with no button held."
+          },
+          "col": {
+            "description": "0-based cell on the visible screen.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mods": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Mod"
+            },
+            "type": "array"
+          },
+          "row": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "col",
+          "row"
+        ],
+        "type": "object"
+      },
+      "Process": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pid": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ReadParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "default": null,
+            "description": "The last this many lines of history and screen. Without it, the visible screen.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ReadResult": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "ResizeParams": {
+        "properties": {
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "Rgb": {
+        "description": "A color as `#rrggbb`.",
+        "type": "string"
+      },
+      "Role": {
+        "description": "How a connection takes part in a terminal.",
+        "oneOf": [
+          {
+            "const": "control",
+            "description": "May resize. The control viewer that most recently typed or got focus decides the size.",
+            "type": "string"
+          },
+          {
+            "const": "observe",
+            "description": "Sees the screen and never affects the size.",
+            "type": "string"
+          }
+        ]
+      },
+      "Row": {
+        "description": "What follows the last run, up to the right edge, is empty with the default style.",
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            },
+            "type": "array"
+          },
+          "wrapped": {
+            "description": "The line continues on the next row (soft wrap).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "Run": {
+        "description": "Cells with the same style next to each other. Every cell is `width` columns wide\nand one character, unless `cluster` is set: then `text` is the characters of one cell.\nThe core decides what a cell is, so clients never measure text.",
+        "properties": {
+          "bg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blink": {
+            "type": "boolean"
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "cluster": {
+            "type": "boolean"
+          },
+          "faint": {
+            "type": "boolean"
+          },
+          "fg": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inverse": {
+            "description": "Foreground and background are not swapped here; the client does it.",
+            "type": "boolean"
+          },
+          "invisible": {
+            "type": "boolean"
+          },
+          "italic": {
+            "type": "boolean"
+          },
+          "link": {
+            "description": "The OSC 8 hyperlink the text belongs to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overline": {
+            "type": "boolean"
+          },
+          "strikethrough": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "underline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Underline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "underline_color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "description": "Columns per cell: 1, or 2 for wide characters such as CJK and emoji.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "ScreenParams": {
+        "description": "The `terminal.screen` notification: the screen of a terminal, or what changed on it.",
+        "properties": {
+          "colors": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColorOverrides"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always there on a full screen; otherwise only when it changed."
+          },
+          "full": {
+            "description": "Start from an empty screen of this size. Without it, only the listed rows change.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "description": "Each line replaces the row at `y`. A full screen leaves out empty rows.",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "type": "array"
+          },
+          "modes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Modes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "top": {
+            "description": "The number screen row 0 gets when it enters history, so row `y` is `top + y`. History\nrows below it are the ones `terminal.scrollback` returns.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "ScrollbackParams": {
+        "properties": {
+          "count": {
+            "description": "0 to 1000. 0 returns only `start` and `end`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "description": "Number of the first row wanted. The first row that entered history is 0, and the next one\n1, so a number keeps meaning the same row while output scrolls and old rows are dropped.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "count"
+        ],
+        "type": "object"
+      },
+      "ScrollbackResult": {
+        "properties": {
+          "end": {
+            "description": "One past the newest history row. `top` of a screen taken at the same moment.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "description": "Number of `rows[0]`: `from` raised to `start` and cut to `end`.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Oldest first, in the same format as the screen's rows. Wrapped rows are not joined.",
+            "items": {
+              "$ref": "#/components/schemas/Row"
+            },
+            "type": "array"
+          },
+          "start": {
+            "description": "The oldest row still kept. Older ones were dropped, or erased by the program.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "rows",
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
+      "SizeEvent": {
+        "properties": {
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cols",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "StartParams": {
+        "properties": {
+          "cols": {
+            "default": null,
+            "description": "Both or neither. Without them the terminal gets the size the last terminal was given (at start or by a resize), else 80x24.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "command": {
+            "description": "The program and its arguments. Looked up in `PATH`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cwd": {
+            "description": "Absolute path of an existing directory. Required: the core runs in `/`.",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "rows": {
+            "default": null,
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "cwd"
+        ],
+        "type": "object"
+      },
+      "State": {
+        "oneOf": [
+          {
+            "enum": [
+              "idle",
+              "working",
+              "done",
+              "blocked",
+              "error"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "other",
+            "description": "A state from a newer core.",
+            "type": "string"
+          }
+        ]
+      },
+      "Status": {
+        "properties": {
+          "app": {
+            "description": "A stable name for the program, such as `claude-code`, for grouping and icons.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "changed": {
+            "default": 0,
+            "description": "Unix milliseconds when the core read the report that gave this state. A repeated\nreport of the same status keeps the earlier value.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "StatusEvent": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Status"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent when the program cleared its status."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "StatusKind": {
+        "oneOf": [
+          {
+            "enum": [
+              "permission",
+              "question",
+              "auth"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "other",
+            "description": "A kind from a newer core.",
+            "type": "string"
+          }
+        ]
+      },
+      "Terminal": {
+        "properties": {
+          "cols": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cwd": {
+            "description": "The directory the program is in now: from OSC 7, else the foreground process's, else where it started.",
+            "type": "string"
+          },
+          "exit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Exit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent while the program runs."
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Process"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "description": "`t1`, `t2` and so on. Never reused within one core.",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "pid": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "start_cwd": {
+            "default": "",
+            "description": "The directory the program started in. Never changes.",
+            "type": "string"
+          },
+          "started": {
+            "description": "Unix time in milliseconds.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Status"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent until the program reports one, and after it clears it."
+          },
+          "title": {
+            "default": "",
+            "description": "Empty until the program sets one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "command",
+          "cwd",
+          "pid",
+          "cols",
+          "rows",
+          "labels",
+          "started"
+        ],
+        "type": "object"
+      },
+      "TitleEvent": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "Underline": {
+        "enum": [
+          "single",
+          "double",
+          "curly",
+          "dotted",
+          "dashed"
+        ],
+        "type": "string"
+      },
+      "WaitParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "since_input": {
+            "default": false,
+            "description": "Only a status the program reported after the latest `terminal.input` counts, so a\n`send` followed by a `wait` does not see the state from before the program read it.",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "The wait ends when the status is any of these. Not empty.",
+            "items": {
+              "$ref": "#/components/schemas/State"
+            },
+            "type": "array"
+          },
+          "timeout_ms": {
+            "default": null,
+            "description": "Without it the call waits until the status holds or the program exits.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
+      }
+    }
+  },
   "info": {
     "title": "nerdr-core",
     "version": "1"
   },
-  "methods": [],
-  "components": {
-    "schemas": {}
-  }
+  "methods": [
+    {
+      "description": "Handshake. The first call on a connection.",
+      "name": "hello",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "version",
+          "required": true,
+          "schema": {
+            "description": "Protocol version the client speaks.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/HelloResult"
+        }
+      }
+    },
+    {
+      "description": "The OpenRPC document describing this API.",
+      "name": "rpc.discover",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": true
+      }
+    },
+    {
+      "description": "Start a program in a new terminal.",
+      "name": "terminal.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cols",
+          "required": false,
+          "schema": {
+            "default": null,
+            "description": "Both or neither. Without them the terminal gets the size the last terminal was given (at start or by a resize), else 80x24.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "command",
+          "required": true,
+          "schema": {
+            "description": "The program and its arguments. Looked up in `PATH`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": true,
+          "schema": {
+            "description": "Absolute path of an existing directory. Required: the core runs in `/`.",
+            "type": "string"
+          }
+        },
+        {
+          "name": "labels",
+          "required": false,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          }
+        },
+        {
+          "name": "rows",
+          "required": false,
+          "schema": {
+            "default": null,
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "All terminals, running and exited.",
+      "name": "terminal.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ListResult"
+        }
+      }
+    },
+    {
+      "description": "One terminal.",
+      "name": "terminal.get",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "End the program and remove the terminal. Replies when the process is gone.",
+      "name": "terminal.stop",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Screen and history as plain text.",
+      "name": "terminal.read",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "lines",
+          "required": false,
+          "schema": {
+            "default": null,
+            "description": "The last this many lines of history and screen. Without it, the visible screen.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ReadResult"
+        }
+      }
+    },
+    {
+      "description": "Colors and cell size the core answers the programs' questions with. The latest call applies to every terminal.",
+      "name": "display.set",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cell_px",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CellPx"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size reports in pixels are 0 without it."
+          }
+        },
+        {
+          "name": "colors",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Colors",
+            "default": {},
+            "description": "Replaces the previous colors as a whole: a color left out is unset."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Empty"
+        }
+      }
+    },
+    {
+      "description": "Set a terminal's size. The program gets SIGWINCH.",
+      "name": "terminal.resize",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Keys, text, paste, mouse and focus, encoded for the modes the program asked for.",
+      "name": "terminal.input",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "events",
+          "required": true,
+          "schema": {
+            "description": "Encoded in order. If one is refused, none of them is written.",
+            "items": {
+              "$ref": "#/components/schemas/InputEvent"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Empty"
+        }
+      }
+    },
+    {
+      "description": "History rows above the screen, in the screen's row format. Numbers stay with their row; a resize gives the history new ones.",
+      "name": "terminal.scrollback",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "count",
+          "required": true,
+          "schema": {
+            "description": "0 to 1000. 0 returns only `start` and `end`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "name": "from",
+          "required": true,
+          "schema": {
+            "description": "Number of the first row wanted. The first row that entered history is 0, and the next one\n1, so a number keeps meaning the same row while output scrolls and old rows are dropped.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScrollbackResult"
+        }
+      }
+    },
+    {
+      "description": "Start watching a terminal with a role. Attaching again changes the role.",
+      "name": "terminal.attach",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "role",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Stop watching a terminal. Not an error when the connection was not attached.",
+      "name": "terminal.detach",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Empty"
+        }
+      }
+    },
+    {
+      "description": "Set and remove labels. Replies with the terminal.",
+      "name": "terminal.label",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "remove",
+          "required": false,
+          "schema": {
+            "default": [],
+            "description": "Keys the terminal does not have are ignored.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "set",
+          "required": false,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "A key is not empty and has no `=`. A key cannot be in both `set` and `remove`.",
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Wait until the terminal's status is one of `status`. Replies with the terminal at once if it already is, and with `exited` if the program ends first or `timeout` when the time runs out.",
+      "name": "terminal.wait",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "since_input",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "Only a status the program reported after the latest `terminal.input` counts, so a\n`send` followed by a `wait` does not see the state from before the program read it.",
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "schema": {
+            "description": "The wait ends when the status is any of these. Not empty.",
+            "items": {
+              "$ref": "#/components/schemas/State"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "timeout_ms",
+          "required": false,
+          "schema": {
+            "default": null,
+            "description": "Without it the call waits until the status holds or the program exits.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "Get the `events.*` notifications for every terminal from now on. Replies with the terminals as they are, so none falls between a list and the subscription. Subscribing again is not an error.",
+      "name": "events.subscribe",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ListResult"
+        }
+      }
+    }
+  ],
+  "openrpc": "1.3.2",
+  "x-notifications": [
+    {
+      "description": "The screen of an attached terminal: all of it, or the rows that changed since the last one.",
+      "name": "terminal.screen",
+      "params": {
+        "$ref": "#/components/schemas/ScreenParams"
+      }
+    },
+    {
+      "description": "A terminal was started. The whole terminal; the other events carry only what changed.",
+      "name": "events.started",
+      "params": {
+        "$ref": "#/components/schemas/Terminal"
+      }
+    },
+    {
+      "description": "The program ended. The terminal stays until it is stopped.",
+      "name": "events.exited",
+      "params": {
+        "$ref": "#/components/schemas/ExitedEvent"
+      }
+    },
+    {
+      "description": "The terminal was stopped and is gone. Follows `exited`.",
+      "name": "events.removed",
+      "params": {
+        "$ref": "#/components/schemas/IdParams"
+      }
+    },
+    {
+      "description": "The program set a new title.",
+      "name": "events.title",
+      "params": {
+        "$ref": "#/components/schemas/TitleEvent"
+      }
+    },
+    {
+      "description": "The terminal's current directory changed.",
+      "name": "events.cwd",
+      "params": {
+        "$ref": "#/components/schemas/CwdEvent"
+      }
+    },
+    {
+      "description": "The process that owns the terminal's input changed, for example a shell starting a program.",
+      "name": "events.foreground",
+      "params": {
+        "$ref": "#/components/schemas/ForegroundEvent"
+      }
+    },
+    {
+      "description": "The program rang the bell.",
+      "name": "events.bell",
+      "params": {
+        "$ref": "#/components/schemas/IdParams"
+      }
+    },
+    {
+      "description": "The program reported a new status, or cleared it.",
+      "name": "events.status",
+      "params": {
+        "$ref": "#/components/schemas/StatusEvent"
+      }
+    },
+    {
+      "description": "The labels changed. Has all labels after the change.",
+      "name": "events.labels",
+      "params": {
+        "$ref": "#/components/schemas/LabelsEvent"
+      }
+    },
+    {
+      "description": "The size changed, by a resize or because another viewer took the lead.",
+      "name": "events.size",
+      "params": {
+        "$ref": "#/components/schemas/SizeEvent"
+      }
+    }
+  ]
 }

@@ -207,7 +207,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "ghostty-sys"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "hashbrown"
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "libc",
  "nerdr-core-protocol",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "ghostty-sys",
  "libc",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-core-protocol"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "schemars",
  "serde",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-kjerne"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "nerdr-core-protocol",
  "serde",
