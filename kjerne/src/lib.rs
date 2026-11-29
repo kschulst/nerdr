@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 pub mod bindinger;
 pub mod git;
+pub mod kobling;
 pub mod kontroll;
 pub mod merke;
 pub mod oppsett;
