@@ -14,13 +14,13 @@ use crate::bokser::Boks;
 use crate::popup::Popup;
 
 impl App {
-    /// Neste eller forrige Claude i lista. Fra panen går du inn i den.
+    /// Neste eller forrige sesjon i lista. Fra panen går du inn i den.
     pub(crate) fn bla(&mut self, steg: isize) {
         let inne = self.fokus == Fokus::Pane;
         // Via lista, så panen du forlater, merkes som sett.
         self.bytt_fokus(Fokus::Liste);
         let fra = self.valgt.as_ref().map(|t| t.id.clone());
-        if let Some(neste) = self.nabo(fra.as_deref(), steg) {
+        if let Some(neste) = self.sesjonsnabo(fra.as_deref(), steg) {
             self.velg(neste);
         }
         if inne {

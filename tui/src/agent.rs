@@ -58,7 +58,7 @@ pub fn agent(t: &Terminal, samtale: Option<&Samtale>, stoppet: bool) -> Option<A
         return (t.fra_nerdr && feilet && !stoppet).then(|| Agent::Avsluttet { mappe: t.mappe.clone(), exit: exit.clone() });
     }
     match () {
-        _ if t.claude && t.status.is_none() && t.fra_nerdr => Some(Agent::Starter { mappe: t.mappe.clone() }),
+        _ if t.starter() => Some(Agent::Starter { mappe: t.mappe.clone() }),
         _ if t.claude => Some(Agent::Claude(t.claude(samtale))),
         _ => None,
     }

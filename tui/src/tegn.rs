@@ -74,9 +74,40 @@ fn stripe(app: &App) -> bool {
     liste_bredde(app) <= STRIPE
 }
 
+/// Under dette tegnes det på et lerret som er stort nok til at ingen rad skriver
+/// utenfor, og bare det som er innenfor vinduet, tas med. Ratatui får panikk av en
+/// skriving utenfor bufferet, og vinduet kan bli så lite at lista og knappene ikke har plass.
+const LITE_VINDU: Size = Size::new(40, 12);
+const LERRET: Size = Size::new(200, 60);
+
 pub fn alt(f: &mut Frame, app: &App) {
     let område = f.area();
+    if område.width >= LITE_VINDU.width && område.height >= LITE_VINDU.height {
+        let markør = tegn_alt(f.buffer_mut(), område, app);
+        sett_markør(f, markør);
+        return;
+    }
+    let lerret_område = Rect::new(0, 0, område.width.max(LERRET.width), område.height.max(LERRET.height));
+    let mut lerret = Buffer::empty(lerret_område);
+    let markør = tegn_alt(&mut lerret, område, app);
     let buf = f.buffer_mut();
+    for y in område.top()..område.bottom() {
+        for x in område.left()..område.right() {
+            buf[(x, y)] = lerret[(x, y)].clone();
+        }
+    }
+    sett_markør(f, markør.filter(|(x, y)| område.contains((*x, *y).into())));
+}
+
+fn sett_markør(f: &mut Frame, markør: Option<(u16, u16)>) {
+    if let Some(markør) = markør {
+        f.set_cursor_position(markør);
+    }
+}
+
+/// Tegner alt i `buf` og gir tilbake hvor markøren skal stå.
+fn tegn_alt(buf: &mut Buffer, område: Rect, app: &App) -> Option<(u16, u16)> {
+    let mut markør = None;
     let bokser = app.bokser();
     let mus = app.under_musen();
     let flate = listeflate(app).intersection(område);
@@ -110,22 +141,21 @@ pub fn alt(f: &mut Frame, app: &App) {
         Some(Popup::Spør(spørsmål)) => tegn_spørsmål(buf, område, app, spørsmål, mus.as_ref()),
         Some(Popup::Utseende(akse)) => tegn_utseende(buf, område, &app.utseende, *akse, mus.as_ref()),
         Some(Popup::Handlinger(handlinger)) => {
-            let markør = tegn_handlinger(buf, område, handlinger, mus.as_ref());
-            f.set_cursor_position(markør);
+            markør = Some(tegn_handlinger(buf, område, handlinger, mus.as_ref()));
         }
         Some(Popup::Velger(velger)) => {
-            let markør = tegn_velger(buf, område, velger, mus.as_ref());
-            f.set_cursor_position(markør);
+            markør = Some(tegn_velger(buf, område, velger, mus.as_ref()));
         }
         None => {
             if let (Fokus::Pane, Some((x, y)), 0, Some(boks)) = (app.fokus, app.markør(), app.aktiv_pane.rull, aktiv_boks(app, &bokser)) {
                 let i = boks.innhold;
                 if x < i.width && y < i.height {
-                    f.set_cursor_position((i.x + x, i.y + y));
+                    markør = Some((i.x + x, i.y + y));
                 }
             }
         }
     }
+    markør
 }
 
 fn kutt(tekst: &str, bredde: usize) -> String {

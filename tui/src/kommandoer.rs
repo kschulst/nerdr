@@ -186,7 +186,10 @@ fn oppføringer<'a>(alle: &'a [Terminal], registeret: &Path) -> Vec<Oppføring<'
         .map(|t| {
             let claude = t.claude(register::samtale(registeret, t.pid).as_ref());
             // En Claude ingen nerdr har vært inne i, regnes som sett, som i TUI-et.
-            let merke = Merke::fra(&claude, t.sett.unwrap_or(u64::MAX));
+            let merke = match t.starter() {
+                true => Merke::Starter,
+                false => Merke::fra(&claude, t.sett.unwrap_or(u64::MAX)),
+            };
             Oppføring { terminal: t, claude, merke, vindu: fane(alle, t) }
         })
         .collect()
@@ -384,6 +387,23 @@ mod tester {
         let ider: Vec<&str> = oppføringer(&alle, Path::new(UKJENT_REGISTER)).iter().map(|o| o.terminal.id.as_str()).collect();
 
         assert_eq!(ider, ["t1"]);
+    }
+
+    #[test]
+    fn en_claude_uten_status_har_samme_merke_i_liste_og_i_tui() {
+        let t = terminal("t1", "a");
+        let alle = [t.clone()];
+
+        let o = &oppføringer(&alle, Path::new(UKJENT_REGISTER))[0];
+
+        let agent = crate::agent::agent(&t, None, false).unwrap();
+        assert_eq!(o.merke, Merke::Starter);
+        assert_eq!(o.merke, agent.merke(t.sett.unwrap_or(u64::MAX)));
+        let json = liste_json(std::slice::from_ref(o));
+        assert_eq!((json["sesjoner"][0]["merke"].as_str(), json["sesjoner"][0]["gruppe"].as_str()), (Some("starter"), Some("jobber")));
+
+        let utenfra = Terminal { fra_nerdr: false, ..t };
+        assert_eq!(oppføringer(&[utenfra], Path::new(UKJENT_REGISTER))[0].merke, Merke::Sett);
     }
 
     #[test]

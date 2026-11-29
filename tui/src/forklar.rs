@@ -130,7 +130,8 @@ Merkene i agentlista:
 - `nerdr samtaler` viser tidligere samtaler med id, og `nerdr ny --fortsett <id>`
   fortsetter én i mappa den hørte til.
 - `nerdr liste --json` viser Claude-ene. `merke` er `spør` når en spør om noe,
-  `ulest` når den er ferdig og venter, og `jobber` eller `sett` ellers.
+  `ulest` når den er ferdig og venter, `starter` når nerdr nettopp har startet
+  den og den ikke har meldt noen status, og `jobber` eller `sett` ellers.
 - Endre ikke skallets oppstartsfil uten å spørre brukeren.
 
 ## Feil og ønsker

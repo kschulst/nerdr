@@ -104,3 +104,26 @@ fn en_ny_ulest_havner_øverst_blant_de_aktive() {
         _ => None,
     }).next(), Some("t1"));
 }
+
+#[test]
+fn et_lavt_vindu_tegnes_uten_å_dø() {
+    for (b, h) in [(40, 4), (10, 3), (40, 1), (1, 1), (120, 2), (3, 40)] {
+        let mut p = to();
+        p.skjerm_med(b, h);
+        p.tast("Enter");
+        p.skjerm_med(b, h);
+        p.tast("C-b");
+        p.skjerm_med(b, h);
+        p.tast("?");
+        p.skjerm_med(b, h);
+    }
+}
+
+#[test]
+fn et_vindu_som_krymper_tegnes_uten_å_dø() {
+    let mut p = to();
+    p.tast("Enter");
+    for (b, h) in [(120, 40), (60, 10), (40, 4), (40, 1), (120, 40)] {
+        p.skjerm_med(b, h);
+    }
+}
