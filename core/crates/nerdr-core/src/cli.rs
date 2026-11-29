@@ -747,6 +747,7 @@ mod tests {
             message: None,
             title: None,
             app: None,
+            changed: 0,
         });
         let out = table(&[t]);
         assert!(
