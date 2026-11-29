@@ -690,15 +690,6 @@ mod tests {
     }
 
     #[test]
-    fn table_shows_labels_before_the_command() {
-        let mut t = terminal("t1", None);
-        t.labels = BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())]);
-        let out = table(&list(vec![t]));
-        let row = out.lines().nth(1).unwrap();
-        assert!(row.contains("a=1,b=2  sleep 9"), "{row}");
-    }
-
-    #[test]
     fn view_takes_an_id_and_control() {
         let view = |control| Cli {
             json: false,
@@ -803,19 +794,6 @@ mod tests {
     }
 
     #[test]
-    fn table_shows_the_session_by_name() {
-        let out = table(&list(vec![terminal("t1", None)]));
-        assert!(
-            out.lines().next().unwrap().starts_with("ID  SESSION  PID"),
-            "{out}"
-        );
-        assert!(
-            out.lines().nth(1).unwrap().starts_with("t1  api      42"),
-            "{out}"
-        );
-    }
-
-    #[test]
     fn state_names_how_the_program_ended() {
         assert_eq!(state(None), "running");
         assert_eq!(
@@ -832,6 +810,27 @@ mod tests {
             })),
             "signal 15"
         );
+    }
+
+    #[test]
+    fn table_shows_the_session_by_name_labels_and_status() {
+        let mut t = terminal("t1", None);
+        t.labels = BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())]);
+        t.status = Some(Status {
+            state: State::Blocked,
+            kind: Some(nerdr_core_protocol::terminal::StatusKind::Permission),
+            message: None,
+            title: None,
+            app: None,
+            changed: 0,
+        });
+        let out = table(&list(vec![t]));
+        let (header, row) = (out.lines().next().unwrap(), out.lines().nth(1).unwrap());
+        assert!(header.starts_with("ID  SESSION  PID"), "{out}");
+        assert!(header.contains("STATE    STATUS"), "{out}");
+        assert!(row.starts_with("t1  api      42"), "{out}");
+        assert!(row.contains("blocked permission"), "{out}");
+        assert!(row.contains("a=1,b=2  sleep 9"), "{out}");
     }
 
     #[test]
@@ -886,27 +885,5 @@ mod tests {
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn the_status_column_says_what_the_program_reported() {
-        let mut t = terminal("t1", None);
-        t.status = Some(Status {
-            state: State::Blocked,
-            kind: Some(nerdr_core_protocol::terminal::StatusKind::Permission),
-            message: None,
-            title: None,
-            app: None,
-            changed: 0,
-        });
-        let out = table(&list(vec![t]));
-        assert!(
-            out.lines().next().unwrap().contains("STATE    STATUS"),
-            "{out}"
-        );
-        assert!(
-            out.lines().nth(1).unwrap().contains("blocked permission"),
-            "{out}"
-        );
     }
 }

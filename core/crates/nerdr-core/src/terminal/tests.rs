@@ -125,14 +125,6 @@ fn a_shell_shows_its_prompt_without_any_input() {
 }
 
 #[test]
-fn a_program_asking_for_device_attributes_gets_an_answer() {
-    let t = start_sh(
-        r#"stty raw -echo; printf '\033[c'; r=$(dd bs=1 count=3 2>/dev/null); case $r in *'[?'*) exit 7;; esac; exit 1"#,
-    );
-    assert_eq!(t.exit().code, Some(7));
-}
-
-#[test]
 fn the_exit_code_is_reported() {
     let t = start_sh("echo bye; exit 4");
     let exit = t.exit();

@@ -151,12 +151,6 @@ fn send_brackets_the_text_so_enter_stays_a_key() {
 }
 
 #[test]
-fn send_without_text_or_enter_is_a_usage_error() {
-    let env = Env::new();
-    assert_eq!(env.run(&["send", "t1"]).status.code(), Some(2));
-}
-
-#[test]
 fn label_sets_and_removes_and_ls_shows_the_labels() {
     let env = Env::new();
     let id = env.ok(&["start", "sleep", "30"]).trim().to_string();

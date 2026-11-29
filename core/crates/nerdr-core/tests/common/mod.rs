@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+use nerdr_core_protocol::methods::{TerminalRead, TerminalStart};
+use nerdr_core_protocol::screen::Screen;
+use nerdr_core_protocol::terminal::{ReadParams, StartParams, Terminal};
 use nerdr_core_protocol::Connection;
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
@@ -90,4 +93,74 @@ impl Drop for Kill {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+pub struct Core {
+    pub scratch: Scratch,
+    pub server: Kill,
+    pub conn: Connection,
+}
+
+pub fn core() -> Core {
+    core_with(|c| c)
+}
+
+pub fn core_with(configure: impl FnOnce(Command) -> Command) -> Core {
+    let scratch = Scratch::new();
+    let core = Kill(configure(scratch.command()).spawn().unwrap());
+    let mut conn = scratch.wait_until_listening();
+    conn.hello().unwrap();
+    Core {
+        scratch,
+        server: core,
+        conn,
+    }
+}
+
+impl Core {
+    pub fn connect(&self) -> Connection {
+        let mut conn = self.scratch.connect().unwrap();
+        conn.hello().unwrap();
+        conn
+    }
+}
+
+pub fn start(conn: &mut Connection, script: &str) -> Terminal {
+    conn.call::<TerminalStart>(&StartParams {
+        command: vec!["sh".into(), "-c".into(), script.into()],
+        cwd: "/tmp".into(),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+pub fn read(conn: &mut Connection, id: &str) -> String {
+    conn.call::<TerminalRead>(&ReadParams {
+        id: id.into(),
+        lines: None,
+    })
+    .unwrap()
+    .text
+}
+
+pub fn trimmed(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    lines.join("\n").trim_end().to_string()
+}
+
+/// What a client sees, trimmed the way `terminal.read` is compared in the screen tests.
+pub fn screen_text(screen: &Screen) -> String {
+    let lines: Vec<String> = screen
+        .rows
+        .iter()
+        .map(|r| {
+            r.runs
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect();
+    lines.join("\n").trim_end().to_string()
 }

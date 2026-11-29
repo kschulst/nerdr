@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Kill, Scratch};
+use common::core;
 use nerdr_core_protocol::methods::{
     Empty, EventsSubscribe, SessionList, SessionRename, TerminalStart, TerminalStop,
 };
@@ -8,29 +8,6 @@ use nerdr_core_protocol::session::{RenameParams, Session};
 use nerdr_core_protocol::terminal::{IdParams, StartParams, Terminal};
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::sync::{Arc, Barrier};
-
-struct Core {
-    scratch: Scratch,
-    _core: Kill,
-}
-
-fn core() -> Core {
-    let scratch = Scratch::new();
-    let core = Kill(scratch.command().spawn().unwrap());
-    scratch.wait_until_listening();
-    Core {
-        scratch,
-        _core: core,
-    }
-}
-
-impl Core {
-    fn connect(&self) -> Connection {
-        let mut conn = self.scratch.connect().unwrap();
-        conn.hello().unwrap();
-        conn
-    }
-}
 
 fn params(session: Option<&str>, session_name: Option<&str>) -> StartParams {
     StartParams {

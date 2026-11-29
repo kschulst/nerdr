@@ -1,52 +1,18 @@
 mod common;
 
-use common::{Kill, Scratch};
+use common::{core, start};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{
     Empty, EventsSubscribe, TerminalAttach, TerminalGet, TerminalInput, TerminalLabel,
-    TerminalResize, TerminalStart, TerminalStop,
+    TerminalResize, TerminalStop,
 };
 use nerdr_core_protocol::terminal::{
-    AttachParams, IdParams, LabelParams, ListResult, ResizeParams, Role, StartParams, Terminal,
+    AttachParams, IdParams, LabelParams, ListResult, ResizeParams, Role, Terminal,
 };
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
-
-struct Core {
-    scratch: Scratch,
-    _core: Kill,
-}
-
-fn core() -> Core {
-    let scratch = Scratch::new();
-    let core = Kill(scratch.command().spawn().unwrap());
-    scratch.wait_until_listening();
-    Core {
-        scratch,
-        _core: core,
-    }
-}
-
-impl Core {
-    fn connect(&self) -> Connection {
-        let mut conn = self.scratch.connect().unwrap();
-        conn.hello().unwrap();
-        conn
-    }
-}
-
-fn start(conn: &mut Connection, script: &str) -> Terminal {
-    conn.call::<TerminalStart>(&StartParams {
-        command: vec!["sh".into(), "-c".into(), script.into()],
-        cwd: "/tmp".into(),
-        cols: None,
-        rows: None,
-        ..Default::default()
-    })
-    .unwrap()
-}
 
 fn subscribe(conn: &mut Connection) -> ListResult {
     conn.call::<EventsSubscribe>(&Empty {}).unwrap()
