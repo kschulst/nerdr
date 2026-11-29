@@ -7,7 +7,6 @@ use nerdr_core_protocol::methods::{
 };
 use nerdr_core_protocol::terminal::{IdParams, StartParams, State, Terminal, WaitParams};
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
-use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -45,7 +44,7 @@ fn start(conn: &mut Connection, script: &str) -> Terminal {
         cwd: "/tmp".into(),
         cols: None,
         rows: None,
-        labels: BTreeMap::new(),
+        ..Default::default()
     })
     .unwrap()
 }

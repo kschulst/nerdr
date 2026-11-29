@@ -11,7 +11,6 @@ use nerdr_core_protocol::terminal::{
     AttachParams, IdParams, ReadParams, ResizeParams, Role, StartParams, Terminal,
 };
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
-use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 struct Core {
@@ -42,7 +41,7 @@ fn params(command: &[&str]) -> StartParams {
         cwd: "/tmp".into(),
         cols: None,
         rows: None,
-        labels: BTreeMap::new(),
+        ..Default::default()
     }
 }
 
@@ -246,6 +245,48 @@ fn the_environment_is_cleaned_and_extended() {
     for unwanted in ["CLAUDECODE=", "TMUX=", "NERDR_CORE_SESSION="] {
         assert!(!text.contains(unwanted), "{unwanted} leaked into {text}");
     }
+}
+
+#[test]
+fn a_clients_environment_replaces_the_cores_and_is_cleaned_the_same_way() {
+    let mut c = core_with(|mut cmd| {
+        cmd.env("FROM_CORE", "1");
+        cmd
+    });
+    let mut p = params(&[
+        "sh",
+        "-c",
+        "env | grep -E '^(FROM_[A-Z]*|TERM|TMUX|CLAUDECODE|NERDR_CORE_[A-Z]*)='",
+    ]);
+    p.env = Some(
+        [
+            ("PATH", "/usr/bin:/bin"),
+            ("FROM_CLIENT", "yes"),
+            ("TERM", "dumb"),
+            ("TMUX", "x"),
+            ("CLAUDECODE", "1"),
+            ("NERDR_CORE_SOCKET", "/elsewhere"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into(),
+    );
+    let t = c.conn.call::<TerminalStart>(&p).unwrap();
+    let text = c.wait_for_text(&t.id, "NERDR_CORE_SOCKET=");
+    for wanted in [
+        "FROM_CLIENT=yes".to_string(),
+        "TERM=xterm-256color".to_string(),
+        format!("NERDR_CORE_SOCKET={}", c.scratch.socket().display()),
+    ] {
+        assert!(text.contains(&wanted), "{wanted} missing from {text}");
+    }
+    for unwanted in ["FROM_CORE=", "TMUX=", "CLAUDECODE=", "/elsewhere"] {
+        assert!(!text.contains(unwanted), "{unwanted} leaked into {text}");
+    }
+
+    let mut bad = params(&["true"]);
+    bad.env = Some([("A=B".to_string(), "x".to_string())].into());
+    let err = c.conn.call::<TerminalStart>(&bad).unwrap_err();
+    assert_eq!(kind(err), ErrorKind::Invalid);
 }
 
 #[test]

@@ -12,7 +12,6 @@ use nerdr_core_protocol::methods::{
 use nerdr_core_protocol::screen::{Row, Screen, ScreenParams};
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, ReadParams, Role, StartParams};
 use nerdr_core_protocol::Connection;
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::Stdio;
 use std::sync::mpsc;
@@ -45,7 +44,7 @@ fn start(conn: &mut Connection, command: &[&str]) -> String {
         cwd: "/tmp".into(),
         cols: Some(COLS),
         rows: Some(ROWS),
-        labels: BTreeMap::new(),
+        ..Default::default()
     })
     .unwrap()
     .id

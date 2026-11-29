@@ -1,3 +1,4 @@
+use crate::session::Session;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -13,7 +14,7 @@ pub struct Exit {
     pub signal: Option<i32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct StartParams {
     /// The program and its arguments. Looked up in `PATH`.
@@ -27,6 +28,15 @@ pub struct StartParams {
     pub rows: Option<u16>,
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
+    /// Join this session. Without it and `session_name` the terminal gets a new session named after the last part of `cwd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Name for a new session. The core adds `-2`, `-3` and so on when another session has it. Not together with `session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_name: Option<String>,
+    /// The environment to start from instead of the core's, such as the one the user has now. The core still removes the variables that describe the terminal the client runs in, and sets its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +72,8 @@ pub struct ReadResult {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ListResult {
     pub terminals: Vec<Terminal>,
+    #[serde(default)]
+    pub sessions: Vec<Session>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +81,9 @@ pub struct ListResult {
 pub struct Terminal {
     /// `t1`, `t2` and so on. Never reused within one core.
     pub id: String,
+    /// The id of the session the terminal is in. Never changes.
+    #[serde(default)]
+    pub session: String,
     pub command: Vec<String>,
     /// The directory the program is in now: from OSC 7, else the foreground process's, else where it started.
     pub cwd: String,

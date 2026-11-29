@@ -9,6 +9,7 @@ pub mod outlet;
 pub mod screen;
 pub mod scrollback;
 pub mod server;
+mod sessions;
 pub mod terminal;
 pub mod terminals;
 pub mod view;

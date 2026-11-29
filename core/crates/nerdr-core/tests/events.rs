@@ -43,7 +43,7 @@ fn start(conn: &mut Connection, script: &str) -> Terminal {
         cwd: "/tmp".into(),
         cols: None,
         rows: None,
-        labels: BTreeMap::new(),
+        ..Default::default()
     })
     .unwrap()
 }
@@ -109,29 +109,34 @@ fn a_subscriber_sees_a_terminal_start_get_a_label_resize_and_end() {
         .unwrap();
 
     let mut events = Vec::new();
-    while events.last().map(|(m, _): &(String, Value)| m.as_str()) != Some("events.removed") {
+    while events.last().map(|(m, _): &(String, Value)| m.as_str()) != Some("events.session_removed")
+    {
         events.push(next(&mut watcher));
     }
     let names: Vec<&str> = events.iter().map(|(m, _)| m.as_str()).collect();
     assert_eq!(
         names,
         [
+            "events.session",
             "events.started",
             "events.labels",
             "events.size",
             "events.exited",
-            "events.removed"
+            "events.removed",
+            "events.session_removed"
         ]
     );
-    assert_eq!(events[0].1["id"], t.id);
-    assert_eq!(events[0].1["start_cwd"], "/tmp");
-    assert_eq!(events[1].1["labels"]["task"], "fix");
+    assert_eq!(events[0].1["id"], t.session);
+    assert_eq!(events[1].1["id"], t.id);
+    assert_eq!(events[1].1["start_cwd"], "/tmp");
+    assert_eq!(events[2].1["labels"]["task"], "fix");
     assert_eq!(
-        (events[2].1["cols"].as_u64(), events[2].1["rows"].as_u64()),
+        (events[3].1["cols"].as_u64(), events[3].1["rows"].as_u64()),
         (Some(100), Some(30))
     );
-    assert_eq!(events[3].1["exit"]["code"], 0);
-    assert_eq!(events[4].1["id"], t.id);
+    assert_eq!(events[4].1["exit"]["code"], 0);
+    assert_eq!(events[5].1["id"], t.id);
+    assert_eq!(events[6].1["id"], t.session);
 }
 
 #[test]
@@ -147,6 +152,7 @@ fn a_terminal_that_exists_is_in_the_reply_and_gives_no_started() {
     assert_eq!(again.terminals.len(), 1);
 
     let new = start(&mut driver, "read x");
+    assert_eq!(next(&mut watcher).0, "events.session");
     let (method, params) = next(&mut watcher);
     assert_eq!(
         (method.as_str(), params["id"].as_str()),
@@ -180,12 +186,12 @@ fn a_label_that_changes_nothing_is_not_an_event() {
     let labels = label(&mut driver, &[], &["a"]).unwrap();
     assert!(labels.is_empty());
 
-    let names: Vec<_> = (0..3).map(|_| next(&mut watcher)).collect();
+    let names: Vec<_> = (0..4).map(|_| next(&mut watcher)).collect();
     let names: Vec<(&str, &Value)> = names.iter().map(|(m, p)| (m.as_str(), p)).collect();
-    assert_eq!(names[0].0, "events.started");
-    assert_eq!(names[1].1["labels"]["a"], "1");
-    assert_eq!(names[2].0, "events.labels");
-    assert!(names[2].1["labels"].as_object().unwrap().is_empty());
+    assert_eq!(names[1].0, "events.started");
+    assert_eq!(names[2].1["labels"]["a"], "1");
+    assert_eq!(names[3].0, "events.labels");
+    assert!(names[3].1["labels"].as_object().unwrap().is_empty());
     finish(&mut driver, &t.id);
 }
 
@@ -226,6 +232,7 @@ fn a_bell_is_an_event() {
     let mut driver = core.connect();
     subscribe(&mut watcher);
     let t = start(&mut driver, "printf '\\a'; read x");
+    assert_eq!(next(&mut watcher).0, "events.session");
     assert_eq!(next(&mut watcher).0, "events.started");
     let (method, params) = next(&mut watcher);
     assert_eq!(
@@ -242,6 +249,7 @@ fn a_title_is_an_event_and_stays_on_the_terminal() {
     let mut driver = core.connect();
     subscribe(&mut watcher);
     let t = start(&mut driver, r"printf '\033]0;Fix the tests\007'; read x");
+    assert_eq!(next(&mut watcher).0, "events.session");
     assert_eq!(next(&mut watcher).0, "events.started");
     let (method, params) = next(&mut watcher);
     assert_eq!(method, "events.title");

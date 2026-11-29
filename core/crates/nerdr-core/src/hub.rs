@@ -3,10 +3,10 @@ use crate::outlet::{Outlet, Slots};
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method, TerminalAttach,
-    TerminalDetach, TerminalGet, TerminalInput, TerminalLabel, TerminalList, TerminalRead,
-    TerminalResize, TerminalScrollback, TerminalStart, TerminalStop, TerminalWait, METHODS,
-    PROTOCOL_VERSION,
+    Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method, SessionList,
+    SessionRename, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput, TerminalLabel,
+    TerminalList, TerminalRead, TerminalResize, TerminalScrollback, TerminalStart, TerminalStop,
+    TerminalWait, METHODS, PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
@@ -217,6 +217,10 @@ impl Hub {
                 Ok(p) => self.terminals.wait(conn, p, reply, Instant::now()),
                 Err(e) => reply.send::<()>(Err(e)),
             },
+            SessionList::NAME => reply.send(Ok(self.terminals.sessions())),
+            SessionRename::NAME => reply.send(
+                params_of::<SessionRename>(params).and_then(|p| self.terminals.rename_session(p)),
+            ),
             TerminalStop::NAME => match params_of::<TerminalStop>(params) {
                 Ok(p) => self.terminals.stop(p, reply),
                 Err(e) => reply.send::<()>(Err(e)),

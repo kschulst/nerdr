@@ -88,6 +88,8 @@ pub enum ErrorKind {
     UnsafePaste,
     /// The call needs the `control` role on the terminal.
     NotControl,
+    /// Another session that exists has the name.
+    NameTaken,
     Version,
     Internal,
     /// A kind from a newer core.

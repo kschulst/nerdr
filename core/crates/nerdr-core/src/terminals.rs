@@ -1,7 +1,9 @@
+use crate::env;
 use crate::events::Subscribers;
 use crate::hub::{ConnId, HubMsg, Outgoing, Responder};
 use crate::outlet::Outlet;
 use crate::screen::Frame;
+use crate::sessions::Sessions;
 use crate::terminal::display::Display;
 use crate::terminal::pty::{self, Spec};
 use crate::terminal::{self, Command, Event, Handle, InputError};
@@ -14,10 +16,11 @@ use nerdr_core_protocol::events::{
 };
 use nerdr_core_protocol::input::InputParams;
 use nerdr_core_protocol::methods::{
-    Empty, EventBell, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved, EventSize,
-    EventStarted, EventStatus, EventTitle,
+    Empty, EventBell, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved,
+    EventSession, EventSessionRemoved, EventSize, EventStarted, EventStatus, EventTitle,
 };
 use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
+use nerdr_core_protocol::session::{RenameParams, Session, SessionListResult};
 use nerdr_core_protocol::terminal::{
     AttachParams, Exit, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
     StartParams, State, Terminal, WaitParams,
@@ -52,6 +55,7 @@ struct Entry {
 
 pub struct Terminals {
     entries: BTreeMap<u64, Entry>,
+    sessions: Sessions,
     next_id: u64,
     last_size: (u16, u16),
     /// The latest `display.set` from any connection, for terminals nobody leads.
@@ -70,6 +74,7 @@ impl Terminals {
     pub fn new(socket: PathBuf, hub: Sender<HubMsg>) -> Terminals {
         Terminals {
             entries: BTreeMap::new(),
+            sessions: Sessions::default(),
             next_id: 0,
             last_size: DEFAULT_SIZE,
             display: Arc::new(Display::default()),
@@ -94,6 +99,16 @@ impl Terminals {
         if !Path::new(&params.cwd).is_dir() {
             return Err(invalid(format!("cwd {:?} is not a directory", params.cwd)));
         }
+        let place = self.sessions.place(
+            params.session.as_deref(),
+            params.session_name.as_deref(),
+            &params.cwd,
+        )?;
+        let base_env = params
+            .env
+            .map(env::from_client)
+            .transpose()
+            .map_err(invalid)?;
         let number = self.next_id + 1;
         let id = format!("t{number}");
         let env = [
@@ -110,6 +125,7 @@ impl Terminals {
             cwd: Path::new(&params.cwd),
             cols,
             rows,
+            base_env: base_env.as_deref(),
             env: &env,
             cell_px: self.display.cell_px,
         })
@@ -117,8 +133,10 @@ impl Terminals {
 
         self.next_id = number;
         self.last_size = (cols, rows);
+        let (session, created) = self.sessions.add(place, number);
         let info = Terminal {
             id: id.clone(),
+            session,
             command: params.command,
             cwd: params.cwd.clone(),
             start_cwd: params.cwd,
@@ -152,8 +170,25 @@ impl Terminals {
                 status_after_inputs: 0,
             },
         );
+        if let Some(created) = created {
+            self.subscribers.emit::<EventSession>(&created);
+        }
         self.subscribers.emit::<EventStarted>(&info);
         Ok(info)
+    }
+
+    pub fn sessions(&self) -> SessionListResult {
+        SessionListResult {
+            sessions: self.sessions.list(),
+        }
+    }
+
+    pub fn rename_session(&mut self, params: RenameParams) -> Result<Session, RpcError> {
+        let (session, changed) = self.sessions.rename(&params.id, &params.name)?;
+        if changed {
+            self.subscribers.emit::<EventSession>(&session);
+        }
+        Ok(session)
     }
 
     pub fn subscribe(&mut self, conn: ConnId, out: Sender<Outgoing>) -> ListResult {
@@ -337,6 +372,7 @@ impl Terminals {
     pub fn list(&self) -> ListResult {
         ListResult {
             terminals: self.entries.values().map(|e| e.info.clone()).collect(),
+            sessions: self.sessions.list(),
         }
     }
 
@@ -590,6 +626,10 @@ impl Terminals {
                     self.subscribers.emit::<EventRemoved>(&IdParams {
                         id: entry.info.id.clone(),
                     });
+                    if let Some(id) = self.sessions.remove(number) {
+                        self.subscribers
+                            .emit::<EventSessionRemoved>(&IdParams { id });
+                    }
                     for reply in entry.stopping {
                         reply.send(Ok(entry.info.clone()));
                     }
@@ -738,9 +778,7 @@ mod tests {
         StartParams {
             command: command.iter().map(|s| s.to_string()).collect(),
             cwd: cwd.into(),
-            cols: None,
-            rows: None,
-            labels: BTreeMap::new(),
+            ..Default::default()
         }
     }
 

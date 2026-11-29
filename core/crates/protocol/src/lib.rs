@@ -6,6 +6,7 @@ pub mod methods;
 pub mod paths;
 pub mod rpc;
 pub mod screen;
+pub mod session;
 pub mod terminal;
 
 #[cfg(test)]

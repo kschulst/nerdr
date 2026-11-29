@@ -4,6 +4,7 @@ use crate::events::{
 };
 use crate::input::InputParams;
 use crate::screen::{ScreenParams, ScrollbackParams, ScrollbackResult};
+use crate::session::{RenameParams, Session, SessionListResult};
 use crate::terminal::{
     AttachParams, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
     StartParams, Terminal, WaitParams,
@@ -52,9 +53,9 @@ methods! {
     Hello "hello": HelloParams => HelloResult;
     /// The OpenRPC document describing this API.
     Discover "rpc.discover": Empty => serde_json::Value;
-    /// Start a program in a new terminal.
+    /// Start a program in a new terminal, in a new session or one that exists.
     TerminalStart "terminal.start": StartParams => Terminal;
-    /// All terminals, running and exited.
+    /// All terminals, running and exited, and their sessions.
     TerminalList "terminal.list": Empty => ListResult;
     /// One terminal.
     TerminalGet "terminal.get": IdParams => Terminal;
@@ -78,8 +79,12 @@ methods! {
     TerminalLabel "terminal.label": LabelParams => Terminal;
     /// Wait until the terminal's status is one of `status`. Replies with the terminal at once if it already is, and with `exited` if the program ends first or `timeout` when the time runs out.
     TerminalWait "terminal.wait": WaitParams => Terminal;
-    /// Get the `events.*` notifications for every terminal from now on. Replies with the terminals as they are, so none falls between a list and the subscription. Subscribing again is not an error.
+    /// Get the `events.*` notifications for every terminal and session from now on. Replies with the terminals and sessions as they are, so none falls between a list and the subscription. Subscribing again is not an error.
     EventsSubscribe "events.subscribe": Empty => ListResult;
+    /// All sessions.
+    SessionList "session.list": Empty => SessionListResult;
+    /// Give a session a new name. Replies with the session.
+    SessionRename "session.rename": RenameParams => Session;
 }
 
 /// Messages the core sends without being asked. Like `methods!`, one line each.
@@ -114,6 +119,10 @@ pub trait NotificationType {
 notifications! {
     /// The screen of an attached terminal: all of it, or the rows that changed since the last one.
     TerminalScreen "terminal.screen": ScreenParams;
+    /// A session was made or got a new name. Comes before the `started` of its first terminal.
+    EventSession "events.session": Session;
+    /// The last terminal of a session was removed, and the session with it. Follows that terminal's `removed`.
+    EventSessionRemoved "events.session_removed": IdParams;
     /// A terminal was started. The whole terminal; the other events carry only what changed.
     EventStarted "events.started": Terminal;
     /// The program ended. The terminal stays until it is stopped.

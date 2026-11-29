@@ -720,6 +720,13 @@
       },
       "ListResult": {
         "properties": {
+          "sessions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "type": "array"
+          },
           "terminals": {
             "items": {
               "$ref": "#/components/schemas/Terminal"
@@ -879,6 +886,22 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "RenameParams": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Not blank, no control characters. `name_taken` when another session has it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -1171,6 +1194,38 @@
         ],
         "type": "object"
       },
+      "Session": {
+        "description": "A group of terminals with a name. Exists while it has a terminal.",
+        "properties": {
+          "id": {
+            "description": "`s1`, `s2` and so on. Never reused within one core.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Unique among the sessions that exist.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SessionListResult": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SizeEvent": {
         "properties": {
           "cols": {
@@ -1220,6 +1275,16 @@
             "description": "Absolute path of an existing directory. Required: the core runs in `/`.",
             "type": "string"
           },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The environment to start from instead of the core's, such as the one the user has now. The core still removes the variables that describe the terminal the client runs in, and sets its own.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "labels": {
             "additionalProperties": {
               "type": "string"
@@ -1234,6 +1299,20 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "session": {
+            "description": "Join this session. Without it and `session_name` the terminal gets a new session named after the last part of `cwd`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_name": {
+            "description": "Name for a new session. The core adds `-2`, `-3` and so on when another session has it. Not together with `session`.",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -1409,6 +1488,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "session": {
+            "default": "",
+            "description": "The id of the session the terminal is in. Never changes.",
+            "type": "string"
+          },
           "start_cwd": {
             "default": "",
             "description": "The directory the program started in. Never changes.",
@@ -1549,7 +1633,7 @@
       }
     },
     {
-      "description": "Start a program in a new terminal.",
+      "description": "Start a program in a new terminal, in a new session or one that exists.",
       "name": "terminal.start",
       "paramStructure": "by-name",
       "params": [
@@ -1588,6 +1672,20 @@
           }
         },
         {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The environment to start from instead of the core's, such as the one the user has now. The core still removes the variables that describe the terminal the client runs in, and sets its own.",
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        {
           "name": "labels",
           "required": false,
           "schema": {
@@ -1611,6 +1709,28 @@
               "null"
             ]
           }
+        },
+        {
+          "name": "session",
+          "required": false,
+          "schema": {
+            "description": "Join this session. Without it and `session_name` the terminal gets a new session named after the last part of `cwd`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "session_name",
+          "required": false,
+          "schema": {
+            "description": "Name for a new session. The core adds `-2`, `-3` and so on when another session has it. Not together with `session`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       ],
       "result": {
@@ -1621,7 +1741,7 @@
       }
     },
     {
-      "description": "All terminals, running and exited.",
+      "description": "All terminals, running and exited, and their sessions.",
       "name": "terminal.list",
       "paramStructure": "by-name",
       "params": [],
@@ -2000,7 +2120,7 @@
       }
     },
     {
-      "description": "Get the `events.*` notifications for every terminal from now on. Replies with the terminals as they are, so none falls between a list and the subscription. Subscribing again is not an error.",
+      "description": "Get the `events.*` notifications for every terminal and session from now on. Replies with the terminals and sessions as they are, so none falls between a list and the subscription. Subscribing again is not an error.",
       "name": "events.subscribe",
       "paramStructure": "by-name",
       "params": [],
@@ -2008,6 +2128,46 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/ListResult"
+        }
+      }
+    },
+    {
+      "description": "All sessions.",
+      "name": "session.list",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionListResult"
+        }
+      }
+    },
+    {
+      "description": "Give a session a new name. Replies with the session.",
+      "name": "session.rename",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "description": "Not blank, no control characters. `name_taken` when another session has it.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Session"
         }
       }
     }
@@ -2019,6 +2179,20 @@
       "name": "terminal.screen",
       "params": {
         "$ref": "#/components/schemas/ScreenParams"
+      }
+    },
+    {
+      "description": "A session was made or got a new name. Comes before the `started` of its first terminal.",
+      "name": "events.session",
+      "params": {
+        "$ref": "#/components/schemas/Session"
+      }
+    },
+    {
+      "description": "The last terminal of a session was removed, and the session with it. Follows that terminal's `removed`.",
+      "name": "events.session_removed",
+      "params": {
+        "$ref": "#/components/schemas/IdParams"
       }
     },
     {
