@@ -5,20 +5,16 @@ Gå gjennom stegene i rekkefølge, og spør brukeren der det står.
 
 ## 1. Sjekk forutsetningene
 
-nerdr trenger `nerdr-core`, som kjører terminalene. Ingen av dem har releaser
-ennå, så begge bygges fra kildekoden. Rust 1.85 eller nyere må finnes
-(`cargo --version`), og `nerdr-core` trenger i tillegg Zig, se `CLAUDE.md` i
-repoet til `nerdr-core`. Mangler noe av dette, si det til brukeren og spør før du
+nerdr trenger `nerdr-core`, som kjører terminalene. Begge ligger i dette repoet
+og bygges fra kildekoden. Rust 1.85 eller nyere må finnes (`cargo --version`),
+og `nerdr-core` trenger i tillegg Zig, se `core/CLAUDE.md`. Mangler noe av dette, si det til brukeren og spør før du
 installerer det.
 
 ## 2. Bygg og legg dem i PATH
 
-`nerdr` har protokollen til `nerdr-core` som sti-avhengighet, så repoene må ligge
-ved siden av hverandre, `nerdr-core-v1` og `nerdr`:
-
 ```
-cargo build --release --manifest-path <mappe>/nerdr-core-v1/Cargo.toml
-cargo build --release --manifest-path <mappe>/nerdr/Cargo.toml
+<repo>/core/scripts/fetch-ghostty.sh
+cargo build --release --manifest-path <repo>/Cargo.toml
 ```
 
 Legg `nerdr` og `nerdr-core` fra `target/release` i samme mappe i `PATH`, som
