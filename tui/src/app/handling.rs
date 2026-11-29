@@ -67,10 +67,7 @@ impl App {
 
     pub(crate) fn kjør(&mut self, handling: Handling) {
         match handling {
-            Handling::Prefiks(kode, ctrl) => {
-                let m = if ctrl { KeyModifiers::CONTROL } else { KeyModifiers::NONE };
-                self.prefikstast(KeyEvent::new(kode, m));
-            }
+            Handling::Prefiks(kode) => self.prefikstast(KeyEvent::new(kode, KeyModifiers::NONE)),
             Handling::Utseende(akse, i) => {
                 self.utseende.sett(akse, i);
                 self.lagre_utseende(akse);

@@ -1,7 +1,7 @@
 //! Handlingene: alt nerdr kan gjøre, søkbart, med tasten ved siden av, så
 //! du kommer i gang uten å kunne tastene og lærer dem etter hvert.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode;
 
 use crate::ny;
 use crate::popup::Søkefelt;
@@ -9,8 +9,8 @@ use crate::utseende::{Akse, Utseende};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handling {
-    /// Som tasten etter prefikset, med `true` for Ctrl.
-    Prefiks(KeyCode, bool),
+    /// Som tasten etter prefikset.
+    Prefiks(KeyCode),
     /// Aksen og verdien i utseende-menyen.
     Utseende(Akse, usize),
 }
@@ -22,23 +22,23 @@ pub struct Oppføring {
 }
 
 /// Rekkefølgen er den lista har uten søk, med det du oftest trenger først.
-const PREFIKSTASTER: [(KeyCode, bool, &str); 16] = [
-    (KeyCode::Char('f'), false, "ny sesjon"),
-    (KeyCode::Char('F'), false, "ny chat"),
-    (KeyCode::Char('r'), false, "hent samtale"),
-    (KeyCode::Char('c'), false, "ny terminal"),
-    (KeyCode::Char('w'), false, "tilbake til agentlista"),
-    (KeyCode::Char(')'), false, "neste sesjon"),
-    (KeyCode::Char('('), false, "forrige sesjon"),
-    (KeyCode::Char('n'), false, "neste fane"),
-    (KeyCode::Char('p'), false, "forrige fane"),
-    (KeyCode::Char('l'), false, "siste fane"),
-    (KeyCode::Char('['), false, "kopimodus"),
-    (KeyCode::Char('&'), false, "lukk"),
-    (KeyCode::Char('b'), false, "agentlista som stripe"),
-    (KeyCode::Char('u'), false, "innstillinger"),
-    (KeyCode::Char('?'), false, "hjelp"),
-    (KeyCode::Char('d'), false, "avslutt"),
+const PREFIKSTASTER: [(KeyCode, &str); 16] = [
+    (KeyCode::Char('f'), "ny sesjon"),
+    (KeyCode::Char('F'), "ny chat"),
+    (KeyCode::Char('r'), "hent samtale"),
+    (KeyCode::Char('c'), "ny terminal"),
+    (KeyCode::Char('w'), "tilbake til agentlista"),
+    (KeyCode::Char(')'), "neste sesjon"),
+    (KeyCode::Char('('), "forrige sesjon"),
+    (KeyCode::Char('n'), "neste fane"),
+    (KeyCode::Char('p'), "forrige fane"),
+    (KeyCode::Char('l'), "siste fane"),
+    (KeyCode::Char('['), "kopimodus"),
+    (KeyCode::Char('&'), "lukk"),
+    (KeyCode::Char('b'), "agentlista som stripe"),
+    (KeyCode::Char('u'), "innstillinger"),
+    (KeyCode::Char('?'), "hjelp"),
+    (KeyCode::Char('d'), "avslutt"),
 ];
 
 pub struct Handlinger {
@@ -50,13 +50,10 @@ impl Handlinger {
     pub fn ny(prefiks: &str, utseende: &Utseende) -> Handlinger {
         let mut alle: Vec<Oppføring> = PREFIKSTASTER
             .iter()
-            .map(|&(kode, ctrl, navn)| {
-                let m = if ctrl { KeyModifiers::CONTROL } else { KeyModifiers::NONE };
-                Oppføring {
-                    navn: navn.into(),
-                    tast: format!("{prefiks} {}", crate::taster::vis(&KeyEvent::new(kode, m))),
-                    handling: Handling::Prefiks(kode, ctrl),
-                }
+            .map(|&(kode, navn)| Oppføring {
+                navn: navn.into(),
+                tast: format!("{prefiks} {}", crate::taster::vis(kode)),
+                handling: Handling::Prefiks(kode),
             })
             .collect();
         for akse in Akse::ALLE {
@@ -109,7 +106,7 @@ mod tester {
         assert_eq!((k.navn.as_str(), k.tast.as_str()), ("kopimodus", "C-b ["));
         h.felt.søk.clear();
         h.felt.skriv("sesjon");
-        assert_eq!(h.valgt(), Some(Handling::Prefiks(KeyCode::Char('f'), false)));
+        assert_eq!(h.valgt(), Some(Handling::Prefiks(KeyCode::Char('f'))));
     }
 
     #[test]

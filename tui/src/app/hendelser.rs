@@ -20,12 +20,6 @@ fn les<T: DeserializeOwned>(verdi: Value) -> Option<T> {
     serde_json::from_value(verdi).ok()
 }
 
-/// Kjernen teller opp id-en for hver ny terminal, så den sier hvilken som ble
-/// laget først.
-pub(crate) fn nummer(id: &str) -> u64 {
-    id.trim_start_matches('t').parse().unwrap_or(u64::MAX)
-}
-
 impl App {
     pub(crate) fn kjerne(&mut self, melding: Melding) -> bool {
         match melding {
@@ -64,7 +58,7 @@ impl App {
             Svar::Abonnert => {
                 let Some(liste) = les::<ListResult>(verdi) else { return false };
                 self.rå = liste.terminals;
-                self.rå.sort_by_key(|t| nummer(&t.id));
+                self.rå.sort_by_key(|t| terminaler::nummer(&t.id));
                 for id in self.rå.iter().map(|t| t.id.clone()).collect::<Vec<_>>() {
                     self.slå_opp_samtale(&id);
                 }
@@ -123,7 +117,7 @@ impl App {
             Some(gammel) => *gammel = ny,
             None => {
                 self.rå.push(ny);
-                self.rå.sort_by_key(|t| nummer(&t.id));
+                self.rå.sort_by_key(|t| terminaler::nummer(&t.id));
             }
         }
         self.slå_opp_samtale(&id);
@@ -257,7 +251,7 @@ impl App {
         self.husk_sett();
         self.repoer.retain(|id, _| self.agenter.contains_key(id));
         for (id, agent) in &self.agenter {
-            if let (false, Some(repo)) = (self.repoer.contains_key(id), agent.mappe().and_then(nerdr_kjerne::git::les)) {
+            if let (false, Some(repo)) = (self.repoer.contains_key(id), nerdr_kjerne::git::les(agent.mappe())) {
                 self.repoer.insert(id.clone(), repo);
             }
         }
@@ -301,7 +295,7 @@ impl App {
 
     /// Repoet og branchen kan endre seg uten at kjernen sier fra.
     pub(crate) fn les_repoer(&mut self) {
-        self.repoer = self.agenter.iter().filter_map(|(id, a)| Some((id.clone(), nerdr_kjerne::git::les(a.mappe()?)?))).collect();
+        self.repoer = self.agenter.iter().filter_map(|(id, a)| Some((id.clone(), nerdr_kjerne::git::les(a.mappe())?))).collect();
         self.repoer_lest = Instant::now();
     }
 

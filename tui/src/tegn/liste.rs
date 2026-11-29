@@ -3,7 +3,7 @@
 use nerdr_kjerne::merke::{Gruppe, Merke};
 use nerdr_kjerne::terminaler::Terminal;
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use std::ops::Range;
@@ -89,7 +89,7 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
         let Some(&(_, navn, tast)) = KNAPPER.iter().find(|k| k.0 == knapp) else { continue };
         buf.set_style(Rect::new(x.start, y, x.end - x.start, 1), stil);
         if y > TOPPEN {
-            let tast = crate::taster::vis(&KeyEvent::new(KeyCode::Char(tast), KeyModifiers::NONE));
+            let tast = crate::taster::vis(KeyCode::Char(tast));
             let tast = format!("{} {tast}", app.prefiks.navn());
             let tast_x = x.end.saturating_sub(tast.chars().count() as u16 + 1);
             if knapp == Knapp::Ny {

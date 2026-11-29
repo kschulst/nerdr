@@ -59,9 +59,9 @@ pub fn liste(som_json: bool) -> io::Result<()> {
             let _ = writeln!(ut, "{}", grupper::tittel(del));
             forrige = Some(del);
         }
-        let mappe = o.claude.mappe.as_deref();
-        let repo = mappe.and_then(git::les);
-        let navn = repo.as_ref().map(|r| r.navn.clone()).or_else(|| mappe.map(mappenavn)).unwrap_or_default();
+        let mappe = &o.claude.mappe;
+        let repo = git::les(mappe);
+        let navn = repo.as_ref().map_or_else(|| mappenavn(mappe), |r| r.navn.clone());
         let branch = repo.and_then(|r| r.branch).map(|b| format!(" › {b}")).unwrap_or_default();
         let oppgave = o.terminal.oppgave().map(|t| format!("  {t}")).unwrap_or_default();
         let _ = writeln!(ut, "{}  {:<5}  {navn}{branch}{oppgave}", glyf(o.merke), o.terminal.id);
@@ -197,11 +197,7 @@ fn oppføringer<'a>(alle: &'a [Terminal], registeret: &Path) -> Vec<Oppføring<'
 
 /// Id-ene gjenbrukes aldri, så rekkefølgen på dem er rekkefølgen terminalene ble laget i.
 fn fane(alle: &[Terminal], t: &Terminal) -> usize {
-    alle.iter().filter(|a| a.sesjon == t.sesjon && nummer(&a.id) < nummer(&t.id)).count()
-}
-
-fn nummer(id: &str) -> u64 {
-    id.trim_start_matches('t').parse().unwrap_or(u64::MAX)
+    alle.iter().filter(|a| a.sesjon == t.sesjon && terminaler::nummer(&a.id) < terminaler::nummer(&t.id)).count()
 }
 
 fn plassering(o: &Oppføring) -> Plassering {
@@ -237,14 +233,13 @@ fn terminal_med_samtale<'a>(terminaler: &'a [Terminal], registeret: &Path, id: &
 }
 
 /// Det `liste --json` skriver. Feltnavnene er kontrakten med script og agenter,
-/// så de endres ikke, og tester låser dem. `pane` er terminal-id-en, som `terminal`,
-/// men kan ikke lenger gis til tmux.
+/// så de endres ikke, og tester låser dem. `pane` er terminal-id-en, som `terminal`.
 fn liste_json(oppføringer: &[Oppføring]) -> Value {
     let sesjoner: Vec<_> = oppføringer
         .iter()
         .map(|o| {
             let (t, c) = (o.terminal, &o.claude);
-            let repo = c.mappe.as_deref().and_then(git::les);
+            let repo = git::les(&c.mappe);
             json!({
                 "pane": t.id,
                 "terminal": t.id,
@@ -322,7 +317,7 @@ mod tester {
         Claude {
             tilstand: Some(tilstand),
             endret,
-            mappe: Some(PathBuf::from("/nonexistent/nerdr")),
+            mappe: PathBuf::from("/nonexistent/nerdr"),
             samtale: Some("00000000-0000-0000-0000-000000000000".to_string()),
         }
     }

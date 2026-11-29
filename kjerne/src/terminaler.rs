@@ -37,6 +37,12 @@ pub struct Terminal {
     pub pid: u32,
 }
 
+/// Kjernen teller opp id-en for hver ny terminal, så tallet sier hvilken som ble
+/// laget først.
+pub fn nummer(id: &str) -> u64 {
+    id.trim_start_matches('t').parse().unwrap_or(u64::MAX)
+}
+
 pub fn fra_kjernen(t: &kjernen::Terminal) -> Terminal {
     let sesjon = t.labels.get(SESJON);
     let status_claude = t.status.as_ref().and_then(|s| s.app.as_deref()) == Some(CLAUDE_CODE);
@@ -116,7 +122,7 @@ impl Terminal {
         Claude {
             tilstand: tilstand(self.status.as_ref()),
             endret: if fra_kjernen > 0 { fra_kjernen } else { samtale.and_then(|s| s.endret).unwrap_or(0) },
-            mappe: Some(self.mappe.clone()),
+            mappe: self.mappe.clone(),
             samtale: samtale.map(|s| s.id.clone()),
         }
     }
@@ -214,7 +220,7 @@ mod tester {
         let c = fra_kjernen(&k).claude(Some(&samtale));
         assert_eq!(
             c,
-            Claude { tilstand: Some(Tilstand::Spør), endret: 7, mappe: Some("/a/nerdr".into()), samtale: Some("abc".into()) }
+            Claude { tilstand: Some(Tilstand::Spør), endret: 7, mappe: "/a/nerdr".into(), samtale: Some("abc".into()) }
         );
         assert_eq!(fra_kjernen(&k).claude(None).samtale, None);
     }

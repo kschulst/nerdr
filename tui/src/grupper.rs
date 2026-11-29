@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::terminaler::Terminal;
+use nerdr_kjerne::terminaler::{self, Terminal};
 
 
 #[derive(Debug, PartialEq)]
@@ -111,7 +111,7 @@ pub fn etter_mappe<'a>(
     mappe: impl Fn(&Terminal) -> Option<(Merke, String)>,
 ) -> Vec<Rad<'a>> {
     let mut plassert: Vec<(&Terminal, Merke, String)> = paner.iter().filter_map(|p| mappe(p).map(|(m, navn)| (p, m, navn))).collect();
-    plassert.sort_by_key(|(p, _, _)| nummer(p));
+    plassert.sort_by_key(|(p, _, _)| terminaler::nummer(&p.id));
     let mut mapper: Vec<(String, Vec<(&Terminal, Merke)>)> = Vec::new();
     for (pane, merke, navn) in plassert {
         match mapper.iter_mut().find(|(n, _)| *n == navn) {
@@ -132,12 +132,6 @@ pub fn etter_mappe<'a>(
         }
     }
     rader
-}
-
-/// Kjernen teller opp id-en for hver ny terminal, så den sier hvilken som ble
-/// laget først.
-fn nummer(pane: &Terminal) -> u64 {
-    pane.id.trim_start_matches('t').parse().unwrap_or(u64::MAX)
 }
 
 /// Én gruppe, med den som sist endret tilstand, øverst. En som ikke har

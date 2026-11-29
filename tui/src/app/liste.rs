@@ -115,7 +115,7 @@ impl App {
     }
 
     pub(crate) fn mappe<'a>(&'a self, pane: &Terminal) -> Option<&'a std::path::Path> {
-        self.agenter.get(&pane.id)?.mappe()
+        self.agenter.get(&pane.id).map(Agent::mappe)
     }
 
     /// Stien til repoet panen jobber i, så et worktree hører til repoet det
