@@ -10,6 +10,7 @@ mod lukke;
 mod panen;
 mod plass;
 mod popup;
+mod sesjoner;
 mod tilkobling;
 
 use std::cell::RefCell;
@@ -21,10 +22,11 @@ use std::time::{Duration, Instant};
 
 use nerdr_core_protocol::rpc::{JsonRpc, Notification, RpcError};
 use nerdr_core_protocol::screen::{Row, Run, Style};
+use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::{self as kjernen, State, Status};
 use nerdr_kjerne::kobling::Melding;
 use nerdr_kjerne::register::Samtale;
-use nerdr_kjerne::terminaler::{self, CLAUDE, SESJON, Terminal};
+use nerdr_kjerne::terminaler::{self, CLAUDE, STARTET, Terminal};
 use ratatui::Terminal as Skjerm;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -69,11 +71,13 @@ impl Omverden for Falsk {
     }
 }
 
-/// En terminal slik kjernen sender den, uten etiketter og status. Mappa er
-/// `/finnes/ikke/<id>`, så hvert kort har sitt eget navn.
+/// En terminal slik kjernen sender den, uten etiketter og status, nettopp
+/// startet i en sesjon for seg. Mappa er `/finnes/ikke/<id>`, så hvert kort har
+/// sitt eget navn.
 pub fn kjerne_terminal(id: &str) -> kjernen::Terminal {
     kjernen::Terminal {
         id: id.into(),
+        session: format!("s{}", id.trim_start_matches('t')),
         command: vec!["claude".into()],
         cwd: format!("/finnes/ikke/{id}"),
         start_cwd: "/finnes/ikke".into(),
@@ -81,7 +85,7 @@ pub fn kjerne_terminal(id: &str) -> kjernen::Terminal {
         cols: 80,
         rows: 24,
         labels: BTreeMap::new(),
-        started: 0,
+        started: crate::nå_ms(),
         exit: None,
         title: String::new(),
         foreground: None,
@@ -90,7 +94,12 @@ pub fn kjerne_terminal(id: &str) -> kjernen::Terminal {
 }
 
 pub fn terminal(id: &str) -> Terminal {
-    terminaler::fra_kjernen(&kjerne_terminal(id))
+    terminaler::fra_kjernen(&kjerne_terminal(id), &[])
+}
+
+/// Id-en `Prøve::start` gir sesjonen med navnet.
+pub fn sesjon_id(navn: &str) -> String {
+    format!("s-{navn}")
 }
 
 pub fn status(state: State, changed: u64) -> Status {
@@ -102,6 +111,7 @@ pub struct Prøve {
     logg: Rc<RefCell<Logg>>,
     /// Det kjernen har. Hendelsene endrer lista, og `events.subscribe` gir den.
     pub kjerne: Vec<kjernen::Terminal>,
+    pub sesjoner: Vec<Session>,
 }
 
 impl Prøve {
@@ -119,14 +129,14 @@ impl Prøve {
         let mut app = App::ny(Box::new(Falsk(logg.clone())), tx);
         app.prefiks = taster::Prefiks::default();
         app.konfig = PathBuf::from("/finnes/ikke");
-        let mut p = Prøve { app, logg, kjerne: Vec::new() };
+        let mut p = Prøve { app, logg, kjerne: Vec::new(), sesjoner: Vec::new() };
         p.app.start_kjernen();
         p
     }
 
     /// Svarer på `events.subscribe` med det kjernen har nå.
     pub fn lista(&mut self) {
-        let liste = json!({ "terminals": self.kjerne });
+        let liste = json!({ "terminals": self.kjerne, "sessions": self.sesjoner });
         self.svar_på("events.subscribe", liste);
     }
 
@@ -166,19 +176,32 @@ impl Prøve {
         self.melding(Melding::Varsel(Notification { jsonrpc: JsonRpc, method: metode.into(), params }))
     }
 
-    /// `events.started` for en terminal nerdr har startet: uten status, med
-    /// etikettene `nerdr.sesjon` og `nerdr.claude`.
+    /// `events.started` for en terminal nerdr har startet i sesjonen med
+    /// navnet: uten status, med etikettene `nerdr.startet` og `nerdr.claude`.
     pub fn start(&mut self, id: &str, sesjon: &str) {
         let mut t = kjerne_terminal(id);
-        t.labels = BTreeMap::from([(SESJON.into(), sesjon.into()), (CLAUDE.into(), "1".into())]);
+        t.session = sesjon_id(sesjon);
+        t.labels = BTreeMap::from([(STARTET.into(), "1".into()), (CLAUDE.into(), "1".into())]);
+        self.ny_sesjon(&t.session, sesjon);
         self.kjerne.push(t.clone());
         self.varsel("events.started", t);
     }
 
-    /// `events.started` for en ferdig terminal.
+    /// `events.started` for en ferdig terminal. Finnes ikke sesjonen, kommer
+    /// `events.session` først, med navnet til mappa, som i kjernen.
     pub fn start_terminal(&mut self, t: kjernen::Terminal) {
+        let navn = crate::tekst::mappenavn(std::path::Path::new(&t.cwd));
+        self.ny_sesjon(&t.session, &navn);
         self.kjerne.push(t.clone());
         self.varsel("events.started", t);
+    }
+
+    fn ny_sesjon(&mut self, id: &str, navn: &str) {
+        if !self.sesjoner.iter().any(|s| s.id == id) {
+            let sesjon = Session { id: id.into(), name: navn.into() };
+            self.sesjoner.push(sesjon.clone());
+            self.varsel("events.session", sesjon);
+        }
     }
 
     /// En Claude med status, som en nerdr ikke har startet.
@@ -192,8 +215,7 @@ impl Prøve {
             false => {
                 let mut t = kjerne_terminal(id);
                 t.status = Some(status(state, changed));
-                self.kjerne.push(t.clone());
-                self.varsel("events.started", t);
+                self.start_terminal(t);
             }
         }
     }

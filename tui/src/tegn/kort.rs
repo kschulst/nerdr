@@ -26,6 +26,9 @@ const ETTER_PIL: u16 = 4;
 pub struct Info {
     pub merke: Merke,
     pub oppgave: Option<String>,
+    /// Navnet på sesjonen, som er tittelen når det ikke er noen oppgave.
+    pub navn: String,
+    /// Repoet eller mappa, i toppkanten over oppgaven.
     pub sted: String,
     pub branch: Option<String>,
     /// Hvor lenge den har ventet eller jobbet.
@@ -155,14 +158,14 @@ fn stripestil(merke: Merke) -> Style {
     Style::new().fg(farge(merke))
 }
 
-/// Prosjektet i toppkanten. Uten oppgave er prosjektet tittelen, og gruppert
-/// etter mappe står det i overskriften.
+/// Prosjektet i toppkanten. Uten oppgave er sesjonen tittelen, og gruppert
+/// etter mappe står prosjektet i overskriften.
 fn prosjekt(i: &Info) -> Option<String> {
-    (!i.sted_over && i.merke != Merke::Starter && i.oppgave.is_some()).then_some(i.sted.clone())
+    (!i.sted_over && i.oppgave.is_some()).then_some(i.sted.clone())
 }
 
 fn tittel_på(i: &Info) -> &str {
-    i.oppgave.as_deref().filter(|_| i.merke != Merke::Starter).unwrap_or(&i.sted)
+    i.oppgave.as_deref().unwrap_or(&i.navn)
 }
 
 /// Glyfen, tittelen og tiden på én linje.
@@ -268,6 +271,7 @@ mod tester {
         Info {
             merke: Merke::Jobber,
             oppgave: oppgave.map(str::to_string),
+            navn: "nerdr".into(),
             sted: "nerdr".into(),
             branch: branch.map(str::to_string),
             tid: Some("3m".into()),
@@ -314,6 +318,20 @@ mod tester {
     fn uten_branch() {
         let u = Utseende::ny(Rammer::Linjer);
         assert_eq!(linjer(u, &info(Some("Fiks testene"), None), 24), ["╭─ ◐  nerdr ───── 3m ─╮", "│ Fiks testene        │", "╰─────────────────────╯"]);
+    }
+
+    #[test]
+    fn uten_oppgave_er_sesjonen_tittelen_og_toppkanten_uten_prosjekt() {
+        let i = Info { navn: "min-sesjon".into(), ..info(None, Some("main")) };
+        let u = Utseende::ny(Rammer::Linjer);
+        assert_eq!(linjer(u, &i, 24), ["╭─ ◐ ──────────── 3m ─╮", "│ min-sesjon          │", "│ main                │", "╰─────────────────────╯"]);
+    }
+
+    #[test]
+    fn en_som_starter_viser_tittelen_programmet_har_satt() {
+        let i = Info { merke: Merke::Starter, tid: None, ..info(Some("Fiks testene"), None) };
+        let u = Utseende::ny(Rammer::Linjer);
+        assert_eq!(linjer(u, &i, 24), ["╭─ ◌  nerdr ──────────╮", "│ Fiks testene        │", "│ starter …           │", "╰─────────────────────╯"]);
     }
 
     #[test]

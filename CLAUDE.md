@@ -35,9 +35,10 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
 
 ## Begreper
 
-- **Terminal** er det kjernen kjører (`t3`). **Sesjon** er terminalene med
-  samme etikett `nerdr.sesjon`, og **fane** er én terminal i den. Det finnes
-  ingen splitter.
+- **Terminal** er det kjernen kjører (`t3`). **Sesjon** er kjernen sin
+  (`Terminal.session`, `s2`), med et navn som kan endres, og **fane** er én
+  terminal i den. nerdr grupperer på id-en og viser navnet. Det finnes ingen
+  splitter.
 - **Claude** er en Claude Code som kjører i en terminal (`register::Claude`), og
   **samtale** er den Claude Code kaller `sessionId`.
 - **Tilstand** er det Claude melder selv: spør, jobber eller klar.

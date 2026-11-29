@@ -79,9 +79,9 @@ mangler() { ! har "$1"; }
 i_pane() { kjerne read "$1" | grep -qF -- "$2"; }
 # Kolonnen, fra 1, til navnet i fane nummer to, eller til × etter det, som står
 # der også når den ikke vises. Navnene endrer seg med programmet som kjører, så
-# de kan ikke letes fram.
+# de kan ikke letes fram. Foran fanene står navnet på sesjonen.
 fane_to() {
-  skjerm | sed -n 2p | perl -CSA -Mutf8 -ne 'BEGIN { $hva = shift } /││ +\S+ +[^ ]+ +(?:× +)?(\S+ [^ ]+)/ and print $hva eq "navn" ? $-[1] + 1 : $+[1] + 2' "$1"
+  skjerm | sed -n 2p | perl -CSA -Mutf8 -ne 'BEGIN { $hva = shift } /││ +\S+ +\S+ +[^ ]+ +(?:× +)?(\S+ [^ ]+)/ and print $hva eq "navn" ? $-[1] + 1 : $+[1] + 2' "$1"
 }
 # Kolonnen, fra 1, der teksten starter på linja, regnet i tegn.
 kolonne() { skjerm | sed -n "$1p" | perl -CSA -e '$s = shift; while (<STDIN>) { print index($_, $s) + 1 }' "$2"; }
@@ -105,12 +105,14 @@ i_panen() { er 1 vert display-message -p -t vert '#{cursor_flag}'; }
 # Verdien til en linje i innstillingsfila.
 innstilling() { grep "^$1=" "$KONFIG/data/nerdr/innstillinger" | cut -d= -f2-; }
 
-# Det kjernen har om terminalene, fra `ls --json`.
+# Det kjernen har om terminalene, fra `ls --json`: id-en, navnet på sesjonen,
+# mappa, etiketten nerdr.sett og id-en til sesjonen.
 terminaler() {
-  kjerne ls --json | perl -MJSON::PP -e 'local $/; my $l = decode_json(<STDIN>); my $hva = shift;
+  kjerne ls --json | perl -MJSON::PP -e 'local $/; my $l = decode_json(<STDIN>);
+    my %navn = map { $_->{id} => $_->{name} } @{$l->{sessions}};
+    binmode STDOUT, ":utf8";
     for my $t (@{$l->{terminals}}) {
-      my $s = $t->{labels}{"nerdr.sesjon"} // "";
-      print "$t->{id}\t$s\t$t->{cwd}\t", ($t->{labels}{"nerdr.sett"} // ""), "\n";
+      print "$t->{id}\t$navn{$t->{session}}\t$t->{cwd}\t", ($t->{labels}{"nerdr.sett"} // ""), "\t$t->{session}\n";
     }'
 }
 # Kolonner og rader til terminalen, som kjernen har dem.
@@ -126,6 +128,7 @@ sett_er_tall() { terminaler | awk -F '\t' -v id="$1" '$1 == id { print $4 }' | g
 antall_i_sesjon() { terminaler | awk -F '\t' -v s="$1" '$2 == s' | wc -l | tr -d ' '; }
 mappe_til_siste() { terminaler | awk -F '\t' -v s="$1" '$2 == s { m = $3 } END { print m }'; }
 antall_terminaler() { terminaler | wc -l | tr -d ' '; }
+sesjon_til() { terminaler | awk -F '\t' -v id="$1" '$1 == id { print $5 }'; }
 uten_terminal() { ! terminaler | cut -f1 | grep -qx -- "$1"; }
 
 # start_falsk <mappe> [argumenter til falsk-claude.sh]: id-en til terminalen.
@@ -144,7 +147,7 @@ chmod +x "$KONFIG/bin/pbcopy"
 # Skallet nerdr starter Claude med: `$SHELL -l -i -c 'claude "$@"' claude
 # <argumenter>`. Det skriver ut kommandoen og kjører den falske Claude uten
 # tittel, så ingen oppstartsfil eller ekte `claude` kommer med.
-printf '#!/bin/sh\nshift 5\nprintf "claude %%s\\n" "$*"\nexec /bin/sh %s tittel= "$@"\n' "$FALSK" > "$KONFIG/bin/skall"
+printf '#!/bin/sh\nshift 5\nprintf "claude %%s\\nmiljø %%s\\n" "$*" "$NERDR_TEST"\nexec /bin/sh %s tittel= "$@"\n' "$FALSK" > "$KONFIG/bin/skall"
 chmod +x "$KONFIG/bin/skall"
 # HOME for nerdr, så mappevelgeren viser disse mappene og ikke brukerens egne.
 mkdir -p "$KONFIG/git/prosjekt.ny" "$KONFIG/git/annet" "$KONFIG/kode/tredje"
@@ -190,16 +193,19 @@ start_kjerne maal
 GAMMA=$(start_falsk "$MAPPE" status=working tittel=)
 BETA=$(cd "$MAPPE" && kjerne start --json -- /bin/cat | grep -o '"id":"t[0-9]*"' | cut -d'"' -f4)
 ALFA=$(start_falsk "$MAPPE" status=blocked)
-kjerne label "$ALFA" nerdr.sesjon=alfa > /dev/null
+kjerne label "$ALFA" nerdr.startet=1 > /dev/null
+ALFA_SESJON=$(sesjon_til "$ALFA")
+kjerne rename "$ALFA_SESJON" alfa > /dev/null
 
 # Fargene vertsserveren svarer nerdr med, så testen ser at terminalene får dem.
-MILJO="HOME=$KONFIG XDG_DATA_HOME=$KONFIG/data PATH=$KONFIG/bin:$PATH SHELL=$KONFIG/bin/skall NERDR_MAPPER=~/git:$KONFIG/kode CLAUDE_CONFIG_DIR=$KONFIG NERDR_CORE=$NERDR_CORE NERDR_CORE_SOCKET=$KJ/maal.sock"
+# NERDR_TEST har bare nerdr, ikke kjernen.
+MILJO="NERDR_TEST=fra-nerdr HOME=$KONFIG XDG_DATA_HOME=$KONFIG/data PATH=$KONFIG/bin:$PATH SHELL=$KONFIG/bin/skall NERDR_MAPPER=~/git:$KONFIG/kode CLAUDE_CONFIG_DIR=$KONFIG NERDR_CORE=$NERDR_CORE NERDR_CORE_SOCKET=$KJ/maal.sock"
 vert -f /dev/null start-server \; set -g window-style 'fg=#d0d1d2,bg=#0a0b0c' \; \
   new-session -d -s vert -x 110 -y 20 "env $MILJO $NERDR; echo nerdr avsluttet \$?; sleep 30"
 
 sjekk "paner=bokser fra fila gir bokser, med versjonen og hjelp øverst i agentlista" linje_har 1 '^ nerdr [0-9].* \? hjelp │╭─+╮$'
 sjekk "så ny sesjon og sorteringen, høyrestilt" linje_har 2 '^ \+ ny sesjon +prioritert ││'
-sjekk "og fanen som vises, med merket og × inne i den, og lukk nerdr til høyre" linje_har 2 '││ +● +[^ ]+ × +\+ +lukk nerdr │$'
+sjekk "og navnet på sesjonen og fanen som vises, med merket og × inne i den, og lukk nerdr til høyre" linje_har 2 '││ +alfa +● +[^ ]+ × +\+ +lukk nerdr │$'
 sjekk "streken under toppen treffer streken under fanene, som er toppkanten på boksen" linje_har 3 '^─+┤├─+┤$'
 sjekk "aktive står under streken, uten egen strek" linje_har 4 '^ aktive +│'
 sjekk "alfa har ●, repoet og <1m i toppkanten" linje_har 5 '^╭─ ●  nerdr ─+ <1m ─╮'
@@ -209,7 +215,7 @@ beveg 60 8
 sjekk "og tiden er tilbake når musen går" linje_har 5 '<1m ─╮'
 sjekk "så oppgaven" linje_har 6 '^│ Fiks testene +│'
 sjekk "og branchen" linje_har 7 '^│ main +│'
-sjekk "gamma står under alfa, og uten oppgave er repoet tittelen" linje_har 10 '^│ nerdr +│'
+sjekk "gamma står under alfa, og uten oppgave er sesjonen tittelen" linje_har 10 '^│ nerdr +│'
 sjekk "◐ til gamma er grønn" gronn_glyf 9
 sjekk "alfa vises til høyre med fargene og dialogen fra kjernen" har 'Do you want to proceed\?'
 sjekk "og den røde teksten har fargen sin" linje_med_farger_har 4 '38;2;217;119;87m● Claude'
@@ -253,7 +259,7 @@ sjekk "og prioritert igjen" linje_har 4 '^ aktive +│'
 
 sjekk "minimal har én linje: alfa under aktive med ●, oppgaven og <1m til høyre" linje_har 5 '^▎ ●  Fiks testene +<1m │'
 sjekk "streken under toppen treffer skillelinja, der fanen som vises, er åpen" linje_har 3 '^─+┤├'
-sjekk "gamma står under alfa med ◐, og uten oppgave er repoet tittelen" linje_har 6 '^  ◐  nerdr +<1m │'
+sjekk "gamma står under alfa med ◐, og uten oppgave er sesjonen tittelen" linje_har 6 '^  ◐  nerdr +<1m │'
 sjekk "beta har ingen Claude og vises ikke" linje_mangler 7 '[◐●○◆◌]'
 
 # Ramme står to over kortdesign, der innstillingene åpner.
@@ -388,9 +394,10 @@ sjekk "«pny» treffer bare prosjekt.ny" linje_har 3 'mappe › pny .*1/6'
 sjekk "prosjekt.ny er valgt" linje_har 5 '▎~/git/prosjekt\.ny'
 
 tast Enter
-sjekk "Enter starter sesjonen prosjekt-ny i mappa" er "$(cd "$KONFIG/git/prosjekt.ny" && pwd -P)" mappe_til prosjekt-ny
-NY=$(id_for prosjekt-ny)
+sjekk "Enter starter sesjonen prosjekt.ny i mappa" er "$(cd "$KONFIG/git/prosjekt.ny" && pwd -P)" mappe_til prosjekt.ny
+NY=$(id_for prosjekt.ny)
 sjekk "med claude" i_pane "$NY" 'claude'
+sjekk "og miljøet til nerdr, ikke kjernens" i_pane "$NY" 'miljø fra-nerdr'
 sjekk "nerdr er inne i prosjekt.ny, øverst med ◌" linje_har 5 '^▎ ◌  prosjekt\.ny'
 sjekk "og tastene går dit" i_panen
 
@@ -402,7 +409,7 @@ sjekk "C-b f åpner popupen fra panen" har 'mappe ›'
 tast -l pny
 sjekk "«pny» igjen" linje_har 3 '1/6'
 tast Enter
-sjekk "samme mappe igjen gir sesjonen prosjekt-ny-2 i mappa" er "$(cd "$KONFIG/git/prosjekt.ny" && pwd -P)" mappe_til prosjekt-ny-2
+sjekk "samme mappe igjen gir sesjonen prosjekt.ny-2 i mappa" er "$(cd "$KONFIG/git/prosjekt.ny" && pwd -P)" mappe_til prosjekt.ny-2
 sjekk "nerdr er inne i den nye sesjonen" i_panen
 
 tast C-b r
@@ -434,7 +441,7 @@ tast -l terminal
 sjekk "søket står i feltet før det klikkes på treffet" har '› terminal'
 klikk_paa 'ny terminal'
 sjekk "«ny terminal» starter et skall i sesjonen til alfa" er 2 antall_i_sesjon alfa
-sjekk "og viser det som fane to, med nummeret sitt" linje_har 2 '││ +\S+ +claude +(× +)?1 [^ ]+ +× +\+'
+sjekk "og viser det som fane to, med nummeret sitt" linje_har 2 '││ +alfa +\S+ +claude +(× +)?1 [^ ]+ +× +\+'
 sjekk "skallet står i mappa til alfa" er "$MAPPE" mappe_til_siste alfa
 tast C-b '&'
 sjekk "C-b & på en fane blant flere spør om fanen" har 'lukke fanen\?'
@@ -444,9 +451,9 @@ tast C-b w
 sjekk "+ står sist etter fanene, før lukk nerdr" linje_har 2 '×  \+ +lukk nerdr │$'
 
 # En terminal til i sesjonen til alfa er en fane ved siden av Claude-en.
-FANE=$(cd "$MAPPE" && kjerne start --json -- sh -c 'echo i fane to; exec cat' | grep -o '"id":"t[0-9]*"' | cut -d'"' -f4)
-kjerne label "$FANE" nerdr.sesjon=alfa > /dev/null
-sjekk "to faner øverst, og terminalen har nummeret sitt" linje_har 2 '││ +\S+ +[^ ]+ +(× +)?1 [^ ]+ +(× +)?\+'
+FANE=$(cd "$MAPPE" && kjerne start --json --session "$ALFA_SESJON" -- sh -c 'echo i fane to; exec cat' | grep -o '"id":"t[0-9]*"' | cut -d'"' -f4)
+kjerne label "$FANE" nerdr.startet=1 > /dev/null
+sjekk "to faner øverst, og terminalen har nummeret sitt" linje_har 2 '││ +alfa +\S+ +[^ ]+ +(× +)?1 [^ ]+ +(× +)?\+'
 tast Enter C-b n
 sjekk "C-b n viser fane to" har 'i fane to'
 tast C-b l
@@ -460,7 +467,7 @@ sjekk "klikk på fane to viser den" har 'i fane to'
 tast C-b w Enter
 sjekk "C-b w og Enter går inn i Claude-en" har 'Do you want to proceed\?'
 kjerne stop "$FANE" > /dev/null
-sjekk "bare én fane står igjen når terminalen er borte" linje_har 2 '││ +\S+ +[^ ]+ × +\+ +lukk nerdr │$'
+sjekk "bare én fane står igjen når terminalen er borte" linje_har 2 '││ +alfa +\S+ +[^ ]+ × +\+ +lukk nerdr │$'
 
 # Det som står i alfa, markeres og kopieres uten at noe går til terminalen.
 # Fokusrapportene fra bytte av terminal står foran teksten på linja, så den
@@ -578,7 +585,7 @@ sjekk "og kortet er borte" mangler 'Lukk meg'
 
 # En Claude nerdr har startet, som avslutter med en feil, står til du lukker den.
 FEIL=$(start_falsk "$MAPPE" status=idle 'tittel=✳ Feiler')
-kjerne label "$FEIL" nerdr.sesjon=feiler nerdr.claude=1 > /dev/null
+kjerne label "$FEIL" nerdr.startet=1 nerdr.claude=1 > /dev/null
 sjekk "Claude-en som skal feile, står i agentlista" har 'Feiler'
 kjerne send "$FEIL" 'slutt:127' --enter > /dev/null
 sjekk "avsluttet med 127 gir kortet koden" har 'avsluttet, kode 127'
@@ -588,7 +595,7 @@ klikk 33 "$rad"
 sjekk "× lukker den uten å spørre" uten_terminal "$FEIL"
 sjekk "og kortet er borte" mangler 'avsluttet, kode'
 FERDIG=$(start_falsk "$MAPPE" status=idle 'tittel=✳ Ferdig')
-kjerne label "$FERDIG" nerdr.sesjon=ferdig nerdr.claude=1 > /dev/null
+kjerne label "$FERDIG" nerdr.startet=1 nerdr.claude=1 > /dev/null
 sjekk "Claude-en som skal avslutte, står i agentlista" har 'Ferdig'
 kjerne send "$FERDIG" 'slutt:0' --enter > /dev/null
 sjekk "avsluttet med 0 stoppes av nerdr" uten_terminal "$FERDIG"
@@ -617,6 +624,31 @@ tast w
 dra 4 8 36 8
 sjekk "og å dra den ut gir agentlista tilbake" linje_har 7 '^▎ ●  Fiks testene +<1m +│'
 
+klikk_paa '○  nerdr '
+sjekk "klikk på gamma går inn i den" i_panen
+tast C-b '$'
+sjekk "C-b \$ åpner feltet for nytt navn med navnet på sesjonen" har '│ › nerdr +│'
+tast C-u
+tast -l alfa
+tast Enter
+sjekk "et navn en annen sesjon har, gir en melding" har 'en annen sesjon heter «alfa»'
+sjekk "og feltet står åpent" har 'nytt navn på sesjonen'
+tast C-u
+tast -l gamma-navn
+tast Enter
+sjekk "nytt navn lukker feltet" mangler 'nytt navn på sesjonen'
+sjekk "og navnet står på kortet" har '○  gamma-navn +'
+sjekk "og foran fanene" linje_har 2 '││ +gamma-navn +'
+sjekk "og i kjernen" er 1 antall_i_sesjon gamma-navn
+tast C-b w
+
+# To `nerdr ny` i samme mappe får hver sin sesjon, og kjernen gjør navnet unikt.
+NY1=$(env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json)
+NY2=$(env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json)
+sjekk "første nerdr ny i en mappe får mappenavnet" inneholder "$NY1" '"sesjon":"tredje"'
+sjekk "andre får -2" inneholder "$NY2" '"sesjon":"tredje-2"'
+sjekk "og begge står i agentlista med navnet" har '  tredje-2 '
+
 tast C-b F
 sjekk "C-b F starter en chat uten velgeren" i_pane "$(id_for chat)" claude
 sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd -P)" mappe_til chat
@@ -631,7 +663,7 @@ sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'historikk 60'
 vert kill-session -t vert
 vert new-session -d -s vert -x 110 -y 20 "env $MILJO $NERDR; sleep 30"
 sjekk "etter omstart spør alfa fortsatt, blant de aktive" har '^  ●  Fiks testene'
-sjekk "og gamma er ledig, fordi du har sett den" har '^  ○  nerdr'
+sjekk "og gamma er ledig, fordi du har sett den" har '^  ○  gamma-navn'
 sjekk "og ingen er ulest" mangler '◆'
 klikk_paa 'lukk nerdr'
 

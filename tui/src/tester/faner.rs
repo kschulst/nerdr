@@ -1,17 +1,18 @@
 use nerdr_core_protocol::terminal::{self as kjernen, Process};
-use nerdr_kjerne::terminaler::SESJON;
+use nerdr_kjerne::terminaler::STARTET;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use super::{Prøve, kjerne_terminal, stoppes};
+use super::{Prøve, kjerne_terminal, sesjon_id, stoppes};
 use crate::agent::Agent;
 use crate::{Fokus, tester};
 
 /// En skallterminal i sesjonen, som `c` lager den.
 fn fane(id: &str, sesjon: &str, program: &str) -> kjernen::Terminal {
     let mut t = kjerne_terminal(id);
-    t.labels = BTreeMap::from([(SESJON.into(), sesjon.into())]);
+    t.session = sesjon_id(sesjon);
+    t.labels = BTreeMap::from([(STARTET.into(), "1".into())]);
     t.foreground = Some(Process { pid: 1, name: program.into() });
     t
 }
@@ -47,7 +48,10 @@ fn c_starter_et_skall_i_mappa_og_sesjonen_og_går_inn_i_det() {
     let (metode, params) = &kall[0];
     assert_eq!(*metode, "terminal.start");
     assert_eq!(params["cwd"], "/finnes/ikke/t1");
-    assert_eq!(params["labels"], json!({ "nerdr.sesjon": "a" }));
+    assert_eq!(params["labels"], json!({ "nerdr.startet": "1" }));
+    assert_eq!(params["session"], sesjon_id("a"));
+    assert!(params.get("session_name").is_none());
+    assert_eq!(params["env"]["PATH"].as_str(), std::env::var("PATH").ok().as_deref());
     assert_eq!(params["command"][1], "-l");
 
     p.svar_på("terminal.start", json!(fane("t2", "a", "zsh")));
@@ -124,7 +128,7 @@ fn bare_skall_i_ti_sekunder_stopper_sesjonen_når_tiden_går() {
     p.fjern("t1");
     p.kalt();
     assert!(!p.app.tikk() || p.kalt().is_empty(), "for tidlig");
-    p.app.bare_skall_siden.insert("a".into(), tester::for_lenge_siden(Duration::from_secs(11)));
+    p.app.bare_skall_siden.insert(sesjon_id("a"), tester::for_lenge_siden(Duration::from_secs(11)));
     p.app.tikk();
     assert_eq!(p.kalt(), [("terminal.stop", json!({ "id": "t2" }))]);
 }

@@ -1,5 +1,5 @@
-//! Å starte en Claude i kjernen: kommandoen, etikettene og et ledig navn på
-//! sesjonen. Med en sesjon hver hører terminalene du lager ved siden av en
+//! Å starte en Claude i kjernen: kommandoen, etikettene, navnet på sesjonen og
+//! miljøet. Med en sesjon hver hører terminalene du lager ved siden av en
 //! Claude, til den, og ikke til alle som jobber i samme mappe.
 //!
 //! Kommandoen går gjennom et innlogget, interaktivt skall, så en
@@ -21,11 +21,19 @@ pub fn chatmappe() -> io::Result<PathBuf> {
     Ok(mappe)
 }
 
-/// Punktum og kolon er skilletegn i tmux-targets, så de byttes ut, og navnet
-/// kan skrives i en kommando uten anførselstegn.
+/// Navnet en ny sesjon ber om. Kjernen legger på `-2`, `-3` når det er tatt.
 pub fn sesjonsnavn(mappe: &Path) -> String {
-    let navn = mappe.file_name().map_or_else(|| "claude".into(), |n| n.to_string_lossy());
-    navn.replace(['.', ':'], "-")
+    mappe.file_name().map_or_else(|| "claude".into(), |n| n.to_string_lossy().into())
+}
+
+/// Kjernens eget miljø er fra da den startet, så en `PATH` eller et token du
+/// har endret siden, kommer bare med herfra. Et navn kjernen ikke tar, ville
+/// stoppe hele starten.
+pub fn miljø() -> BTreeMap<String, String> {
+    env::vars_os()
+        .filter_map(|(navn, verdi)| Some((navn.into_string().ok()?, verdi.into_string().ok()?)))
+        .filter(|(navn, _)| !navn.is_empty() && !navn.contains('='))
+        .collect()
 }
 
 /// Hvordan Claude startes. Uten noe er det en ny samtale uten navn.
@@ -60,8 +68,8 @@ fn kommando_med(skall: &str, valg: Valg) -> Vec<String> {
 }
 
 /// Etikettene på en terminal nerdr starter for en Claude.
-pub fn etiketter(sesjon: &str) -> BTreeMap<String, String> {
-    BTreeMap::from([(terminaler::SESJON.into(), sesjon.into()), (terminaler::CLAUDE.into(), "1".into())])
+pub fn etiketter() -> BTreeMap<String, String> {
+    BTreeMap::from([(terminaler::STARTET.into(), "1".into()), (terminaler::CLAUDE.into(), "1".into())])
 }
 
 /// Argumentene til `terminal.start` for en fane med et vanlig skall.
@@ -70,15 +78,9 @@ pub fn skallkommando() -> Vec<String> {
     vec![skall, "-l".into()]
 }
 
-/// En fane hører til sesjonen, men er ikke en Claude.
-pub fn skalletiketter(sesjon: &str) -> BTreeMap<String, String> {
-    BTreeMap::from([(terminaler::SESJON.into(), sesjon.into())])
-}
-
-/// Navnet til mappa, med `-2`, `-3` og så videre til det ikke er tatt.
-pub fn ledig_sesjonsnavn(mappe: &Path, tatt: &[&str]) -> String {
-    let navn = sesjonsnavn(mappe);
-    (1..).map(|n| if n == 1 { navn.clone() } else { format!("{navn}-{n}") }).find(|n| !tatt.contains(&n.as_str())).expect("uendelig iterator")
+/// En fane er startet av nerdr, men er ikke en Claude.
+pub fn skalletiketter() -> BTreeMap<String, String> {
+    BTreeMap::from([(terminaler::STARTET.into(), "1".into())])
 }
 
 #[cfg(test)]
@@ -86,10 +88,16 @@ mod tester {
     use super::*;
 
     #[test]
-    fn sesjonsnavn_uten_skilletegn() {
-        assert_eq!(sesjonsnavn(Path::new("/h/git/nit.æ")), "nit-æ");
-        assert_eq!(sesjonsnavn(Path::new("/h/git/a:b")), "a-b");
+    fn sesjonsnavnet_er_mappenavnet() {
+        assert_eq!(sesjonsnavn(Path::new("/h/git/nit.æ")), "nit.æ");
         assert_eq!(sesjonsnavn(Path::new("/")), "claude");
+    }
+
+    #[test]
+    fn miljøet_er_det_nerdr_har() {
+        let m = miljø();
+        assert_eq!(m.get("PATH").map(String::as_str), env::var("PATH").ok().as_deref());
+        assert!(m.keys().all(|n| !n.is_empty() && !n.contains('=')));
     }
 
     #[test]
@@ -106,25 +114,9 @@ mod tester {
     }
 
     #[test]
-    fn etikettene_har_sesjon_og_claude() {
-        let e = etiketter("nerdr-2");
-        assert_eq!(e.get(terminaler::SESJON).map(String::as_str), Some("nerdr-2"));
-        assert!(e.contains_key(terminaler::CLAUDE));
-    }
-
-    #[test]
-    fn en_skallfane_har_sesjonen_men_ikke_claude() {
-        let e = skalletiketter("nerdr");
-        assert_eq!(e.get(terminaler::SESJON).map(String::as_str), Some("nerdr"));
-        assert!(!e.contains_key(terminaler::CLAUDE));
+    fn en_claude_og_en_skallfane_er_startet_av_nerdr_og_bare_claude_er_claude() {
+        assert!(etiketter().contains_key(terminaler::STARTET) && etiketter().contains_key(terminaler::CLAUDE));
+        assert!(skalletiketter().contains_key(terminaler::STARTET) && !skalletiketter().contains_key(terminaler::CLAUDE));
         assert_eq!(skallkommando()[1..], ["-l"]);
-    }
-
-    #[test]
-    fn navnet_hopper_over_dem_som_er_tatt() {
-        let mappe = Path::new("/h/git/api");
-        assert_eq!(ledig_sesjonsnavn(mappe, &[]), "api");
-        assert_eq!(ledig_sesjonsnavn(mappe, &["api", "api-2", "annet"]), "api-3");
-        assert_eq!(ledig_sesjonsnavn(mappe, &["api-2"]), "api");
     }
 }

@@ -146,6 +146,7 @@ fn tegn_alt(buf: &mut Buffer, område: Rect, app: &App) -> Option<(u16, u16)> {
         Some(Popup::Velger(velger)) => {
             markør = Some(tegn_velger(buf, område, velger, mus.as_ref()));
         }
+        Some(Popup::Navn(navn)) => markør = Some(tegn_navn(buf, område, navn)),
         None => {
             if let (Fokus::Pane, Some((x, y)), 0, Some(boks)) = (app.fokus, app.markør(), app.aktiv_pane.rull, aktiv_boks(app, &bokser)) {
                 let i = boks.innhold;

@@ -2,13 +2,15 @@
 //! fra `Status` og etikettene nerdr selv har satt.
 
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal as kjernen;
 
 use crate::register::{Claude, Samtale, Tilstand};
 
-/// Sesjonen terminalen hører til. Bare terminaler nerdr har startet, har den.
-pub const SESJON: &str = "nerdr.sesjon";
+/// Terminalen er startet av nerdr, så nerdr kan rydde den.
+pub const STARTET: &str = "nerdr.startet";
 /// Da du sist var inne i terminalen, i millisekunder siden 1970.
 pub const SETT: &str = "nerdr.sett";
 /// Terminalen er startet for en Claude, også før den har meldt noen status.
@@ -16,11 +18,17 @@ pub const CLAUDE: &str = "nerdr.claude";
 
 const CLAUDE_CODE: &str = "claude-code";
 
+/// En Claude som ikke har meldt noen status etter så lang tid, melder trolig
+/// aldri, som en eldre Claude Code. Da er den en Claude uten tilstand.
+const STARTER_MAKS_MS: u64 = 60_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Terminal {
     pub id: String,
-    /// Etiketten `nerdr.sesjon`, ellers id-en.
+    /// Id-en til sesjonen i kjernen. Alt som grupperer på sesjon, bruker den,
+    /// for navnet kan endres.
     pub sesjon: String,
+    pub sesjonsnavn: String,
     pub tittel: String,
     /// Navnet på forgrunnsprosessen, tomt når kjernen ikke vet det.
     pub forgrunn: String,
@@ -32,6 +40,8 @@ pub struct Terminal {
     pub claude: bool,
     pub avsluttet: Option<kjernen::Exit>,
     pub status: Option<kjernen::Status>,
+    /// Da kjernen startet terminalen, i millisekunder siden 1970.
+    pub startet: u64,
     /// Forgrunnens pid når kjernen vet den, ellers terminalens egen. Claude
     /// Code skriver registerfila på sin egen pid.
     pub pid: u32,
@@ -43,22 +53,25 @@ pub fn nummer(id: &str) -> u64 {
     id.trim_start_matches('t').parse().unwrap_or(u64::MAX)
 }
 
-pub fn fra_kjernen(t: &kjernen::Terminal) -> Terminal {
-    let sesjon = t.labels.get(SESJON);
+pub fn fra_kjernen(t: &kjernen::Terminal, sesjoner: &[Session]) -> Terminal {
     let status_claude = t.status.as_ref().and_then(|s| s.app.as_deref()) == Some(CLAUDE_CODE);
+    // En kjerne uten sesjoner gir hver terminal sin egen.
+    let sesjon = if t.session.is_empty() { t.id.clone() } else { t.session.clone() };
     Terminal {
         id: t.id.clone(),
-        sesjon: sesjon.cloned().unwrap_or_else(|| t.id.clone()),
+        sesjonsnavn: sesjoner.iter().find(|s| s.id == sesjon).map_or_else(|| sesjon.clone(), |s| s.name.clone()),
+        sesjon,
         tittel: t.title.clone(),
         forgrunn: t.foreground.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
         mappe: PathBuf::from(&t.cwd),
         bredde: t.cols,
         høyde: t.rows,
         sett: t.labels.get(SETT).and_then(|s| s.parse().ok()),
-        fra_nerdr: sesjon.is_some(),
+        fra_nerdr: t.labels.contains_key(STARTET),
         claude: t.labels.contains_key(CLAUDE) || status_claude,
         avsluttet: t.exit.clone(),
         status: t.status.clone(),
+        startet: t.started,
         pid: t.foreground.as_ref().map_or(t.pid, |p| p.pid),
     }
 }
@@ -92,7 +105,8 @@ impl Terminal {
 
     /// En Claude nerdr har startet, som ikke har meldt noen status ennå.
     pub fn starter(&self) -> bool {
-        self.claude && self.status.is_none() && self.fra_nerdr
+        let nå = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        self.claude && self.status.is_none() && self.fra_nerdr && nå.saturating_sub(self.startet) < STARTER_MAKS_MS
     }
 
     /// En Claude heter «claude» også mens skallet den ble startet fra, står i
@@ -137,6 +151,7 @@ mod tester {
     fn kjerne_terminal(labels: &[(&str, &str)]) -> kjernen::Terminal {
         kjernen::Terminal {
             id: "t3".into(),
+            session: "s2".into(),
             command: vec!["claude".into()],
             cwd: "/a/nerdr".into(),
             start_cwd: "/a".into(),
@@ -150,6 +165,10 @@ mod tester {
             foreground: None,
             status: None,
         }
+    }
+
+    fn fra_kjernen_uten(t: &kjernen::Terminal) -> Terminal {
+        fra_kjernen(t, &[])
     }
 
     fn status(state: State, app: Option<&str>) -> Status {
@@ -170,34 +189,51 @@ mod tester {
 
     #[test]
     fn uten_etiketter_er_terminalen_ikke_fra_nerdr() {
-        let t = fra_kjernen(&kjerne_terminal(&[]));
-        assert_eq!(t.sesjon, "t3");
+        let t = fra_kjernen_uten(&kjerne_terminal(&[]));
         assert!(!t.fra_nerdr && !t.claude);
         assert_eq!((t.sett, t.pid, t.forgrunn.as_str()), (None, 10, ""));
         assert_eq!(t.mappe, PathBuf::from("/a/nerdr"));
     }
 
     #[test]
-    fn etikettene_gir_sesjon_sett_og_claude() {
-        let t = fra_kjernen(&kjerne_terminal(&[(SESJON, "nerdr-2"), (SETT, "1234"), (CLAUDE, "1")]));
-        assert_eq!(t.sesjon, "nerdr-2");
+    fn sesjonen_er_id_en_og_navnet_kommer_fra_sesjonene() {
+        let sesjoner = [Session { id: "s2".into(), name: "nerdr-2".into() }];
+        let t = fra_kjernen(&kjerne_terminal(&[]), &sesjoner);
+        assert_eq!((t.sesjon.as_str(), t.sesjonsnavn.as_str()), ("s2", "nerdr-2"));
+        let ukjent = fra_kjernen_uten(&kjerne_terminal(&[]));
+        assert_eq!(ukjent.sesjonsnavn, "s2");
+        let uten_sesjon = fra_kjernen_uten(&kjernen::Terminal { session: String::new(), ..kjerne_terminal(&[]) });
+        assert_eq!(uten_sesjon.sesjon, "t3");
+    }
+
+    #[test]
+    fn etikettene_gir_startet_sett_og_claude() {
+        let t = fra_kjernen_uten(&kjerne_terminal(&[(STARTET, "1"), (SETT, "1234"), (CLAUDE, "1")]));
         assert_eq!(t.sett, Some(1234));
         assert!(t.fra_nerdr && t.claude);
-        assert_eq!(fra_kjernen(&kjerne_terminal(&[(SETT, "ikke et tall")])).sett, None);
+        assert_eq!(fra_kjernen_uten(&kjerne_terminal(&[(SETT, "ikke et tall")])).sett, None);
+    }
+
+    #[test]
+    fn en_claude_som_aldri_melder_status_starter_ikke_for_alltid() {
+        let nå = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        let med_start = |started| fra_kjernen_uten(&kjernen::Terminal { started, ..kjerne_terminal(&[(STARTET, "1"), (CLAUDE, "1")]) });
+        assert!(med_start(nå).starter());
+        assert!(!med_start(nå - STARTER_MAKS_MS).starter());
     }
 
     #[test]
     fn claude_code_i_status_er_nok_til_å_være_claude() {
         let mut k = kjerne_terminal(&[]);
         k.status = Some(status(State::Idle, Some("claude-code")));
-        assert!(fra_kjernen(&k).claude);
+        assert!(fra_kjernen_uten(&k).claude);
         k.status = Some(status(State::Idle, Some("annet")));
-        assert!(!fra_kjernen(&k).claude);
+        assert!(!fra_kjernen_uten(&k).claude);
     }
 
     #[test]
     fn oppgave_er_tittelen_etter_tegnet_til_claude() {
-        let med = |tittel: &str| fra_kjernen(&kjernen::Terminal { title: tittel.into(), ..kjerne_terminal(&[]) });
+        let med = |tittel: &str| fra_kjernen_uten(&kjernen::Terminal { title: tittel.into(), ..kjerne_terminal(&[]) });
         assert_eq!(med("✳ Fiks testene").oppgave(), Some("Fiks testene"));
         assert_eq!(med("⠐ Fiks testene").oppgave(), Some("Fiks testene"));
         assert_eq!(med("min-maskin.local").oppgave(), None);
@@ -208,7 +244,7 @@ mod tester {
     fn forgrunnen_gir_navn_og_pid() {
         let mut k = kjerne_terminal(&[]);
         k.foreground = Some(Process { pid: 99, name: "claude".into() });
-        let t = fra_kjernen(&k);
+        let t = fra_kjernen_uten(&k);
         assert_eq!((t.pid, t.forgrunn.as_str()), (99, "claude"));
     }
 
@@ -217,12 +253,12 @@ mod tester {
         let mut k = kjerne_terminal(&[]);
         k.status = Some(status(State::Blocked, Some("claude-code")));
         let samtale = Samtale { id: "abc".into(), endret: Some(7) };
-        let c = fra_kjernen(&k).claude(Some(&samtale));
+        let c = fra_kjernen_uten(&k).claude(Some(&samtale));
         assert_eq!(
             c,
             Claude { tilstand: Some(Tilstand::Spør), endret: 7, mappe: "/a/nerdr".into(), samtale: Some("abc".into()) }
         );
-        assert_eq!(fra_kjernen(&k).claude(None).samtale, None);
+        assert_eq!(fra_kjernen_uten(&k).claude(None).samtale, None);
     }
 
     #[test]
@@ -232,7 +268,7 @@ mod tester {
         s.changed = 1_700_000_000_000;
         k.status = Some(s);
         let samtale = Samtale { id: "abc".into(), endret: Some(7) };
-        assert_eq!(fra_kjernen(&k).claude(Some(&samtale)).endret, 1_700_000_000_000);
+        assert_eq!(fra_kjernen_uten(&k).claude(Some(&samtale)).endret, 1_700_000_000_000);
     }
 
     #[test]
@@ -240,7 +276,7 @@ mod tester {
         let med = |navn: &str| {
             let mut k = kjerne_terminal(&[]);
             k.foreground = Some(Process { pid: 1, name: navn.into() });
-            fra_kjernen(&k)
+            fra_kjernen_uten(&k)
         };
         assert!(med("zsh").bare_skall() && med("-zsh").bare_skall());
         assert!(!med("nvim").bare_skall() && !med("claude").bare_skall());
@@ -251,7 +287,7 @@ mod tester {
         let med = |forgrunn: &str, etiketter: &[(&str, &str)]| {
             let mut k = kjerne_terminal(etiketter);
             k.foreground = (!forgrunn.is_empty()).then(|| Process { pid: 1, name: forgrunn.into() });
-            fra_kjernen(&k)
+            fra_kjernen_uten(&k)
         };
         assert_eq!(med("zsh", &[(CLAUDE, "1")]).fanenavn(), "claude");
         assert_eq!(med("-zsh", &[]).fanenavn(), "zsh");
@@ -264,7 +300,7 @@ mod tester {
         let med = |forgrunn: &str| {
             let mut k = kjerne_terminal(&[]);
             k.foreground = (!forgrunn.is_empty()).then(|| Process { pid: 1, name: forgrunn.into() });
-            fra_kjernen(&k)
+            fra_kjernen_uten(&k)
         };
         assert!(med("nvim").kjører_program());
         assert!(!med("-zsh").kjører_program() && !med("").kjører_program());

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nerdr_core_protocol::Connection;
+use nerdr_core_protocol::session::SessionListResult;
 use nerdr_core_protocol::terminal::{ListResult, Terminal as KjerneTerminal};
 use nerdr_kjerne::kobling::forbindelse;
 use nerdr_kjerne::merke::Merke;
@@ -64,7 +65,8 @@ pub fn liste(som_json: bool) -> io::Result<()> {
         let navn = repo.as_ref().map_or_else(|| mappenavn(mappe), |r| r.navn.clone());
         let branch = repo.and_then(|r| r.branch).map(|b| format!(" › {b}")).unwrap_or_default();
         let oppgave = o.terminal.oppgave().map(|t| format!("  {t}")).unwrap_or_default();
-        let _ = writeln!(ut, "{}  {:<5}  {navn}{branch}{oppgave}", glyf(o.merke), o.terminal.id);
+        let sesjon = &o.terminal.sesjonsnavn;
+        let _ = writeln!(ut, "{}  {:<5}  {sesjon}  {navn}{branch}{oppgave}", glyf(o.merke), o.terminal.id);
     }
     skriv(&ut)
 }
@@ -118,28 +120,28 @@ pub fn ny(mappe: Option<&str>, valg: start::Valg, som_json: bool) -> io::Result<
         return Err(io::Error::other(format!("{} er ikke en mappe", mappe.display())));
     }
 
-    let (mut c, eksisterende) = match forbindelse {
-        Some(c) => (c, eksisterende),
-        None => {
-            let mut c = forbindelse_med_start()?;
-            let terminaler = terminaler_fra(&mut c)?;
-            (c, terminaler)
-        }
+    let mut c = match forbindelse {
+        Some(c) => c,
+        None => forbindelse_med_start()?,
     };
-    let tatt: Vec<&str> = eksisterende.iter().filter(|t| t.fra_nerdr).map(|t| t.sesjon.as_str()).collect();
-    let sesjon = start::ledig_sesjonsnavn(&mappe, &tatt);
     let params = json!({
         "command": start::kommando(valg),
         "cwd": mappe,
-        "labels": start::etiketter(&sesjon),
+        "labels": start::etiketter(),
+        "session_name": valg.navn.map_or_else(|| start::sesjonsnavn(&mappe), String::from),
+        "env": start::miljø(),
     });
     let svar = c.request("terminal.start", params).map_err(kjernefeil)?;
     let startet: KjerneTerminal = serde_json::from_value(svar).map_err(io::Error::other)?;
+    // Kjernen kan ha lagt et tall på navnet, og svaret har bare id-en.
+    let svar = c.request("session.list", json!({})).map_err(kjernefeil)?;
+    let sesjoner: SessionListResult = serde_json::from_value(svar).map_err(io::Error::other)?;
+    let t = terminaler::fra_kjernen(&startet, &sesjoner.sessions);
 
     skriv(&if som_json {
-        format!("{}\n", ny_json(&sesjon, &startet.id, &mappe, valg.navn))
+        format!("{}\n", ny_json(&t, &mappe, valg.navn))
     } else {
-        format!("Startet Claude i {} ({}, sesjonen {sesjon}).\n", mappe.display(), startet.id)
+        format!("Startet Claude i {} ({}, sesjonen {}).\n", mappe.display(), t.id, t.sesjonsnavn)
     })
 }
 
@@ -176,7 +178,7 @@ fn terminaler_uten_start() -> io::Result<Option<Vec<Terminal>>> {
 fn terminaler_fra(c: &mut Connection) -> io::Result<Vec<Terminal>> {
     let svar = c.request("terminal.list", json!({})).map_err(kjernefeil)?;
     let liste: ListResult = serde_json::from_value(svar).map_err(io::Error::other)?;
-    Ok(liste.terminals.iter().map(terminaler::fra_kjernen).collect())
+    Ok(liste.terminals.iter().map(|t| terminaler::fra_kjernen(t, &liste.sessions)).collect())
 }
 
 /// Claude-ene som kjører, uten dem som har avsluttet.
@@ -233,7 +235,8 @@ fn terminal_med_samtale<'a>(terminaler: &'a [Terminal], registeret: &Path, id: &
 }
 
 /// Det `liste --json` skriver. Feltnavnene er kontrakten med script og agenter,
-/// så de endres ikke, og tester låser dem. `pane` er terminal-id-en, som `terminal`.
+/// så de endres ikke, og tester låser dem. `pane` er terminal-id-en, som `terminal`,
+/// og `sesjon` er navnet på sesjonen.
 fn liste_json(oppføringer: &[Oppføring]) -> Value {
     let sesjoner: Vec<_> = oppføringer
         .iter()
@@ -243,7 +246,8 @@ fn liste_json(oppføringer: &[Oppføring]) -> Value {
             json!({
                 "pane": t.id,
                 "terminal": t.id,
-                "sesjon": t.sesjon,
+                "sesjon": t.sesjonsnavn,
+                "sesjon_id": t.sesjon,
                 "vindu": o.vindu.to_string(),
                 "tilstand": c.tilstand.map(tilstand),
                 "merke": o.merke.navn(),
@@ -269,8 +273,16 @@ fn samtaler_json(samtaler: &[Samtale]) -> Value {
     json!({ "versjon": VERSJON, "samtaler": samtaler })
 }
 
-fn ny_json(sesjon: &str, terminal: &str, mappe: &Path, navn: Option<&str>) -> Value {
-    json!({ "versjon": VERSJON, "sesjon": sesjon, "pane": terminal, "terminal": terminal, "mappe": mappe, "navn": navn })
+fn ny_json(t: &Terminal, mappe: &Path, navn: Option<&str>) -> Value {
+    json!({
+        "versjon": VERSJON,
+        "sesjon": t.sesjonsnavn,
+        "sesjon_id": t.sesjon,
+        "pane": t.id,
+        "terminal": t.id,
+        "mappe": mappe,
+        "navn": navn,
+    })
 }
 
 /// Verdiene står i JSON og endres ikke, så `Spør` er fortsatt «venter» her.
@@ -297,7 +309,8 @@ mod tester {
     fn terminal(id: &str, sesjon: &str) -> Terminal {
         Terminal {
             id: id.into(),
-            sesjon: sesjon.into(),
+            sesjon: format!("id-{sesjon}"),
+            sesjonsnavn: sesjon.into(),
             tittel: "✳ Fiks testene".into(),
             forgrunn: String::new(),
             // Mappa er ikke i et git-repo, så `repo` blir `null`.
@@ -309,6 +322,7 @@ mod tester {
             claude: true,
             avsluttet: None,
             status: None,
+            startet: crate::nå_ms(),
             pid: 0,
         }
     }
@@ -346,13 +360,14 @@ mod tester {
         assert_eq!(
             nøkler(s),
             [
-                "branch", "endret", "gruppe", "mappe", "merke", "oppgave", "pane", "repo", "samtale", "sesjon", "sett",
-                "terminal", "tilstand", "vindu",
+                "branch", "endret", "gruppe", "mappe", "merke", "oppgave", "pane", "repo", "samtale", "sesjon", "sesjon_id",
+                "sett", "terminal", "tilstand", "vindu",
             ]
         );
         assert_eq!(s["pane"], "t1");
         assert_eq!(s["terminal"], "t1");
         assert_eq!(s["sesjon"], "nerdr");
+        assert_eq!(s["sesjon_id"], "id-nerdr");
         assert_eq!(s["vindu"], "2");
         assert_eq!(s["tilstand"], "venter");
         assert_eq!(s["merke"], "spør");
@@ -475,11 +490,12 @@ mod tester {
 
     #[test]
     fn ny_json_har_kontraktens_felt() {
-        let v = ny_json("nerdr", "t3", Path::new("/nonexistent/nerdr"), Some("navn"));
+        let v = ny_json(&terminal("t3", "nerdr"), Path::new("/nonexistent/nerdr"), Some("navn"));
 
-        assert_eq!(nøkler(&v), ["mappe", "navn", "pane", "sesjon", "terminal", "versjon"]);
+        assert_eq!(nøkler(&v), ["mappe", "navn", "pane", "sesjon", "sesjon_id", "terminal", "versjon"]);
         assert_eq!(v["versjon"], 1);
         assert_eq!(v["sesjon"], "nerdr");
+        assert_eq!(v["sesjon_id"], "id-nerdr");
         assert_eq!(v["pane"], "t3");
         assert_eq!(v["terminal"], "t3");
         assert_eq!(v["mappe"], "/nonexistent/nerdr");
@@ -488,7 +504,7 @@ mod tester {
 
     #[test]
     fn ny_json_navn_kan_være_null() {
-        let v = ny_json("nerdr", "t3", Path::new("/nonexistent/nerdr"), None);
+        let v = ny_json(&terminal("t3", "nerdr"), Path::new("/nonexistent/nerdr"), None);
 
         assert!(v["navn"].is_null());
     }

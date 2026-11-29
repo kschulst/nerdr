@@ -41,7 +41,7 @@ pub fn sted(pane: &Terminal, mappe: Option<&Path>, repo: Option<&Repo>) -> Strin
     match (repo, mappe) {
         (Some(repo), _) => repo.navn.clone(),
         (None, Some(mappe)) => mappenavn(mappe),
-        (None, None) => pane.sesjon.clone(),
+        (None, None) => pane.sesjonsnavn.clone(),
     }
 }
 

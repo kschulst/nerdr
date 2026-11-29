@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use nerdr_core_protocol::terminal::{Process, State};
 use serde_json::json;
 
-use super::{Prøve, kjerne_terminal, status};
+use super::{Prøve, kjerne_terminal, sesjon_id, status};
 use crate::Fokus;
 use crate::agent::Agent;
 
@@ -19,7 +19,9 @@ fn started_før_svaret_på_start_gir_én_terminal_og_går_inn_i_den() {
     p.app.start_claude(PathBuf::from("/finnes/ikke/api"), None);
     let kall = p.kalt();
     assert_eq!(kall[0].0, "terminal.start");
-    assert_eq!(kall[0].1["labels"]["nerdr.sesjon"], "api");
+    assert_eq!(kall[0].1["session_name"], "api");
+    assert_eq!(kall[0].1["labels"], json!({ "nerdr.startet": "1", "nerdr.claude": "1" }));
+    assert_eq!(kall[0].1["env"]["PATH"].as_str(), std::env::var("PATH").ok().as_deref());
     // Visningen er 120 minus lista, under fanene.
     assert_eq!((kall[0].1["cols"].as_u64(), kall[0].1["rows"].as_u64()), (Some(84), Some(38)));
 
@@ -35,7 +37,8 @@ fn svaret_på_start_før_started_gir_også_én_terminal() {
     let mut p = Prøve::ny();
     p.app.start_claude(PathBuf::from("/finnes/ikke/api"), None);
     let mut t = kjerne_terminal("t1");
-    t.labels.insert("nerdr.sesjon".into(), "api".into());
+    t.session = sesjon_id("api");
+    t.labels.insert("nerdr.startet".into(), "1".into());
     t.labels.insert("nerdr.claude".into(), "1".into());
     p.svar_på("terminal.start", json!(t));
     assert!(p.app.agenter.contains_key("t1"));
@@ -45,13 +48,14 @@ fn svaret_på_start_før_started_gir_også_én_terminal() {
 }
 
 #[test]
-fn et_sesjonsnavn_som_er_tatt_får_nummer() {
+fn kjernen_og_ikke_nerdr_gjør_et_sesjonsnavn_som_er_tatt_unikt() {
     let mut p = Prøve::ny();
     p.start("t1", "api");
     p.kalt();
     p.app.start_claude(PathBuf::from("/finnes/ikke/api"), Some("abc"));
     let kall = p.kalt();
-    assert_eq!(kall[0].1["labels"]["nerdr.sesjon"], "api-2");
+    assert_eq!(kall[0].1["session_name"], "api");
+    assert!(kall[0].1.get("session").is_none());
     assert!(kall[0].1["command"].to_string().contains("--resume"));
 }
 
@@ -76,12 +80,12 @@ fn forgrunnen_slår_opp_samtalen_på_nytt() {
 }
 
 #[test]
-fn etikettene_gir_sett_og_sesjon() {
+fn etikettene_gir_sett_og_om_nerdr_startet_den() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Idle);
-    p.varsel("events.labels", json!({ "id": "t1", "labels": { "nerdr.sett": "123", "nerdr.sesjon": "x" } }));
+    p.varsel("events.labels", json!({ "id": "t1", "labels": { "nerdr.sett": "123", "nerdr.startet": "1" } }));
     let t = &p.app.terminaler[0];
-    assert_eq!((t.sett, t.sesjon.as_str(), t.fra_nerdr), (Some(123), "x", true));
+    assert_eq!((t.sett, t.fra_nerdr), (Some(123), true));
 }
 
 #[test]
