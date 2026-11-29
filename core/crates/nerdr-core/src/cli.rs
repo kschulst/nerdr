@@ -288,13 +288,10 @@ pub fn status_text(status: Option<&Status>) -> String {
     let Some(status) = status else {
         return String::new();
     };
-    let mut text = serde_json::to_value(status.state)
-        .ok()
-        .and_then(|v| v.as_str().map(String::from))
-        .unwrap_or_default();
-    if let Some(kind) = status.kind.and_then(|k| serde_json::to_value(k).ok()) {
+    let mut text = status.state.as_str().to_string();
+    if let Some(kind) = status.kind {
         text.push(' ');
-        text.push_str(kind.as_str().unwrap_or_default());
+        text.push_str(kind.as_str());
     }
     text
 }
@@ -372,8 +369,23 @@ pub fn table(list: &ListResult) -> String {
 }
 
 pub fn run(cli: Cli) -> ExitCode {
-    if let Cmd::View { id, control } = &cli.cmd {
-        return crate::view::run(id, *control);
+    match &cli.cmd {
+        Cmd::Version => {
+            println!("nerdr-core {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Cmd::Help => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Cmd::Server => {
+            return match crate::server::run() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => fail(&format!("nerdr-core: {e}")),
+            };
+        }
+        Cmd::View { id, control } => return crate::view::run(id, *control),
+        _ => {}
     }
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
@@ -424,41 +436,44 @@ fn println_json(value: &Value) {
     print(&format!("{value}\n"));
 }
 
+/// What the call returns, as the text a person gets without `--json`.
+type Human = fn(Value) -> Result<String, Error>;
+
 fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
-    let Cli { json, cmd } = cli;
-    match cmd {
-        Cmd::Server | Cmd::Version | Cmd::Help | Cmd::View { .. } => {
-            unreachable!("handled before connecting")
+    if let Cmd::Events = cli.cmd {
+        conn.request(EventsSubscribe::NAME, json!({}))?;
+        loop {
+            let n = conn.notification()?;
+            println_json(&to_value(&n)?);
         }
-        Cmd::Ls => {
-            let value = conn.request(TerminalList::NAME, json!({}))?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let list: ListResult = from_value(value)?;
-            print(&table(&list));
+    }
+    let (method, params, human) = request(cli.cmd)?;
+    let value = conn.request(method, params)?;
+    if cli.json {
+        println_json(&value);
+    } else {
+        print(&human(value)?);
+    }
+    Ok(())
+}
+
+fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
+    Ok(match cmd {
+        Cmd::Server | Cmd::Version | Cmd::Help | Cmd::View { .. } | Cmd::Events => {
+            unreachable!("handled before the request")
         }
-        Cmd::Sessions => {
-            let value = conn.request(SessionList::NAME, json!({}))?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let list: SessionListResult = from_value(value)?;
-            for s in &list.sessions {
-                print(&format!("{}  {}\n", s.id, one_line(&s.name)));
-            }
-        }
-        Cmd::Rename { id, name } => {
-            let value = conn.request(SessionRename::NAME, to_value(&RenameParams { id, name })?)?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let s: Session = from_value(value)?;
-            print(&format!("{}  {}\n", s.id, one_line(&s.name)));
-        }
+        Cmd::Ls => (TerminalList::NAME, json!({}), |v| {
+            Ok(table(&from_value::<ListResult>(v)?))
+        }),
+        Cmd::Sessions => (SessionList::NAME, json!({}), |v| {
+            let list: SessionListResult = from_value(v)?;
+            Ok(list.sessions.iter().map(session_line).collect())
+        }),
+        Cmd::Rename { id, name } => (
+            SessionRename::NAME,
+            to_value(&RenameParams { id, name })?,
+            |v| Ok(session_line(&from_value(v)?)),
+        ),
         Cmd::Start {
             command,
             session,
@@ -479,26 +494,21 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
                 }),
                 ..Default::default()
             };
-            let value = conn.request(TerminalStart::NAME, to_value(&params)?)?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let terminal: Terminal = from_value(value)?;
-            print(&format!("{}\n", terminal.id));
+            (TerminalStart::NAME, to_value(&params)?, |v| {
+                Ok(format!("{}\n", from_value::<Terminal>(v)?.id))
+            })
         }
-        Cmd::Read { id, lines } => {
-            let value = conn.request(TerminalRead::NAME, to_value(&ReadParams { id, lines })?)?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let read: ReadResult = from_value(value)?;
-            print(&read.text);
-            if !read.text.ends_with('\n') {
-                print("\n");
-            }
-        }
+        Cmd::Read { id, lines } => (
+            TerminalRead::NAME,
+            to_value(&ReadParams { id, lines })?,
+            |v| {
+                let mut text = from_value::<ReadResult>(v)?.text;
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                Ok(text)
+            },
+        ),
         Cmd::Send { id, text, enter } => {
             let mut events = Vec::new();
             if let Some(text) = text {
@@ -516,24 +526,20 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
                     unshifted: None,
                 }));
             }
-            let value =
-                conn.request(TerminalInput::NAME, to_value(&InputParams { id, events })?)?;
-            if json {
-                println_json(&value);
-            }
+            (
+                TerminalInput::NAME,
+                to_value(&InputParams { id, events })?,
+                |_| Ok(String::new()),
+            )
         }
-        Cmd::Label { id, set, remove } => {
-            let params = LabelParams { id, set, remove };
-            let value = conn.request(TerminalLabel::NAME, to_value(&params)?)?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let t: Terminal = from_value(value)?;
-            for (key, value) in &t.labels {
-                print(&format!("{key}={value}\n"));
-            }
-        }
+        Cmd::Label { id, set, remove } => (
+            TerminalLabel::NAME,
+            to_value(&LabelParams { id, set, remove })?,
+            |v| {
+                let t: Terminal = from_value(v)?;
+                Ok(t.labels.iter().map(|(k, v)| format!("{k}={v}\n")).collect())
+            },
+        ),
         Cmd::Wait {
             id,
             status,
@@ -546,36 +552,24 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
                 timeout_ms,
                 since_input,
             };
-            let value = conn.request(TerminalWait::NAME, to_value(&params)?)?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let t: Terminal = from_value(value)?;
-            let mut line = status_text(t.status.as_ref());
-            if let Some(message) = t.status.and_then(|s| s.message) {
-                line.push_str(&format!(": {}", one_line(&message)));
-            }
-            print(&format!("{line}\n"));
+            (TerminalWait::NAME, to_value(&params)?, |v| {
+                let t: Terminal = from_value(v)?;
+                let mut line = status_text(t.status.as_ref());
+                if let Some(message) = t.status.and_then(|s| s.message) {
+                    line.push_str(&format!(": {}", one_line(&message)));
+                }
+                Ok(format!("{line}\n"))
+            })
         }
-        Cmd::Events => {
-            conn.request(EventsSubscribe::NAME, json!({}))?;
-            loop {
-                let n = conn.notification()?;
-                println_json(&to_value(&n)?);
-            }
-        }
-        Cmd::Stop { id } => {
-            let value = conn.request(TerminalStop::NAME, to_value(&IdParams { id })?)?;
-            if json {
-                println_json(&value);
-                return Ok(());
-            }
-            let t: Terminal = from_value(value)?;
-            print(&format!("{}: {}\n", t.id, state(t.exit.as_ref())));
-        }
-    }
-    Ok(())
+        Cmd::Stop { id } => (TerminalStop::NAME, to_value(&IdParams { id })?, |v| {
+            let t: Terminal = from_value(v)?;
+            Ok(format!("{}: {}\n", t.id, state(t.exit.as_ref())))
+        }),
+    })
+}
+
+fn session_line(s: &Session) -> String {
+    format!("{}  {}\n", s.id, one_line(&s.name))
 }
 
 fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, Error> {

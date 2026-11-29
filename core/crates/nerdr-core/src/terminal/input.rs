@@ -1,11 +1,10 @@
 use super::keys;
-use super::vt::Vt;
+use super::vt::{Vt, FOCUS_EVENT};
 use ghostty_sys::*;
 use nerdr_core_protocol::input::{InputEvent, KeyEvent, MouseAction, MouseEvent};
 use std::ffi::c_void;
 use std::ptr;
 
-const MODE_FOCUS_EVENT: GhosttyMode = 1004;
 const TEXT_PLAIN: &str = "text/plain";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -283,7 +282,7 @@ impl Vt {
 
     fn focus(&mut self, focused: bool) -> Result<(), InputError> {
         let mut mode = GhosttyTerminalModeConfig {
-            mode: MODE_FOCUS_EVENT,
+            mode: FOCUS_EVENT,
             value: false,
         };
         let r = unsafe {

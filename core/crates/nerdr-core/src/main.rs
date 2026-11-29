@@ -1,4 +1,4 @@
-use nerdr_core::cli::{self, Cmd, USAGE};
+use nerdr_core::cli::{self, USAGE};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -10,22 +10,5 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match parsed.cmd {
-        Cmd::Version => {
-            println!("nerdr-core {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
-        Cmd::Help => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
-        }
-        Cmd::Server => match nerdr_core::server::run() {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("nerdr-core: {e}");
-                ExitCode::from(1)
-            }
-        },
-        _ => cli::run(parsed),
-    }
+    cli::run(parsed)
 }

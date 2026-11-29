@@ -130,6 +130,20 @@ pub enum State {
     Other,
 }
 
+impl State {
+    /// The name it has in JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            State::Idle => "idle",
+            State::Working => "working",
+            State::Done => "done",
+            State::Blocked => "blocked",
+            State::Error => "error",
+            State::Other => "other",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -140,6 +154,18 @@ pub enum StatusKind {
     /// A kind from a newer core.
     #[serde(other)]
     Other,
+}
+
+impl StatusKind {
+    /// The name it has in JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StatusKind::Permission => "permission",
+            StatusKind::Question => "question",
+            StatusKind::Auth => "auth",
+            StatusKind::Other => "other",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,4 +230,34 @@ pub enum Role {
 pub struct AttachParams {
     pub id: String,
     pub role: Role,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_str_is_the_name_in_json() {
+        fn name<T: Serialize>(v: T) -> serde_json::Value {
+            serde_json::to_value(v).unwrap()
+        }
+        for s in [
+            State::Idle,
+            State::Working,
+            State::Done,
+            State::Blocked,
+            State::Error,
+            State::Other,
+        ] {
+            assert_eq!(name(s), s.as_str());
+        }
+        for k in [
+            StatusKind::Permission,
+            StatusKind::Question,
+            StatusKind::Auth,
+            StatusKind::Other,
+        ] {
+            assert_eq!(name(k), k.as_str());
+        }
+    }
 }

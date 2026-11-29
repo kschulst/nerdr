@@ -21,6 +21,17 @@ use std::time::Instant;
 
 pub type ConnId = u64;
 
+/// Parses the params of a method whose handler answers later, or answers the
+/// error and returns.
+macro_rules! params_or_reply {
+    ($method:ty, $params:expr, $reply:expr) => {
+        match params_of::<$method>($params) {
+            Ok(p) => p,
+            Err(e) => return $reply.send::<()>(Err(e)),
+        }
+    };
+}
+
 pub enum HubMsg {
     Connected {
         conn: ConnId,
@@ -174,14 +185,14 @@ impl Hub {
             TerminalGet::NAME => {
                 reply.send(params_of::<TerminalGet>(params).and_then(|p| self.terminals.get(p)))
             }
-            TerminalRead::NAME => match params_of::<TerminalRead>(params) {
-                Ok(p) => self.terminals.read(p, reply),
-                Err(e) => reply.send::<()>(Err(e)),
-            },
-            TerminalScrollback::NAME => match params_of::<TerminalScrollback>(params) {
-                Ok(p) => self.terminals.scrollback(p, reply),
-                Err(e) => reply.send::<()>(Err(e)),
-            },
+            TerminalRead::NAME => {
+                let p = params_or_reply!(TerminalRead, params, reply);
+                self.terminals.read(p, reply)
+            }
+            TerminalScrollback::NAME => {
+                let p = params_or_reply!(TerminalScrollback, params, reply);
+                self.terminals.scrollback(p, reply)
+            }
             DisplaySet::NAME => reply.send(
                 params_of::<DisplaySet>(params)
                     .and_then(|p| self.terminals.set_display(conn, p))
@@ -190,17 +201,15 @@ impl Hub {
             TerminalResize::NAME => reply.send(
                 params_of::<TerminalResize>(params).and_then(|p| self.terminals.resize(conn, p)),
             ),
-            TerminalInput::NAME => match params_of::<TerminalInput>(params) {
-                Ok(p) => self.terminals.input(conn, p, reply),
-                Err(e) => reply.send::<()>(Err(e)),
-            },
-            TerminalAttach::NAME => match params_of::<TerminalAttach>(params) {
-                Ok(p) => {
-                    let outlet = self.conns[&conn].outlet.clone();
-                    self.terminals.attach(conn, outlet, p, reply)
-                }
-                Err(e) => reply.send::<()>(Err(e)),
-            },
+            TerminalInput::NAME => {
+                let p = params_or_reply!(TerminalInput, params, reply);
+                self.terminals.input(conn, p, reply)
+            }
+            TerminalAttach::NAME => {
+                let p = params_or_reply!(TerminalAttach, params, reply);
+                let outlet = self.conns[&conn].outlet.clone();
+                self.terminals.attach(conn, outlet, p, reply)
+            }
             TerminalLabel::NAME => {
                 reply.send(params_of::<TerminalLabel>(params).and_then(|p| self.terminals.label(p)))
             }
@@ -213,18 +222,18 @@ impl Hub {
                     .and_then(|p| self.terminals.detach(conn, p))
                     .map(|()| Empty {}),
             ),
-            TerminalWait::NAME => match params_of::<TerminalWait>(params) {
-                Ok(p) => self.terminals.wait(conn, p, reply, Instant::now()),
-                Err(e) => reply.send::<()>(Err(e)),
-            },
+            TerminalWait::NAME => {
+                let p = params_or_reply!(TerminalWait, params, reply);
+                self.terminals.wait(conn, p, reply, Instant::now())
+            }
             SessionList::NAME => reply.send(Ok(self.terminals.sessions())),
             SessionRename::NAME => reply.send(
                 params_of::<SessionRename>(params).and_then(|p| self.terminals.rename_session(p)),
             ),
-            TerminalStop::NAME => match params_of::<TerminalStop>(params) {
-                Ok(p) => self.terminals.stop(p, reply),
-                Err(e) => reply.send::<()>(Err(e)),
-            },
+            TerminalStop::NAME => {
+                let p = params_or_reply!(TerminalStop, params, reply);
+                self.terminals.stop(p, reply)
+            }
             _ => reply.send::<()>(Err(RpcError::new(
                 ErrorKind::Internal,
                 format!("{method} is in the schema but not served"),
