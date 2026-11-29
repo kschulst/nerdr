@@ -54,7 +54,8 @@ fn next_screen(conn: &mut Connection) -> ScreenParams {
 }
 
 fn wait_for_text(conn: &mut Connection, id: &str, wanted: &str) {
-    let end = Instant::now() + Duration::from_secs(5);
+    // A CI runner needs more than 5 s for the slow-client test's megabyte of output in a debug build.
+    let end = Instant::now() + Duration::from_secs(30);
     while !read(conn, id).contains(wanted) {
         assert!(Instant::now() < end, "never saw {wanted:?}");
         std::thread::sleep(Duration::from_millis(20));
@@ -355,7 +356,7 @@ fn a_client_that_stops_reading_holds_up_nothing_and_catches_up() {
     };
     assert_eq!(r, 0);
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(Duration::from_secs(30)))
         .unwrap();
     let mut slow = Connection::new(stream).unwrap();
     slow.hello().unwrap();
