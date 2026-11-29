@@ -178,7 +178,7 @@ pub(super) fn er_valgt(app: &App, pane: &Terminal) -> bool {
 }
 
 /// En Claude i lista: oppgaven som tittel, med hvor lenge den har ventet,
-/// jobbet eller vært ferdig, og repoet og branchen. Uten oppgave er repoet
+/// jobbet eller vært ferdig, og repoet og branchen. Uten oppgave er sesjonen
 /// tittelen.
 pub(super) fn kort_for_pane(app: &App, pane: &Terminal, merke: Merke) -> Vec<kort::Kortlinje> {
     let repo = app.repoer.get(&pane.id);
@@ -193,6 +193,7 @@ pub(super) fn kort_for_pane(app: &App, pane: &Terminal, merke: Merke) -> Vec<kor
             _ => None,
         }
         .or_else(|| pane.oppgave().map(str::to_string)),
+        navn: pane.sesjonsnavn.clone(),
         sted: app.sted(pane),
         branch: repo.and_then(|r| r.branch.clone()),
         tid,

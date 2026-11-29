@@ -19,7 +19,7 @@ use Tast::{Egen, Prefiks as P};
 
 /// Det brukeren vil, med musen og med tastaturet. Musen står først, for de
 /// fleste kan ikke tastene.
-const OFTEST: [(&str, &str, &[Tast]); 18] = [
+const OFTEST: [(&str, &str, &[Tast]); 19] = [
     ("Starte en ny Claude", "«+ ny sesjon» øverst i agentlista, søk fram mappa og trykk ⏎", &[P("f")]),
     ("Spørre om noe uten et prosjekt", "", &[P("F")]),
     ("Fortsette en tidligere samtale", "", &[P("r")]),
@@ -27,6 +27,7 @@ const OFTEST: [(&str, &str, &[Tast]); 18] = [
     ("Gå inn og skrive", "klikk på kortet, eller i Claude-en til høyre", &[Egen("⏎")]),
     ("Tilbake til agentlista", "klikk i agentlista", &[P("w")]),
     ("Neste eller forrige Claude", "klikk på kortet i agentlista", &[P(")"), P("(")]),
+    ("Gi sesjonen et annet navn", "", &[P("$")]),
     ("Stoppe en Claude og alt ved siden av den", "hold musen over kortet og klikk ×", &[]),
     ("Stoppe en fane", "hold musen over fanen og klikk ×, eller midtklikk", &[P("&")]),
     ("Nytt skall ved siden av Claude-en", "«+» etter fanene øverst", &[P("c")]),

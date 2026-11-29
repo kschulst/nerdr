@@ -16,8 +16,8 @@ Du er terminal !`echo $NERDR_CORE_TERMINAL`. Claude-ene i nerdr:
   den er, så den kan ha flere linjer. Uten `--enter` blir teksten stående i
   feltet til brukeren leser den og sender selv.
 - **Starte:** `nerdr ny <mappe> --json --navn "<kort navn>" -- "<oppgaven>"`
-  gir terminalen (`terminal`), med navnet i agentlista og oppgaven som første
-  melding. `nerdr ny --fortsett <id>` fortsetter en samtale fra
+  gir terminalen (`terminal`), med navnet på sesjonen (`sesjon`) og i
+  agentlista, og oppgaven som første melding. `nerdr ny --fortsett <id>` fortsetter en samtale fra
   `nerdr samtaler`.
 - **Vente på svar:** `nerdr-core wait <id> --status idle,done --since-input
   --timeout 900` rett etter `send`. Den skriver tilstanden den kom til, og

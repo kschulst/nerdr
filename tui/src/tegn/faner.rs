@@ -81,8 +81,16 @@ pub(super) fn synlige_faner(app: &App) -> Vec<Fane> {
     faner(app).into_iter().take_while(|f| f.til < slutt).collect()
 }
 
+/// Fanene skal få plass ved siden av et langt navn.
+const SESJONSNAVN_MAKS: usize = 24;
+
+pub(super) fn sesjonsnavn(app: &App) -> Option<(u16, String)> {
+    let navn = &app.aktiv()?.sesjonsnavn;
+    Some((fanerom(app).start + 1, kutt(navn, SESJONSNAVN_MAKS)))
+}
+
 pub(super) fn faner(app: &App) -> Vec<Fane> {
-    let mut x = fanerom(app).start;
+    let mut x = sesjonsnavn(app).map_or(fanerom(app).start, |(x, navn)| x + navn.chars().count() as u16 + 1);
     let mut ut = Vec::new();
     for (nummer, p) in app.faner().into_iter().enumerate() {
         let navn = kutt(p.fanenavn(), 20);
@@ -95,8 +103,8 @@ pub(super) fn faner(app: &App) -> Vec<Fane> {
     ut
 }
 
-/// Vinduene i sesjonen som faner med en strek under, og med bokser i en ramme
-/// over panene, der streken er toppkanten på boksene. Fanen som vises, er en
+/// Navnet på sesjonen og vinduene i den som faner med en strek under, og med
+/// bokser i en ramme over panene, der streken er toppkanten på boksene. Fanen som vises, er en
 /// lapp med bakgrunn, og den og fanen under musen har `×`. Tegnes etter
 /// panene, fordi streken går inn i toppkanten på boksene.
 pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
@@ -145,6 +153,10 @@ pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
         buf.set_string(v.x, 0, format!("╭{}╮", "─".repeat(v.width as usize - 2)), ramme);
         buf.set_string(v.x, rad, "│", ramme);
         buf.set_string(v.right() - 1, rad, "│", ramme);
+    }
+    if let Some((x, navn)) = sesjonsnavn(app) {
+        let plass = fanerom_til_fanene(app).end.saturating_sub(x) as usize;
+        buf.set_stringn(x, rad, navn, plass, VANLIG);
     }
     for f in &faner {
         let på_kryss = matches!(mus, Some(Mål::LukkFane(id)) if *id == f.id);

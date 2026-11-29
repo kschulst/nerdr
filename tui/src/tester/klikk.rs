@@ -24,12 +24,13 @@ fn valgt(p: &Prøve) -> Option<&str> {
 #[test]
 fn et_klikk_på_et_kort_går_inn_i_claude_en() {
     let mut p = to_claude();
-    let (x, y) = p.finn("t1");
+    // Navnet på sesjonen står også over fanene.
+    let (x, y) = p.finn("│ t1");
     p.klikk(x, y);
     assert_eq!(valgt(&p), Some("t1"));
     assert!(p.app.fokus == Fokus::Pane);
 
-    let (x, y) = p.finn("t2");
+    let (x, y) = p.finn("│ t2");
     p.klikk(x, y);
     assert_eq!(valgt(&p), Some("t2"));
 }
@@ -90,7 +91,8 @@ fn en_fane_som_ikke_får_plass_kan_ikke_treffes() {
     let mut p = Prøve::ny();
     for i in 1..=8 {
         let mut t = kjerne_terminal(&format!("t{i}"));
-        t.labels.insert("nerdr.sesjon".into(), "samme".into());
+        t.session = "s-samme".into();
+        t.labels.insert("nerdr.startet".into(), "1".into());
         t.labels.insert("nerdr.claude".into(), "1".into());
         t.status = Some(status(State::Idle, 1));
         t.foreground = Some(Process { pid: 50 + i, name: format!("vindu-{i}-xxxxxxxxxxxxx") });
@@ -126,5 +128,5 @@ fn et_klikk_på_pluss_starter_et_skall_i_sesjonen() {
     p.kalt();
     let (x, y) = p.finn(" + ");
     p.klikk(x, y);
-    assert!(p.kalt().iter().any(|(m, k)| *m == "terminal.start" && k["labels"]["nerdr.sesjon"].is_string()));
+    assert!(p.kalt().iter().any(|(m, k)| *m == "terminal.start" && k["session"].is_string()));
 }

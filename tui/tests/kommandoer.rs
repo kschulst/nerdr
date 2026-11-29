@@ -100,7 +100,8 @@ fn ny_starter_claude_og_liste_viser_at_den_spør() {
     let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json", "--navn", "ticket 11", "--", "it's $HOME"]);
 
     assert_eq!(ny["versjon"], 1);
-    assert_eq!(ny["sesjon"], "prosjekt");
+    assert_eq!(ny["sesjon"], "ticket 11");
+    assert!(ny["sesjon_id"].is_string());
     assert_eq!(ny["pane"], ny["terminal"]);
     assert_eq!(ny["navn"], "ticket 11");
     let id = ny["terminal"].as_str().unwrap();
@@ -110,7 +111,8 @@ fn ny_starter_claude_og_liste_viser_at_den_spør() {
     assert_eq!(liste["versjon"], 1);
     assert_eq!(s["pane"], id);
     assert_eq!(s["terminal"], id);
-    assert_eq!(s["sesjon"], "prosjekt");
+    assert_eq!(s["sesjon"], "ticket 11");
+    assert_eq!(s["sesjon_id"], ny["sesjon_id"]);
     assert_eq!(s["vindu"], "0");
     assert_eq!(s["tilstand"], "venter");
     assert_eq!(s["gruppe"], "venter");
@@ -119,7 +121,7 @@ fn ny_starter_claude_og_liste_viser_at_den_spør() {
 
     let tekst = tekst(&m.nerdr(&kjerne.socket, &["liste"]));
     assert!(tekst.starts_with("AKTIVE\n●  "), "{tekst}");
-    assert!(tekst.contains(id) && tekst.contains("prosjekt") && tekst.contains("Fiks testene"), "{tekst}");
+    assert!(tekst.contains(id) && tekst.contains("ticket 11  prosjekt") && tekst.contains("Fiks testene"), "{tekst}");
 }
 
 #[test]

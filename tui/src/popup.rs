@@ -14,6 +14,15 @@ pub enum Popup {
     Spør(Spørsmål),
     Handlinger(Handlinger),
     Velger(Velger),
+    Navn(Navnefelt),
+}
+
+/// Nytt navn på sesjonen med id-en `sesjon`.
+pub struct Navnefelt {
+    pub sesjon: String,
+    pub felt: Søkefelt,
+    /// Hvorfor navnet ikke ble tatt imot, til du endrer det.
+    pub feil: Option<String>,
 }
 
 /// Søket, det valgte treffet og hvor langt lista er rullet, i handlingene og
@@ -91,6 +100,7 @@ impl Popup {
         match self {
             Popup::Handlinger(h) => Some(&mut h.felt),
             Popup::Velger(v) => Some(&mut v.felt),
+            Popup::Navn(n) => Some(&mut n.felt),
             _ => None,
         }
     }
@@ -105,8 +115,10 @@ impl Popup {
 
     /// Velgeren regner ut treffene når søket endres, handlingene hver gang de vises.
     fn søket_endret(&mut self) {
-        if let Popup::Velger(v) = self {
-            v.finn_treff();
+        match self {
+            Popup::Velger(v) => v.finn_treff(),
+            Popup::Navn(n) => n.feil = None,
+            _ => {}
         }
     }
 

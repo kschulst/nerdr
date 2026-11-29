@@ -47,6 +47,7 @@ impl App {
             KeyCode::Char(':') => self.åpne_handlinger(),
             KeyCode::Char('[') => self.start_kopimodus(),
             KeyCode::Char('c') if !ctrl => self.ny_terminal(),
+            KeyCode::Char('$') => self.åpne_nytt_navn(),
             KeyCode::Char('&') => {
                 if let Some(id) = self.vist.clone() {
                     self.lukk_fane(&id);
@@ -69,7 +70,7 @@ impl App {
                 }
                 return true;
             }
-            Some(Popup::Handlinger(_) | Popup::Velger(_)) => return self.søk_tast(k),
+            Some(Popup::Handlinger(_) | Popup::Velger(_) | Popup::Navn(_)) => return self.søk_tast(k),
         }
         if std::mem::take(&mut self.etter_prefiks) {
             self.prefikstast(k);

@@ -22,7 +22,7 @@ pub struct Oppføring {
 }
 
 /// Rekkefølgen er den lista har uten søk, med det du oftest trenger først.
-const PREFIKSTASTER: [(KeyCode, &str); 16] = [
+const PREFIKSTASTER: [(KeyCode, &str); 17] = [
     (KeyCode::Char('f'), "ny sesjon"),
     (KeyCode::Char('F'), "ny chat"),
     (KeyCode::Char('r'), "hent samtale"),
@@ -30,6 +30,7 @@ const PREFIKSTASTER: [(KeyCode, &str); 16] = [
     (KeyCode::Char('w'), "tilbake til agentlista"),
     (KeyCode::Char(')'), "neste sesjon"),
     (KeyCode::Char('('), "forrige sesjon"),
+    (KeyCode::Char('$'), "nytt navn på sesjonen"),
     (KeyCode::Char('n'), "neste fane"),
     (KeyCode::Char('p'), "forrige fane"),
     (KeyCode::Char('l'), "siste fane"),

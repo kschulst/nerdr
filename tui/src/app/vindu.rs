@@ -276,7 +276,7 @@ impl App {
         let mut programmer: Vec<&str> =
             self.sesjonens_terminaler(t).into_iter().filter(|x| x.id != t.id && x.kjører_program()).map(|x| x.fanenavn()).collect();
         programmer.dedup();
-        let tittel = t.oppgave().map_or_else(|| self.sted(t), str::to_string);
+        let tittel = t.oppgave().unwrap_or(&t.sesjonsnavn);
         let hva = match programmer.is_empty() {
             true => format!("«{tittel}»."),
             false => format!("«{tittel}». Kjører også: {}.", programmer.join(", ")),
@@ -295,7 +295,7 @@ impl App {
         } else {
             self.popup = Some(Popup::Spør(Spørsmål {
                 spørsmål: "lukke fanen?",
-                hva: format!("«{}» i {}.", t.fanenavn(), t.sesjon),
+                hva: format!("«{}» i {}.", t.fanenavn(), t.sesjonsnavn),
                 ja: "lukk",
                 svar: Ja::Stopp(vec![t.id]),
             }));
@@ -308,16 +308,13 @@ impl App {
             self.beskjed = Some(("ingen sesjon å legge terminalen i".into(), Instant::now()));
             return;
         };
-        let mut params = json!({
+        let params = json!({
             "command": start::skallkommando(),
             "cwd": t.mappe,
-            "labels": start::skalletiketter(&t.sesjon),
+            "labels": start::skalletiketter(),
+            "session": t.sesjon,
         });
-        if let Some((cols, rows)) = self.start_størrelse() {
-            params["cols"] = cols.into();
-            params["rows"] = rows.into();
-        }
-        self.kall("terminal.start", params, Svar::NyFane);
+        self.start(params, Svar::NyFane);
     }
 
     pub(crate) fn bytt_fokus(&mut self, fokus: Fokus) {

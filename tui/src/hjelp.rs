@@ -21,7 +21,7 @@ pub const TASTER: [(&str, &str); 6] = [
 ];
 
 /// Etter prefikset, fra lista og fra panen.
-pub const PREFIKSTASTER: [(&str, &str); 16] = [
+pub const PREFIKSTASTER: [(&str, &str); 17] = [
     (":", "handlinger: alt nerdr kan gjøre"),
     ("f", "ny sesjon"),
     ("F", "ny chat, uten prosjekt"),
@@ -33,6 +33,7 @@ pub const PREFIKSTASTER: [(&str, &str); 16] = [
     ("&", "stopp fanen"),
     ("[", "kopimodus: hjkl w b e, v og V marker, y kopier"),
     ("( )", "forrige og neste sesjon"),
+    ("$", "nytt navn på sesjonen"),
     ("b", "agentlista som stripe, og tilbake"),
     ("u", "innstillinger"),
     ("w s", "tilbake til agentlista"),

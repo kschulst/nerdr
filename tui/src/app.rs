@@ -1,5 +1,6 @@
 //! Tilstanden til nerdr og hendelsesløkka.
 
+use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::Terminal as KjerneTerminal;
 use nerdr_kjerne::register::Samtale;
 use nerdr_kjerne::terminaler::Terminal;
@@ -51,6 +52,8 @@ pub(crate) struct App {
     /// Terminalene i kjernen slik kjernen sender dem. `terminaler` regnes ut
     /// av dem, så hendelsene bare endrer det kjernen har sagt.
     pub(crate) rå: Vec<KjerneTerminal>,
+    /// Sesjonene i kjernen, med navnene.
+    pub(crate) sesjoner: Vec<Session>,
     /// Alle terminalene, etter når de ble laget.
     pub(crate) terminaler: Vec<Terminal>,
     /// Terminalene som har et kort i lista.
@@ -154,6 +157,7 @@ impl App {
             tx,
             venter: HashMap::new(),
             rå: Vec::new(),
+            sesjoner: Vec::new(),
             terminaler: Vec::new(),
             agent_terminaler: Vec::new(),
             agenter: HashMap::new(),
@@ -317,6 +321,10 @@ impl App {
             tegne = true;
         }
         if self.rydd_skall() {
+            tegne = true;
+        }
+        if self.ferdig_med_å_starte() {
+            self.oppdater_lista();
             tegne = true;
         }
         if self.repoer_lest.elapsed() >= REPOER_INTERVALL {

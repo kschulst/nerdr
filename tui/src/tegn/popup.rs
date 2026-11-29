@@ -1,4 +1,4 @@
-//! De fem popupene og søkemenyene.
+//! Popupene og søkemenyene.
 
 use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::crossterm::event::KeyCode;
@@ -9,7 +9,7 @@ use crate::{App, hjelp};
 use crate::grupper::glyf;
 use crate::handlinger::Handlinger;
 use crate::ny::Velger;
-use crate::popup::Popup;
+use crate::popup::{Navnefelt, Popup};
 use crate::utseende::{self, Akse, Utseende};
 use super::*;
 
@@ -31,6 +31,9 @@ pub(super) const FORKLARING_LINJER: usize = 2;
 pub(super) const NØKKEL_BREDDE: u16 = 12;
 
 pub(super) const LUKKE_BREDDE: u16 = 46;
+
+/// Rammen, feltet, en tom linje og linja for feilen.
+const NAVN_HØYDE: u16 = 5;
 
 /// Linjene i popupen som spør, over knappene.
 pub(super) fn spørsmål_tekst(spørsmål: &crate::Spørsmål) -> Vec<String> {
@@ -82,6 +85,25 @@ pub(super) fn tegn_spørsmål(buf: &mut Buffer, område: Rect, app: &App, spørs
         let etter = buf.set_stringn(x.start, y, format!("{navn}  "), x.len(), stil.patch(bakgrunn)).0;
         buf.set_string(etter, y, tast, SVAK.patch(bakgrunn));
     }
+}
+
+pub(super) fn i_navnefeltet(app: &App, x: u16, y: u16) -> bool {
+    midt_på(app.skjerm, LUKKE_BREDDE, NAVN_HØYDE).is_some_and(|r| r.contains((x, y).into()))
+}
+
+/// Feltet for nytt navn på sesjonen, med feilen under. Gir der markøren skal stå.
+pub(super) fn tegn_navn(buf: &mut Buffer, område: Rect, n: &Navnefelt) -> (u16, u16) {
+    let Some(boks) = boks(buf, område, LUKKE_BREDDE, NAVN_HØYDE, "nytt navn på sesjonen", "⏎ lagre · esc avbryt") else {
+        return (0, 0);
+    };
+    let indre = (boks.width - 4) as usize;
+    let (x, y) = (boks.x + 2, boks.y + 1);
+    let etter = buf.set_stringn(x, y, "› ", indre, Style::new().fg(ORANSJE)).0;
+    let markør = buf.set_stringn(etter, y, kutt_foran(&n.felt.søk, indre.saturating_sub(3)), indre, VANLIG).0;
+    if let Some(feil) = &n.feil {
+        buf.set_stringn(x, y + 2, feil, indre, Style::new().fg(ORANSJE));
+    }
+    (markør, y)
 }
 
 /// Der en boks på `bredde` og `høyde` står midt på skjermen, eller `None` når

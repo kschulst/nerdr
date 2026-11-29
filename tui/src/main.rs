@@ -59,6 +59,8 @@ enum Svar {
     Startet,
     /// Svaret er en ny skallterminal i sesjonen, som nerdr går inn i.
     NyFane,
+    /// Svaret er sesjonen med det nye navnet, eller `name_taken`.
+    NyttNavn,
     /// Innlimingen kjernen kan ha avvist som `unsafe_paste`.
     Limt { id: String, tekst: String },
     /// Radene over skjermen til terminalen `id`.

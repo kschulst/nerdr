@@ -208,6 +208,12 @@ impl App {
                     None => self.popup = None,
                 }
             }
+            // Et klikk utenfor avbryter, som Esc.
+            Some(Popup::Navn(_)) => match (venstre, mål) {
+                (false, _) => return false,
+                (true, Some(Mål::Popup)) => {}
+                (true, _) => self.popup = None,
+            },
             Some(Popup::Spør(_)) => {
                 if !venstre {
                     return false;

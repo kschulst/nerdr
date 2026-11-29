@@ -58,7 +58,7 @@ knappene, eller med prefikset og en tast. I agentlista er det bare disse:
 Andre bokstaver i agentlista gjør ingenting.
 
 Hver Claude står i en boks, med tegnet, repoet og tiden i toppkanten, oppgaven
-inni og branchen under. Et worktree står med navnet til repoet det er laget fra. Agentlista er delt i to:
+inni og branchen under. Uten oppgave er navnet på sesjonen tittelen. Et worktree står med navnet til repoet det er laget fra. Agentlista er delt i to:
 
 | | |
 | --- | --- |
@@ -119,8 +119,8 @@ velger et klikk det du klikker på, hjulet blar, og et klikk utenfor lukker.
 
 Hver sesjon har én pane, med Claude-en i en fane og så mange skall du vil i
 de andre. nerdr har ingen splitter. Prefikset og `c` starter `$SHELL -l` i
-mappa til terminalen som vises, som en ny fane, og «+» etter fanene gjør det samme. Øverst står fanene i sesjonen,
-sortert etter når de ble startet og med navnet til programmet som kjører i
+mappa til terminalen som vises, som en ny fane, og «+» etter fanene gjør det samme. Øverst står navnet på
+sesjonen og fanene i den, sortert etter når de ble startet og med navnet til programmet som kjører i
 forgrunnen, og «claude» for Claude-en. Foran navnet står merket til Claude-en,
 eller nummeret på fanen. Fanen som vises, har bakgrunn, og den og fanen under
 musen har `×`, som stopper fanen etter at du har svart. Et klikk på en fane
@@ -151,6 +151,7 @@ virker både fra agentlista og fra panen:
 | `&` | Stopp fanen |
 | `[` | Kopimodus |
 | `(` `)` | Forrige og neste sesjon |
+| `$` | Nytt navn på sesjonen |
 | `b` | Agentlista som stripe, og tilbake |
 | `u` | Innstillinger |
 | `w` `s` | Tilbake til agentlista |
@@ -166,7 +167,11 @@ nerdr leser ikke `.tmux.conf`, og tastene kan ikke bindes om.
 søker fram en mappe, og `⏎` starter `claude`
 der i en ny sesjon med samme navn som mappa. Finnes sesjonen, får den nye
 et nummer etter navnet, som `nerdr-2`, så fanene du lager ved siden av en
-Claude, hører til den. Lista er tom til du skriver. Velgeren søker i mappene
+Claude, hører til den. Prefikset og `$` gir sesjonen du er i, eller kortet du
+står på i agentlista, et annet navn. Har en annen sesjon navnet, sier nerdr fra,
+og du kan skrive et annet. Claude og skallene i fanene starter med miljøet nerdr
+har, ikke det `nerdr-core` hadde da den startet, så en `PATH` du har endret
+siden, er med. Lista er tom til du skriver. Velgeren søker i mappene
 du har brukt Claude i, og i alle mappene under `NERDR_MAPPER`, som er `~` om
 du ikke har satt den. Ved like gode treff står mappene du har brukt, først. I
 et git-repo er bare repoet og prosjektene i det med, inntil fire nivåer ned,
@@ -205,7 +210,7 @@ med et `versjon`-felt.
 | `nerdr ny <mappe>` | Start en Claude i mappa, som «+ ny sesjon» |
 | `nerdr ny --chat` | Start en Claude uten prosjekt, som prefikset og `F` |
 | `nerdr ny --fortsett <id>` | Fortsett en samtale i mappa den hørte til, som «hent samtale» |
-| `nerdr ny … --navn <navn> -- <prompt>` | Med et navn i agentlista og den første meldingen |
+| `nerdr ny … --navn <navn> -- <prompt>` | Med et navn på sesjonen og i agentlista, og den første meldingen |
 | `nerdr forklar` | Hvordan nerdr brukes, skrevet for en agent som skal forklare det eller gjøre noe for deg. `nerdr --help` viser til den. |
 
 I JSON fra `liste` er `tilstand` det Claude melder selv (`venter`, `jobber`
@@ -215,8 +220,9 @@ for `spør` og `ulest`, `jobber` for `jobber` og `starter`, og `ferdig` for `set
 `sett` er da du sist var inne i Claude-en i nerdr, i millisekunder som
 `endret`, eller `null` når nerdr ikke har sett den. `terminal` er id-en i
 kjernen, som `t3`, og den du gir til `nerdr-core read`, `send` og `wait`. `pane`
-har samme verdi, for dem som leser det fra før. `sesjon` er navnet på sesjonen
-og `vindu` nummeret på fanen.
+har samme verdi, for dem som leser det fra før. `sesjon` er navnet på sesjonen,
+`sesjon_id` id-en i kjernen, som `s2`, som står fast når navnet endres, og
+`vindu` nummeret på fanen. `ny` har også `sesjon` og `sesjon_id`.
 
 Skillen i `skill/nerdr/SKILL.md` lærer en Claude å bruke disse kommandoene og
 `nerdr-core` til å lese og styre de andre. Kopier mappa `skill/nerdr` til

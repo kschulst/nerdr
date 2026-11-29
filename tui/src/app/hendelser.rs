@@ -4,6 +4,7 @@ use super::App;
 use nerdr_core_protocol::events::{CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent};
 use nerdr_core_protocol::ErrorKind;
 use nerdr_core_protocol::rpc::{Notification, RpcError};
+use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::screen::{ScreenParams, ScrollbackResult};
 use nerdr_core_protocol::terminal::{IdParams, ListResult, Terminal as KjerneTerminal};
 use nerdr_kjerne::kobling::Melding;
@@ -45,6 +46,10 @@ impl App {
             }
             // Radene hentes igjen neste gang de trengs.
             Err(_) if matches!(hva, Svar::Historikk { .. }) => return false,
+            Err(feil) if matches!(hva, Svar::NyttNavn) => {
+                self.navnet_ble_ikke_tatt_imot(&feil);
+                return true;
+            }
             Err(feil) if matches!(hva, Svar::Abonnert) => {
                 self.ferdig = Some(format!("fikk ikke lista over terminaler: {}", feil.message));
                 return false;
@@ -58,6 +63,7 @@ impl App {
             Svar::Abonnert => {
                 let Some(liste) = les::<ListResult>(verdi) else { return false };
                 self.rå = liste.terminals;
+                self.sesjoner = liste.sessions;
                 self.rå.sort_by_key(|t| terminaler::nummer(&t.id));
                 for id in self.rå.iter().map(|t| t.id.clone()).collect::<Vec<_>>() {
                     self.slå_opp_samtale(&id);
@@ -79,6 +85,15 @@ impl App {
                 self.oppdater_lista();
                 self.vis_vindu(id);
                 self.bytt_fokus(Fokus::Pane);
+                true
+            }
+            Svar::NyttNavn => {
+                let Some(sesjon) = les::<Session>(verdi) else { return false };
+                if matches!(&self.popup, Some(Popup::Navn(n)) if n.sesjon == sesjon.id) {
+                    self.popup = None;
+                }
+                self.ny_sesjon_fra_kjernen(sesjon);
+                self.oppdater_lista();
                 true
             }
             Svar::Historikk { id } => {
@@ -130,6 +145,14 @@ impl App {
             "events.started" => {
                 let Some(t) = les::<KjerneTerminal>(params) else { return false };
                 self.sett_inn(t);
+            }
+            "events.session" => {
+                let Some(sesjon) = les::<Session>(params) else { return false };
+                self.ny_sesjon_fra_kjernen(sesjon);
+            }
+            "events.session_removed" => {
+                let Some(e) = les::<IdParams>(params) else { return false };
+                self.sesjoner.retain(|s| s.id != e.id);
             }
             "events.exited" => {
                 let Some(e) = les::<ExitedEvent>(params) else { return false };
@@ -188,6 +211,13 @@ impl App {
         true
     }
 
+    fn ny_sesjon_fra_kjernen(&mut self, sesjon: Session) {
+        match self.sesjoner.iter_mut().find(|s| s.id == sesjon.id) {
+            Some(gammel) => *gammel = sesjon,
+            None => self.sesjoner.push(sesjon),
+        }
+    }
+
     fn endre(&mut self, id: &str, endring: impl FnOnce(&mut KjerneTerminal)) {
         if let Some(t) = self.rå.iter_mut().find(|t| t.id == id) {
             endring(t);
@@ -229,7 +259,7 @@ impl App {
     }
 
     fn slå_opp_samtale(&mut self, id: &str) {
-        let Some(t) = self.rå.iter().find(|t| t.id == id).map(terminaler::fra_kjernen) else { return };
+        let Some(t) = self.rå.iter().find(|t| t.id == id).map(|t| terminaler::fra_kjernen(t, &self.sesjoner)) else { return };
         match self.ut.samtale(t.pid) {
             Some(samtale) => self.samtaler.insert(id.to_string(), samtale),
             None => self.samtaler.remove(id),
@@ -238,7 +268,7 @@ impl App {
 
     /// Regner ut lista, valget og det som hører til av det kjernen har sagt.
     pub(crate) fn oppdater_lista(&mut self) {
-        self.terminaler = self.rå.iter().map(terminaler::fra_kjernen).collect();
+        self.terminaler = self.rå.iter().map(|t| terminaler::fra_kjernen(t, &self.sesjoner)).collect();
         self.agenter = self
             .terminaler
             .iter()
@@ -291,6 +321,13 @@ impl App {
                 self.bytt_fokus(Fokus::Pane);
             }
         }
+    }
+
+    /// Kjernen sier ikke fra når tiden en som starter, har på seg, går ut.
+    pub(crate) fn ferdig_med_å_starte(&self) -> bool {
+        self.agenter.iter().any(|(id, a)| {
+            matches!(a, Agent::Starter { .. }) && self.terminaler.iter().any(|t| &t.id == id && !t.starter())
+        })
     }
 
     /// Repoet og branchen kan endre seg uten at kjernen sier fra.
