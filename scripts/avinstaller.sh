@@ -1,9 +1,9 @@
 #!/bin/sh
-# Fjerner nerdr og nerdr-core fra mappene installer.sh bruker. nerdr lagrer
+# Fjerner nerdr, nerdr-core og skillen fra mappene installer.sh bruker. nerdr lagrer
 # ingenting annet enn innstillingene, som står igjen.
 #
 # Bare vanlige filer slettes. En lenke kan høre til en annen installasjon
-# eller et eget bygg.
+# eller et eget bygg. Skillen fjernes bare hvis installer.sh la den der.
 set -eu
 
 funnet=
@@ -20,6 +20,16 @@ for mappe in ${NERDR_BIN:+"$NERDR_BIN"} "$HOME/opt/bin" "$HOME/bin" "$HOME/.loca
     fi
   done
 done
+
+skill=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/nerdr
+if [ -L "$skill" ]; then
+  echo "$skill er en lenke til $(readlink "$skill"), og er ikke fjernet."
+elif [ -f "$skill/.installert-av-nerdr" ]; then
+  rm -rf "$skill"
+  echo "Fjernet $skill."
+elif [ -e "$skill" ]; then
+  echo "$skill er ikke installert av nerdr, og er ikke fjernet."
+fi
 
 [ -n "$funnet" ] || echo "Fant ingen nerdr i ~/opt/bin, ~/bin eller ~/.local/bin."
 if [ -e "$HOME/.cargo/bin/nerdr" ]; then
