@@ -1,7 +1,7 @@
 //! De fem popupene og søkemenyene.
 
 use ratatui::buffer::{Buffer, CellDiffOption};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use std::ops::Range;
@@ -130,11 +130,8 @@ pub(super) const HJELP_BREDDE: u16 = 52;
 
 pub(super) fn hjelp_linjer(prefiks: &str) -> Vec<(String, Style)> {
     let tast = |koder: &[KeyCode]| {
-        let taster: Vec<KeyEvent> = koder.iter().map(|&k| KeyEvent::new(k, KeyModifiers::NONE)).collect();
-        // Pilene står sammen.
-        let piler = taster.iter().all(|k| !matches!(k.code, KeyCode::Char(_)));
-        let navn: Vec<String> = taster.iter().map(crate::taster::vis).collect();
-        format!("{prefiks} {}", navn.join(if piler { "" } else { " " }))
+        let navn: Vec<String> = koder.iter().map(|&k| crate::taster::vis(k)).collect();
+        format!("{prefiks} {}", navn.join(" "))
     };
     let alle = hjelp::OVERSIKT.iter().flat_map(|(_, taster)| taster.iter());
     let bredde = alle.map(|(koder, _)| tast(koder).chars().count()).max().unwrap_or(0) + 3;

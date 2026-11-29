@@ -39,8 +39,7 @@ pub(super) struct Fane {
     pub(super) fra: u16,
     pub(super) til: u16,
     pub(super) navn: String,
-    /// Id-en til terminalen.
-    pub(super) vindu: String,
+    pub(super) id: String,
     pub(super) vist: bool,
     pub(super) ikon: Ikon,
 }
@@ -55,8 +54,7 @@ pub(super) struct Ikon {
 /// Luft til høyre for navnet, med `×` i.
 pub(super) const FANELUFT: u16 = 3;
 
-/// Tegnet foran navnet: merket til Claude-en, eller den som haster mest når
-/// det er flere i vinduet, og ellers nummeret på vinduet. Glyfene har
+/// Tegnet foran navnet: merket til Claude-en, ellers nummeret på fanen. Glyfene har
 /// tvetydig bredde i Unicode, og mange fonter tegner dem bredere enn
 /// sifrene, så de får et mellomrom ekstra.
 pub(super) fn ikon(app: &App, p: &Terminal, nummer: usize) -> Ikon {
@@ -91,7 +89,7 @@ pub(super) fn faner(app: &App) -> Vec<Fane> {
         let ikon = ikon(app, p, nummer);
         let til = x + 1 + ikon.bredde + navn.chars().count() as u16 + FANELUFT;
         let vist = app.vist.as_ref() == Some(&p.id);
-        ut.push(Fane { fra: x, til, navn, vindu: p.id.clone(), vist, ikon });
+        ut.push(Fane { fra: x, til, navn, id: p.id.clone(), vist, ikon });
         x = til;
     }
     ut
@@ -149,8 +147,8 @@ pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
         buf.set_string(v.right() - 1, rad, "│", ramme);
     }
     for f in &faner {
-        let på_kryss = matches!(mus, Some(Mål::LukkFane(vindu)) if *vindu == f.vindu);
-        let pekt = på_kryss || matches!(mus, Some(Mål::Fane(vindu)) if *vindu == f.vindu);
+        let på_kryss = matches!(mus, Some(Mål::LukkFane(id)) if *id == f.id);
+        let pekt = på_kryss || matches!(mus, Some(Mål::Fane(id)) if *id == f.id);
         let (tekst, lapp) = match () {
             _ if f.vist => (STERK, markert()),
             _ if pekt => (VANLIG, musestil()),
@@ -178,13 +176,13 @@ pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
 
 /// Vinduet til fanen i kolonne `x`, med luften etter den.
 pub(super) fn fane_på(app: &App, x: u16) -> Option<String> {
-    synlige_faner(app).into_iter().find(|f| (f.fra..=f.til).contains(&x)).map(|f| f.vindu)
+    synlige_faner(app).into_iter().find(|f| (f.fra..=f.til).contains(&x)).map(|f| f.id)
 }
 
 /// Vinduet til fanen med `×` i kolonne `x`. Rutene på hver side treffer
 /// også, så den er lettere å treffe.
 pub(super) fn lukk_fane_på(app: &App, x: u16) -> Option<String> {
-    synlige_faner(app).into_iter().find(|f| f.lukk().abs_diff(x) <= 1).map(|f| f.vindu)
+    synlige_faner(app).into_iter().find(|f| f.lukk().abs_diff(x) <= 1).map(|f| f.id)
 }
 
 pub(super) const LUKK_NERDR: &str = "lukk nerdr";

@@ -23,7 +23,7 @@ pub struct Claude {
     pub tilstand: Option<Tilstand>,
     /// Millisekunder siden 1970.
     pub endret: u64,
-    pub mappe: Option<PathBuf>,
+    pub mappe: PathBuf,
     /// Samtalen som kjører, som i `claude --resume <id>`.
     pub samtale: Option<String>,
 }
@@ -46,8 +46,7 @@ struct Oppføring {
     kind: Option<String>,
 }
 
-/// Samtalen til Claude-en med denne pid-en. Claude Code skriver fila også
-/// utenfor tmux.
+/// Samtalen til Claude-en med denne pid-en.
 pub fn samtale(katalog: &Path, pid: u32) -> Option<Samtale> {
     let tekst = fs::read_to_string(katalog.join(format!("{pid}.json"))).ok()?;
     let o: Oppføring = serde_json::from_str(&tekst).ok()?;
@@ -89,7 +88,7 @@ mod tester {
     use super::*;
 
     #[test]
-    fn samtalen_slås_opp_på_pid_også_uten_tmux() {
+    fn samtalen_slås_opp_på_pid() {
         let katalog = std::env::temp_dir().join(format!("nerdr-samtale-{}", std::process::id()));
         fs::create_dir_all(&katalog).unwrap();
         fs::write(katalog.join("5.json"), r#"{"status":"idle","updatedAt":10,"statusUpdatedAt":8,"sessionId":"abc"}"#).unwrap();

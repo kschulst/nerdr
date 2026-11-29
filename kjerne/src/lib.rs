@@ -3,6 +3,7 @@
 //! den samme kjernen.
 
 use std::env;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 pub mod git;
@@ -18,4 +19,30 @@ pub fn konfigkatalog() -> PathBuf {
     env::var("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(env::var("HOME").unwrap_or_default()).join(".claude"))
+}
+
+/// Mappa nerdr lagrer egne filer i. En relativ `XDG_DATA_HOME` er ugyldig
+/// etter spesifikasjonen.
+pub fn datamappe() -> Option<PathBuf> {
+    datamappe_i(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))
+}
+
+fn datamappe_i(xdg: Option<OsString>, hjem: Option<OsString>) -> Option<PathBuf> {
+    let data = xdg.map(PathBuf::from).filter(|p| p.is_absolute());
+    let data = data.or_else(|| hjem.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".local/share")))?;
+    Some(data.join("nerdr"))
+}
+
+#[cfg(test)]
+mod tester {
+    use super::*;
+
+    #[test]
+    fn datamappa_er_under_xdg_data_home_ellers_under_hjemmemappa() {
+        let s = |s: &str| Some(OsString::from(s));
+        assert_eq!(datamappe_i(s("/data"), s("/h")), Some(PathBuf::from("/data/nerdr")));
+        assert_eq!(datamappe_i(None, s("/h")), Some(PathBuf::from("/h/.local/share/nerdr")));
+        assert_eq!(datamappe_i(s("relativ"), s("/h")), Some(PathBuf::from("/h/.local/share/nerdr")));
+        assert_eq!(datamappe_i(None, s("")), None);
+    }
 }

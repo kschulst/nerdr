@@ -117,24 +117,15 @@ fn start_kjernen(binær: &Path, socket: Option<&Path>) -> io::Result<()> {
 /// `start` er svaret `Ok(None)` når ingen kjerne lytter.
 pub fn forbindelse(start: bool) -> io::Result<Option<Connection>> {
     let socket = paths::socket_path().map_err(io::Error::other)?;
-    forbindelse_til(&socket, &binær(), false, start)
-}
-
-pub fn forbindelse_til(
-    socket: &Path,
-    binær: &Path,
-    socket_i_miljø: bool,
-    start: bool,
-) -> io::Result<Option<Connection>> {
-    match koble_med_hello(socket) {
+    match koble_med_hello(&socket) {
         Err(e) if lytter_ikke(&e) => {}
         annet => return annet.map(|(_, c)| Some(c)),
     }
     if !start {
         return Ok(None);
     }
-    start_kjernen(binær, socket_i_miljø.then_some(socket))?;
-    koble_med_hello(socket).map(|(_, c)| Some(c))
+    start_kjernen(&binær(), None)?;
+    koble_med_hello(&socket).map(|(_, c)| Some(c))
 }
 
 /// Lesetidsgrensen står igjen på strømmen, så et kall mot en kjerne som henger,

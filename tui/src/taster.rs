@@ -71,17 +71,11 @@ impl Prefiks {
 }
 
 /// Navnet på tasten etter prefikset, slik hjelpen og handlingene viser det.
-pub fn vis(k: &KeyEvent) -> String {
-    let tegn = match k.code {
-        KeyCode::Char(' ') => "Space".to_string(),
+pub fn vis(kode: KeyCode) -> String {
+    match kode {
         KeyCode::Char(c) => c.to_string(),
-        KeyCode::Left => "←".to_string(),
-        KeyCode::Up => "↑".to_string(),
-        KeyCode::Down => "↓".to_string(),
-        KeyCode::Right => "→".to_string(),
         _ => String::new(),
-    };
-    if k.modifiers.contains(KeyModifiers::CONTROL) { format!("C-{tegn}") } else { tegn }
+    }
 }
 
 fn modifikatorer(m: KeyModifiers) -> Vec<Mod> {
@@ -271,10 +265,7 @@ mod tester {
 
     #[test]
     fn tastene_vises_som_i_hjelpen() {
-        let tast = |code, m| vis(&KeyEvent::new(code, m));
-        assert_eq!(tast(KeyCode::Char('f'), KeyModifiers::NONE), "f");
-        assert_eq!(tast(KeyCode::Char(' '), KeyModifiers::NONE), "Space");
-        assert_eq!(tast(KeyCode::Char('o'), KeyModifiers::CONTROL), "C-o");
-        assert_eq!(tast(KeyCode::Left, KeyModifiers::NONE), "←");
+        assert_eq!(vis(KeyCode::Char('f')), "f");
+        assert_eq!(vis(KeyCode::Char('?')), "?");
     }
 }

@@ -36,10 +36,10 @@ impl Agent {
         }
     }
 
-    pub fn mappe(&self) -> Option<&Path> {
+    pub fn mappe(&self) -> &Path {
         match self {
-            Agent::Claude(c) => c.mappe.as_deref(),
-            Agent::Starter { mappe } | Agent::Avsluttet { mappe, .. } | Agent::Rest { mappe, .. } => Some(mappe),
+            Agent::Claude(c) => &c.mappe,
+            Agent::Starter { mappe } | Agent::Avsluttet { mappe, .. } | Agent::Rest { mappe, .. } => mappe,
         }
     }
 
@@ -93,8 +93,8 @@ mod tester {
     use nerdr_core_protocol::terminal::{State, Status};
     use nerdr_kjerne::register::Tilstand;
 
-    fn claude(mappe: Option<&str>) -> Agent {
-        Agent::Claude(Claude { tilstand: Some(Tilstand::Jobber), endret: 5, mappe: mappe.map(PathBuf::from), samtale: None })
+    fn claude(mappe: &str) -> Agent {
+        Agent::Claude(Claude { tilstand: Some(Tilstand::Jobber), endret: 5, mappe: PathBuf::from(mappe), samtale: None })
     }
 
     fn fra_nerdr(id: &str) -> Terminal {
@@ -112,16 +112,15 @@ mod tester {
         let avsluttet = Agent::Avsluttet { mappe: "/a".into(), exit: Exit { code: Some(127), signal: None } };
         assert_eq!(starter.merke(0), Merke::Starter);
         assert_eq!(avsluttet.merke(0), Merke::Sett);
-        assert_eq!(claude(None).merke(0), Merke::Jobber);
+        assert_eq!(claude("/b").merke(0), Merke::Jobber);
     }
 
     #[test]
     fn mappa_og_tiden_kommer_fra_riktig_sted() {
-        assert_eq!(claude(Some("/b")).mappe(), Some(Path::new("/b")));
-        assert_eq!(claude(None).mappe(), None);
-        assert_eq!(claude(None).endret(), Some(5));
+        assert_eq!(claude("/b").mappe(), Path::new("/b"));
+        assert_eq!(claude("/b").endret(), Some(5));
         let starter = Agent::Starter { mappe: "/a".into() };
-        assert_eq!((starter.mappe(), starter.endret()), (Some(Path::new("/a")), None));
+        assert_eq!((starter.mappe(), starter.endret()), (Path::new("/a"), None));
     }
 
     #[test]

@@ -24,9 +24,8 @@ pub enum Mål {
     Rad(usize),
     /// En verdi i innstillingene, som aksen og indeksen.
     Verdi(Akse, usize),
-    /// Id-en til vinduet.
     Fane(String),
-    /// `×` på fanen, med id-en til vinduet.
+    /// `×` på fanen.
     LukkFane(String),
     /// En pane i vinduet, også den tastene går til.
     Pane(String),

@@ -71,7 +71,7 @@ mod tester {
     use super::*;
 
     fn claude(tilstand: Option<Tilstand>, endret: u64) -> Claude {
-        Claude { tilstand, endret, mappe: None, samtale: None }
+        Claude { tilstand, endret, mappe: Default::default(), samtale: None }
     }
 
     #[test]

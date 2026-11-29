@@ -6,7 +6,6 @@
 //! `claude`-funksjon i oppstartsfila blir med.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
@@ -15,17 +14,11 @@ use crate::terminaler;
 /// Alltid den samme mappa, så Claude Code bare spør første gang om du stoler
 /// på den, og samtalene står samlet.
 pub fn chatmappe() -> io::Result<PathBuf> {
-    let mappe = chatmappe_i(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))
+    let mappe = crate::datamappe()
+        .map(|d| d.join("chat"))
         .ok_or_else(|| io::Error::other("fant ikke hjemmemappa"))?;
     fs::create_dir_all(&mappe)?;
     Ok(mappe)
-}
-
-/// En relativ `XDG_DATA_HOME` er ugyldig etter spesifikasjonen.
-fn chatmappe_i(xdg: Option<OsString>, hjem: Option<OsString>) -> Option<PathBuf> {
-    let data = xdg.map(PathBuf::from).filter(|p| p.is_absolute());
-    let data = data.or_else(|| hjem.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(data.join("nerdr/chat"))
 }
 
 /// Punktum og kolon er skilletegn i tmux-targets, så de byttes ut, og navnet
@@ -33,11 +26,6 @@ fn chatmappe_i(xdg: Option<OsString>, hjem: Option<OsString>) -> Option<PathBuf>
 pub fn sesjonsnavn(mappe: &Path) -> String {
     let navn = mappe.file_name().map_or_else(|| "claude".into(), |n| n.to_string_lossy());
     navn.replace(['.', ':'], "-")
-}
-
-/// Navnet i forsøk nummer `forsøk`, som starter på 1.
-pub fn nummerert(navn: &str, forsøk: u32) -> String {
-    if forsøk <= 1 { navn.into() } else { format!("{navn}-{forsøk}") }
 }
 
 /// Hvordan Claude startes. Uten noe er det en ny samtale uten navn.
@@ -90,7 +78,7 @@ pub fn skalletiketter(sesjon: &str) -> BTreeMap<String, String> {
 /// Navnet til mappa, med `-2`, `-3` og så videre til det ikke er tatt.
 pub fn ledig_sesjonsnavn(mappe: &Path, tatt: &[&str]) -> String {
     let navn = sesjonsnavn(mappe);
-    (1..).map(|n| nummerert(&navn, n)).find(|n| !tatt.contains(&n.as_str())).expect("uendelig iterator")
+    (1..).map(|n| if n == 1 { navn.clone() } else { format!("{navn}-{n}") }).find(|n| !tatt.contains(&n.as_str())).expect("uendelig iterator")
 }
 
 #[cfg(test)]
@@ -138,21 +126,5 @@ mod tester {
         assert_eq!(ledig_sesjonsnavn(mappe, &[]), "api");
         assert_eq!(ledig_sesjonsnavn(mappe, &["api", "api-2", "annet"]), "api-3");
         assert_eq!(ledig_sesjonsnavn(mappe, &["api-2"]), "api");
-    }
-
-    #[test]
-    fn chatmappa_er_under_xdg_data_home_ellers_under_hjemmemappa() {
-        let s = |s: &str| Some(OsString::from(s));
-        assert_eq!(chatmappe_i(s("/data"), s("/h")), Some(PathBuf::from("/data/nerdr/chat")));
-        assert_eq!(chatmappe_i(None, s("/h")), Some(PathBuf::from("/h/.local/share/nerdr/chat")));
-        assert_eq!(chatmappe_i(s("relativ"), s("/h")), Some(PathBuf::from("/h/.local/share/nerdr/chat")));
-        assert_eq!(chatmappe_i(None, s("")), None);
-        assert_eq!(sesjonsnavn(&chatmappe_i(None, s("/h")).unwrap()), "chat");
-    }
-
-    #[test]
-    fn første_forsøk_er_navnet_til_mappa_og_de_neste_får_nummer() {
-        assert_eq!(nummerert("api", 1), "api");
-        assert_eq!(nummerert("api", 2), "api-2");
     }
 }

@@ -146,8 +146,7 @@ impl App {
     }
 
     /// Radene som vises i boksen, øverst først, også de i historikken når
-    /// visningen er rullet opp. Er skjermen høyere enn boksen, er det radene som
-    /// ender ved markøren, som i `nerdr-core view`.
+    /// visningen er rullet opp.
     pub(crate) fn synlige(&self) -> Vec<Option<&Row>> {
         let høyde = self.bokser().first().map_or(0, |b| b.innhold.height);
         let topp = self.topplinje();

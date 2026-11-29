@@ -1,7 +1,7 @@
 //! Bredden på lista og utseendet i en fil som overlever omstart.
 
 use std::path::PathBuf;
-use std::{env, fs, io};
+use std::{fs, io};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Innstillinger {
@@ -42,15 +42,8 @@ impl Innstillinger {
     }
 }
 
-/// En relativ `XDG_DATA_HOME` er ugyldig etter spesifikasjonen.
 pub fn sti() -> Option<PathBuf> {
-    sti_i(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))
-}
-
-fn sti_i(xdg: Option<std::ffi::OsString>, hjem: Option<std::ffi::OsString>) -> Option<PathBuf> {
-    let data = xdg.map(PathBuf::from).filter(|p| p.is_absolute());
-    let data = data.or_else(|| hjem.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(data.join("nerdr/innstillinger"))
+    nerdr_kjerne::datamappe().map(|d| d.join("innstillinger"))
 }
 
 /// Fila som mangler eller ikke kan leses, gir standardverdiene.
@@ -101,12 +94,5 @@ mod tester {
         lagre(&sti, &i).unwrap();
         assert_eq!(hent(&sti), i);
         fs::remove_dir_all(&mappe).unwrap();
-    }
-
-    #[test]
-    fn stien_følger_xdg_data_home_og_ellers_hjem() {
-        assert_eq!(sti_i(Some("/data".into()), Some("/h".into())), Some("/data/nerdr/innstillinger".into()));
-        assert_eq!(sti_i(Some("relativ".into()), Some("/h".into())), Some("/h/.local/share/nerdr/innstillinger".into()));
-        assert_eq!(sti_i(None, None), None);
     }
 }

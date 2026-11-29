@@ -37,8 +37,7 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
 
 - **Terminal** er det kjernen kjører (`t3`). **Sesjon** er terminalene med
   samme etikett `nerdr.sesjon`, og **fane** er én terminal i den. Det finnes
-  ingen splitter. Ordene vindu og pane er tmux sine, og står bare der tmux er
-  vert for nerdr.
+  ingen splitter.
 - **Claude** er en Claude Code som kjører i en terminal (`register::Claude`), og
   **samtale** er den Claude Code kaller `sessionId`.
 - **Tilstand** er det Claude melder selv: spør, jobber eller klar.
@@ -73,8 +72,8 @@ bruker `NERDR_CORE_SESSION` og en kort temp-mappe, aldri `default`.
 Ingen av dem er dokumentert. Felt som mangler eller har ukjente verdier, gir
 ingen tilstand, aldri en feil.
 
-- `~/.claude/sessions/<pid>.json`, eller under `$CLAUDE_CONFIG_DIR`: `status` (`waiting`, `busy`, `idle`),
-  `statusUpdatedAt`, `cwd` og `sessionId`.
+- `~/.claude/sessions/<pid>.json`, eller under `$CLAUDE_CONFIG_DIR`: `updatedAt`,
+  `statusUpdatedAt`, `sessionId` og `kind` (`interactive` er de som teller).
 - `~/.claude/projects/<mappe>/<id>.jsonl`: `custom-title`, `ai-title`,
   `last-prompt` og `cwd` skrives på nytt nær slutten etter hver tur, så bare de
   siste 256 KB leses.
