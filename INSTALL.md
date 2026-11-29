@@ -84,8 +84,9 @@ tastene og hvilket prefiks og hvilke mapper som gjelder.
 
 ## Oppdatere og fjerne
 
-Bygg på nytt for å oppdatere. nerdr oppdaterer seg ikke selv. Fjern `nerdr` og
-`nerdr-core` fra mappa de ligger i, og eventuelt `~/.local/share/nerdr`. Terminalene
-i kjernen kjører til de stoppes, så stopp dem først hvis brukeren vil det.
+Kjør `installer.sh` på nytt for å oppdatere. nerdr oppdaterer seg ikke selv.
+`avinstaller.sh` fjerner `nerdr`, `nerdr-core` og skillen den la, og
+`~/.local/share/nerdr` kan slettes. Terminalene i kjernen kjører til de stoppes,
+så stopp dem først hvis brukeren vil det.
 
 Fjern også `NERDR_MAPPER`- og `PATH`-linjene du la til, hvis brukeren vil det.
