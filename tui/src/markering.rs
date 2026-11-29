@@ -51,6 +51,12 @@ impl Markering {
         if self.fra <= self.til { (self.fra, self.til) } else { (self.til, self.fra) }
     }
 
+    /// Linjene fra den første til den siste som er markert.
+    pub fn linjer(&self) -> std::ops::RangeInclusive<i64> {
+        let ((første, _), (siste, _)) = self.ordnet();
+        første..=siste
+    }
+
     /// Kolonnene som er markert på `linje`, i en pane som er `bredde` bred.
     pub fn kolonner(&self, linje: i64, bredde: u16) -> Option<Range<u16>> {
         let ((første, fra), (siste, til)) = self.ordnet();
@@ -63,20 +69,24 @@ impl Markering {
         (fra < til).then_some(fra..til)
     }
 
-    /// Det som er markert i `bilde`, der første linje er `topp`. Linjer som
-    /// ikke er i bildet, er utelatt, og tomme linjer først og sist også, så
-    /// det å dra inn i tomrommet under teksten ikke gir linjeskift.
-    pub fn tekst(&self, bilde: &[Row], topp: i64, bredde: u16) -> String {
-        let ((første, _), (siste, _)) = self.ordnet();
-        let linjer: Vec<String> = (første..=siste)
-            .filter_map(|linje| {
-                let rad = bilde.get(usize::try_from(linje - topp).ok()?)?;
-                let ruter = ruter(rad, bredde);
-                let tekst: String = self.kolonner(linje, bredde)?.map(|x| ruter[x as usize].as_str()).collect();
-                Some(tekst.trim_end().to_string())
-            })
-            .collect();
-        linjer.join("\n").trim_matches('\n').to_string()
+    /// Det som er markert, med radene fra `rad`. Linjer `rad` ikke har, er
+    /// utelatt, og tomme linjer først og sist også, så det å dra inn i tomrommet
+    /// under teksten ikke gir linjeskift. En rad som er brutt av bredden, hører
+    /// sammen med neste, så den får verken linjeskift eller kuttet mellomrom.
+    pub fn tekst<'a>(&self, rad: impl Fn(i64) -> Option<&'a Row>, bredde: u16) -> String {
+        let mut ut = String::new();
+        for linje in self.linjer() {
+            let (Some(rad), Some(kolonner)) = (rad(linje), self.kolonner(linje, bredde)) else { continue };
+            let ruter = ruter(rad, bredde);
+            let tekst: String = kolonner.map(|x| ruter[x as usize].as_str()).collect();
+            if rad.wrapped {
+                ut.push_str(&tekst);
+            } else {
+                ut.push_str(tekst.trim_end());
+                ut.push('\n');
+            }
+        }
+        ut.trim_matches('\n').to_string()
     }
 }
 
@@ -150,6 +160,11 @@ mod tester {
     use super::*;
     use crate::tester::rader as bilde;
 
+    /// Radene i `b` med linjenummer fra `topp`.
+    fn fra<'a>(b: &'a [Row], topp: i64) -> impl Fn(i64) -> Option<&'a Row> {
+        move |linje| b.get(usize::try_from(linje - topp).ok()?)
+    }
+
     #[test]
     fn kolonnene_på_første_midterste_og_siste_linje() {
         let mut m = Markering::ny("%1".into(), (5, 3));
@@ -177,14 +192,15 @@ mod tester {
         let mut m = Markering::ny("%1".into(), (11, 2));
         m.dra((12, 4));
         let b = bilde(&["først", "en fet linje   ", "andre linje"]);
-        assert_eq!(m.tekst(&b, 10, 20), " fet linje\nandre");
+        assert_eq!(m.tekst(fra(&b, 10), 20), " fet linje\nandre");
     }
 
     #[test]
     fn brede_tegn_kopieres_én_gang() {
         let mut m = Markering::ny("%1".into(), (0, 0));
         m.dra((0, 7));
-        assert_eq!(m.tekst(&bilde(&["中文 rød"]), 0, 20), "中文 rød");
+        let b = bilde(&["中文 rød"]);
+        assert_eq!(m.tekst(fra(&b, 0), 20), "中文 rød");
     }
 
     #[test]
@@ -192,7 +208,7 @@ mod tester {
         let mut m = Markering::ny("%1".into(), (0, 0));
         m.dra((4, 9));
         let b = bilde(&["", "  innrykk", "", "neste", "     "]);
-        assert_eq!(m.tekst(&b, 0, 10), "  innrykk\n\nneste");
+        assert_eq!(m.tekst(fra(&b, 0), 10), "  innrykk\n\nneste");
     }
 
     #[test]
@@ -201,7 +217,8 @@ mod tester {
         m.dra((2, 1));
         assert_eq!(m.kolonner(1, 10), Some(0..10));
         assert_eq!(m.kolonner(2, 10), Some(0..10));
-        assert_eq!(m.tekst(&bilde(&["", "en linje", "to"]), 0, 10), "en linje\nto");
+        let b = bilde(&["", "en linje", "to"]);
+        assert_eq!(m.tekst(fra(&b, 0), 10), "en linje\nto");
     }
 
     #[test]
@@ -223,6 +240,40 @@ mod tester {
     fn linjer_utenfor_bildet_utelates() {
         let mut m = Markering::ny("%1".into(), (-1, 0));
         m.dra((0, 2));
-        assert_eq!(m.tekst(&bilde(&["abc"]), 0, 10), "abc");
+        let b = bilde(&["abc"]);
+        assert_eq!(m.tekst(fra(&b, 0), 10), "abc");
+    }
+
+    #[test]
+    fn markeringen_går_over_grensen_mellom_historikk_og_skjerm() {
+        // Linje 3 og 4 er historikk, 5 og 6 står på skjermen.
+        let historikk = bilde(&["tre", "fire"]);
+        let skjerm = bilde(&["fem", "seks"]);
+        let rad = |l: i64| match l {
+            3..=4 => historikk.get((l - 3) as usize),
+            5..=6 => skjerm.get((l - 5) as usize),
+            _ => None,
+        };
+        let mut m = Markering::ny("%1".into(), (4, 1));
+        m.dra((5, 1));
+        assert_eq!(m.tekst(rad, 10), "ire\nfe");
+    }
+
+    #[test]
+    fn rader_brutt_av_bredden_er_én_linje_i_kopien() {
+        let mut b = bilde(&["en lang set", "ning", "ny linje"]);
+        b[0].wrapped = true;
+        let mut m = Markering::ny("%1".into(), (0, 0));
+        m.dra((2, 7));
+        assert_eq!(m.tekst(fra(&b, 0), 11), "en lang setning\nny linje");
+    }
+
+    #[test]
+    fn mellomrom_på_slutten_av_en_brutt_rad_er_en_del_av_teksten() {
+        let mut b = bilde(&["ord  ", "mer"]);
+        b[0].wrapped = true;
+        let mut m = Markering::ny("%1".into(), (0, 0));
+        m.dra((1, 2));
+        assert_eq!(m.tekst(fra(&b, 0), 5), "ord  mer");
     }
 }

@@ -4,7 +4,7 @@ use super::App;
 use nerdr_core_protocol::events::{CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent};
 use nerdr_core_protocol::ErrorKind;
 use nerdr_core_protocol::rpc::{Notification, RpcError};
-use nerdr_core_protocol::screen::ScreenParams;
+use nerdr_core_protocol::screen::{ScreenParams, ScrollbackResult};
 use nerdr_core_protocol::terminal::{IdParams, ListResult, Terminal as KjerneTerminal};
 use nerdr_kjerne::kobling::Melding;
 use nerdr_kjerne::terminaler::{self, SETT};
@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::time::Instant;
 use crate::agent::{self, Agent};
+use crate::historikk::Historikk;
 use crate::popup::Popup;
 use crate::{Fokus, Ja, Spørsmål, Svar, nå_ms, rydd};
 
@@ -48,6 +49,8 @@ impl App {
                 }
                 return true;
             }
+            // Radene hentes igjen neste gang de trengs.
+            Err(_) if matches!(hva, Svar::Historikk { .. }) => return false,
             Err(feil) if matches!(hva, Svar::Abonnert) => {
                 self.ferdig = Some(format!("fikk ikke lista over terminaler: {}", feil.message));
                 return false;
@@ -82,6 +85,20 @@ impl App {
                 self.oppdater_lista();
                 self.vis_vindu(id);
                 self.bytt_fokus(Fokus::Pane);
+                true
+            }
+            Svar::Historikk { id } => {
+                let Some(rader) = les::<ScrollbackResult>(verdi) else { return false };
+                if self.vist.as_ref() != Some(&id) {
+                    return false;
+                }
+                self.aktiv_pane.historikk.ta_imot(rader);
+                self.aktiv_pane.rull = self.aktiv_pane.rull.min(self.historie());
+                // Kopimodus kan ha gått til en linje som viste seg å være droppet.
+                let start = i64::try_from(self.aktiv_pane.historikk.start).unwrap_or(0);
+                if let Some(modus) = &mut self.aktiv_pane.kopimodus {
+                    modus.markør.0 = modus.markør.0.max(start);
+                }
                 true
             }
             Svar::Ingenting | Svar::Limt { .. } => false,
@@ -189,8 +206,32 @@ impl App {
         if self.vist.as_ref() != Some(&skjerm.id) {
             return false;
         }
+        let (top, bredde) = (self.aktiv_pane.skjerm.top, self.aktiv_pane.skjerm.cols);
         self.aktiv_pane.skjerm.apply(skjerm);
+        self.hold_plassen(top, bredde);
         true
+    }
+
+    /// Radnumrene gjelder så lenge kjernen ikke nummererer om. Ny tekst skyver
+    /// skjermen nedover i numrene, så en visning som er rullet opp, rulles like
+    /// mye, og står på samme tekst.
+    fn hold_plassen(&mut self, top: u64, bredde: u16) {
+        let ny = &self.aktiv_pane.skjerm;
+        // Ny bredde gir historikken nye rader og nye numre.
+        if (bredde != 0 && ny.cols != bredde) || ny.top < top {
+            self.aktiv_pane.historikk = Historikk::default();
+            self.aktiv_pane.rull = 0;
+            self.aktiv_pane.markering = None;
+            self.aktiv_pane.kopimodus = None;
+            return;
+        }
+        let økning = u32::try_from(ny.top - top).unwrap_or(u32::MAX);
+        if økning > 0 {
+            self.hent_markering();
+        }
+        if self.aktiv_pane.rull > 0 {
+            self.rull_til(self.aktiv_pane.rull.saturating_add(økning));
+        }
     }
 
     fn slå_opp_samtale(&mut self, id: &str) {

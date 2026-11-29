@@ -110,12 +110,13 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
         .collect();
     for boks in bokser {
         if app.vist.as_ref() == Some(&boks.pane) {
-            tegn_skjerm(buf, boks.innhold, &app.aktiv_pane.skjerm);
+            tegn_rader(buf, boks.innhold, app.synlige());
         }
         let i = boks.innhold;
-        let topp = app.aktiv_pane.historie as i64 - app.aktiv_pane.rull as i64;
+        let topp = app.topplinje();
         if let Some(markering) = app.vist_markering().filter(|m| m.pane == boks.pane) {
             for (y, rad) in (0..i.height).zip(app.synlige()) {
+                let Some(rad) = rad else { continue };
                 let innhold = markering::innhold(rad);
                 for x in markering.kolonner(topp + y as i64, i.width).into_iter().flatten().filter(|&x| x < innhold) {
                     // Snudd, så det som allerede er invertert, også synes markert.
@@ -140,9 +141,9 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
     let merkelapp = match () {
         _ if app.beskjed.is_some() => app.beskjed.as_ref().map(|(tekst, _)| format!(" {tekst} ")),
         _ if app.kopiert.is_some() => Some(" kopiert ".to_string()),
-        _ if app.aktiv_pane.kopimodus.is_some() && app.aktiv_pane.rull > 0 => Some(format!(" kopi {}/{} ", app.aktiv_pane.rull, app.aktiv_pane.historie)),
+        _ if app.aktiv_pane.kopimodus.is_some() && app.aktiv_pane.rull > 0 => Some(format!(" kopi {}/{} ", app.aktiv_pane.rull, app.historie())),
         _ if app.aktiv_pane.kopimodus.is_some() => Some(" kopi ".to_string()),
-        _ if app.aktiv_pane.rull > 0 => Some(format!(" {}/{} ", app.aktiv_pane.rull, app.aktiv_pane.historie)),
+        _ if app.aktiv_pane.rull > 0 => Some(format!(" {}/{} ", app.aktiv_pane.rull, app.historie())),
         _ => None,
     };
     if let (Some(hvor), Some(boks)) = (merkelapp, aktiv_boks(app, bokser)) {
@@ -176,10 +177,11 @@ pub(crate) fn skjerm_utsnitt(skjerm: &Screen, høyde: u16) -> usize {
 /// Tegner skjermen celle for celle. Bredden på hver celle er den kjernen har
 /// regnet ut, så et tegn `unicode-width` måler annerledes, flytter ikke resten
 /// av raden. Det som ikke får plass, utelates, og en bred celle deles aldri.
-pub(super) fn tegn_skjerm(buf: &mut Buffer, område: Rect, skjerm: &Screen) {
-    let første = skjerm_utsnitt(skjerm, område.height);
-    for (y, rad) in (område.top()..område.bottom()).zip(skjerm.rows.iter().skip(første)) {
-        tegn_rad(buf, område, y, rad);
+pub(super) fn tegn_rader<'a>(buf: &mut Buffer, område: Rect, rader: impl IntoIterator<Item = Option<&'a Row>>) {
+    for (y, rad) in (område.top()..område.bottom()).zip(rader) {
+        if let Some(rad) = rad {
+            tegn_rad(buf, område, y, rad);
+        }
     }
 }
 
@@ -270,7 +272,7 @@ mod tester {
     fn tegn(skjerm: &Screen, bredde: u16, høyde: u16) -> Buffer {
         let område = Rect::new(2, 1, bredde, høyde);
         let mut buf = Buffer::empty(Rect::new(0, 0, bredde + 4, høyde + 2));
-        tegn_skjerm(&mut buf, område, skjerm);
+        tegn_rader(&mut buf, område, skjerm.rows.iter().skip(skjerm_utsnitt(skjerm, høyde)).map(Some));
         buf
     }
 

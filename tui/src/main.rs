@@ -5,6 +5,7 @@ mod forklar;
 mod grupper;
 mod handlinger;
 mod hjelp;
+mod historikk;
 mod kommandoer;
 mod kopimodus;
 mod markering;
@@ -29,6 +30,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, io, thread};
 
 use app::App;
+use historikk::Historikk;
 use kopimodus::Kopimodus;
 use nerdr_kjerne::kobling::{self, Melding};
 use nerdr_kjerne::{konfigkatalog, start};
@@ -59,6 +61,8 @@ enum Svar {
     NyFane,
     /// Innlimingen kjernen kan ha avvist som `unsafe_paste`.
     Limt { id: String, tekst: String },
+    /// Radene over skjermen til terminalen `id`.
+    Historikk { id: String },
     Ingenting,
 }
 
@@ -92,9 +96,9 @@ struct AktivPane {
     /// Skjermen slik kjernen har sendt den, med markøren og det programmet har
     /// bedt om.
     skjerm: Screen,
-    /// Linjer i historikken til panen, og hvor mange av dem visningen er rullet
-    /// opp. 0 er bunnen, slik panen står.
-    historie: u32,
+    /// Radene over skjermen, hentet etter hvert som du ruller opp.
+    historikk: Historikk,
+    /// Hvor mange rader visningen er rullet opp. 0 er bunnen, slik panen står.
     rull: u32,
     /// Det du drar over med musen.
     markering: Option<Markering>,

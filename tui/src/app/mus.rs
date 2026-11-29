@@ -19,7 +19,8 @@ const DOBBELTKLIKK: Duration = Duration::from_millis(500);
 
 impl App {
     pub(crate) fn rull_til(&mut self, rull: u32) {
-        self.aktiv_pane.rull = rull.min(self.aktiv_pane.historie);
+        self.aktiv_pane.rull = rull.min(self.historie());
+        self.hent_historikk();
     }
 
     pub(crate) fn rull_hjelp(&mut self, steg: i16) {
@@ -268,8 +269,12 @@ impl App {
         if modus.alternate_screen {
             let piler = (0..RULL_STEG).filter_map(|_| taster::inn(&KeyEvent::new(tast, KeyModifiers::NONE))).collect();
             self.skriv(piler);
+            return false;
         }
-        false
+        let før = self.aktiv_pane.rull;
+        let rull = if tast == KeyCode::Up { før.saturating_add(RULL_STEG) } else { før.saturating_sub(RULL_STEG) };
+        self.rull_til(rull);
+        self.aktiv_pane.rull != før
     }
 
     /// Gjør det du svarte `y` på.
@@ -305,8 +310,7 @@ impl App {
             self.aktiv_pane.markering = None;
             return true;
         }
-        let topp = self.punkt(0, 0).0;
-        let tekst = self.aktiv_pane.markering.as_ref().map(|m| m.tekst(self.synlige(), topp, i.width));
+        let tekst = self.aktiv_pane.markering.as_ref().map(|m| m.tekst(|linje| self.rad(linje), i.width));
         if let Some(tekst) = tekst
             && self.ut.kopier(&tekst)
         {
@@ -337,6 +341,6 @@ impl App {
     /// Der `x` og `y` i den aktive panen er, med linja regnet fra toppen av
     /// historikken.
     pub(crate) fn punkt(&self, x: u16, y: u16) -> Punkt {
-        (self.aktiv_pane.historie as i64 - self.aktiv_pane.rull as i64 + y as i64, x)
+        (self.topplinje() + i64::from(y), x)
     }
 }

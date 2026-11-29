@@ -83,7 +83,7 @@ fn en_skjerm_høyere_enn_boksen_viser_radene_som_ender_ved_markøren() {
     p.varsel("terminal.screen", skjerm(60, json!({ "x": 0, "y": 45 })));
     assert_eq!(p.app.første_rad(), 8);
     assert_eq!(p.app.markør(), Some((0, 37)));
-    assert_eq!(p.app.synlige().len(), 52);
+    assert_eq!(p.app.synlige().len(), 38);
 }
 
 #[test]
