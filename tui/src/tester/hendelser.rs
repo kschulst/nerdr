@@ -161,3 +161,23 @@ fn en_status_som_forsvinner_gir_en_uten_status() {
     p.status("t1", None);
     assert!(matches!(p.app.agenter.get("t1"), Some(Agent::Starter { .. })));
 }
+
+#[test]
+fn parentesene_hopper_over_kort_i_samme_sesjon() {
+    let mut p = Prøve::ny();
+    p.start("t1", "a");
+    p.start("t2", "a");
+    p.start("t3", "b");
+    let rekkefølge: Vec<(String, String)> =
+        p.app.i_rekkefølge().into_iter().map(|t| (t.id, t.sesjon)).collect();
+    let første = &rekkefølge[0].1;
+    let andre = rekkefølge.iter().find(|(_, s)| s != første).expect("to sesjoner");
+    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(første));
+
+    p.app.bla(1);
+    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(&andre.1), "forbi alle kortene i første sesjon");
+    p.app.bla(1);
+    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(&andre.1), "stopper ved enden");
+    p.app.bla(-1);
+    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(første));
+}

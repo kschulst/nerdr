@@ -84,6 +84,11 @@ impl Terminal {
         self.avsluttet.is_none() && !self.forgrunn.is_empty() && !self.bare_skall()
     }
 
+    /// En Claude nerdr har startet, som ikke har meldt noen status ennå.
+    pub fn starter(&self) -> bool {
+        self.claude && self.status.is_none() && self.fra_nerdr
+    }
+
     /// En Claude heter «claude» også mens skallet den ble startet fra, står i
     /// forgrunnen. Ellers er navnet programmet som kjører.
     pub fn fanenavn(&self) -> &str {

@@ -40,6 +40,19 @@ impl App {
         (ny != nå).then(|| paner[ny].clone())
     }
 
+    /// Første kort i en annen sesjon enn `fra`, `steg` retning nedover lista, stoppet
+    /// ved endene. Sesjoner med flere kort hoppes over i ett steg.
+    pub(crate) fn sesjonsnabo(&self, fra: Option<&str>, steg: isize) -> Option<Terminal> {
+        let paner = self.i_rekkefølge();
+        let nå = fra.and_then(|id| paner.iter().position(|p| p.id == id)).unwrap_or(0);
+        let sesjon = &paner.get(nå)?.sesjon;
+        let mut rekkefølge: Box<dyn Iterator<Item = &Terminal>> = match steg >= 0 {
+            true => Box::new(paner.iter().skip(nå + 1)),
+            false => Box::new(paner.iter().take(nå).rev()),
+        };
+        rekkefølge.find(|p| &p.sesjon != sesjon).cloned()
+    }
+
     /// Kortet som er markert i lista: pekeren når tastene går dit, ellers den
     /// valgte.
     pub(crate) fn markert(&self) -> Option<&str> {

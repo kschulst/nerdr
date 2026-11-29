@@ -285,8 +285,12 @@ impl Prøve {
     }
 
     pub fn skjerm(&mut self) -> Vec<String> {
-        let mut terminal = Skjerm::new(TestBackend::new(120, 40)).expect("testbackend");
-        self.app.forbered_tegning(Size::new(120, 40));
+        self.skjerm_med(120, 40)
+    }
+
+    pub fn skjerm_med(&mut self, bredde: u16, høyde: u16) -> Vec<String> {
+        let mut terminal = Skjerm::new(TestBackend::new(bredde, høyde)).expect("testbackend");
+        self.app.forbered_tegning(Size::new(bredde, høyde));
         terminal.draw(|f| tegn::alt(f, &self.app)).expect("tegning");
         let buf = terminal.backend().buffer();
         (0..buf.area.height)
