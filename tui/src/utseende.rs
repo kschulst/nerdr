@@ -4,7 +4,7 @@ use crate::bokser::Rammer;
 
 /// Global option på tmux-serveren, så valget gjelder alle som kjører nerdr
 /// mot den, og overlever omstart.
-pub const OPTION: &str = "@nerdr-utseende";
+
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kortdesign {

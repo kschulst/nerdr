@@ -1,6 +1,6 @@
 //! Musen, og det den drar og ruller.
 
-use super::{App, LISTE_OPTION};
+use super::App;
 use nerdr_kjerne::kontroll::sitat;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
@@ -57,7 +57,7 @@ impl App {
                 MouseEventKind::Drag(MouseButton::Left) => self.dra_skille(m.column),
                 MouseEventKind::Up(MouseButton::Left) => {
                     self.drar_skille = false;
-                    self.lagre_liste();
+                    self.lagre_innstillinger();
                 }
                 _ => return false,
             }
@@ -330,12 +330,7 @@ impl App {
 
     pub(crate) fn bytt_stripe(&mut self) {
         self.liste_stripe = !self.liste_stripe;
-        self.lagre_liste();
-    }
-
-    pub(crate) fn lagre_liste(&mut self) {
-        let verdi = format!("{}{}", self.liste_bredde, if self.liste_stripe { " stripe" } else { "" });
-        self.send(&format!("set-option -g {LISTE_OPTION} {}", sitat(&verdi)), Svar::Ingenting);
+        self.lagre_innstillinger();
     }
 
     /// Der `x` og `y` i den aktive panen er, med linja regnet fra toppen av
