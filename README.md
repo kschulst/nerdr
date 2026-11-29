@@ -233,8 +233,11 @@ har samme verdi, for dem som leser det fra før. `sesjon` er navnet på sesjonen
 `vindu` nummeret på fanen. `ny` har også `sesjon` og `sesjon_id`.
 
 Skillen i `skill/nerdr/SKILL.md` lærer en Claude å bruke disse kommandoene og
-`nerdr-core` til å lese og styre de andre. Kopier mappa `skill/nerdr` til
-`~/.claude/skills/nerdr` for å ta den i bruk. `installer.sh` gjør ikke det.
+`nerdr-core` til å lese og styre de andre. `installer.sh` legger den i
+`~/.claude/skills/nerdr`, eller under `$CLAUDE_CONFIG_DIR`. Ligger det en skill
+der fra før som ikke er installert av nerdr, flyttes den til
+`~/.claude/sikkerhetskopi/` først. `avinstaller.sh` fjerner bare en skill
+installeren la der.
 
 ## Innstillinger
 

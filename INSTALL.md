@@ -38,9 +38,10 @@ export NERDR_MAPPER=~/git:~/kode
 
 ## 4. Skillen
 
-`skill/nerdr/SKILL.md` lærer en Claude å lese og styre de andre Claude-ene i
-nerdr. Spør brukeren om du skal kopiere mappa `skill/nerdr` til
-`~/.claude/skills/nerdr`.
+`installer.sh` har lagt skillen i `~/.claude/skills/nerdr`. Den lærer en Claude å
+lese og styre de andre Claude-ene i nerdr. Sier utskriften at en eldre skill er
+flyttet til `~/.claude/sikkerhetskopi/`, si fra til brukeren hvor den ligger.
+Den gamle skillen brukte tmux og virker ikke med nerdr 0.14.
 
 ## 5. Fortell brukeren hvordan nerdr brukes
 

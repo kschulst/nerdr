@@ -1,10 +1,11 @@
 #!/bin/sh
-# Installerer nerdr og nerdr-core fra en release på GitHub. Kjør på nytt for å
-# oppdatere.
+# Installerer nerdr, nerdr-core og skillen fra en release på GitHub. Kjør på nytt
+# for å oppdatere.
 #
 #   NERDR_VERSJON  en bestemt versjon, som v0.1.0, ellers den siste
 #   NERDR_BIN      mappa de legges i, ellers der nerdr ligger fra før, eller
 #                  den første som finnes av ~/opt/bin, ~/bin og ~/.local/bin
+#   CLAUDE_CONFIG_DIR  der skillen legges, under skills/nerdr, ellers ~/.claude
 set -eu
 
 REPO=nicolayro/nerdr
@@ -82,6 +83,36 @@ for program in nerdr-core nerdr; do
   mv "$bin/$program.ny" "$bin/$program"
 done
 echo "$("$bin/nerdr" --version) er installert i $bin, med nerdr-core ved siden av."
+
+# Skillen settes på plass etter binærene, så en skill som ikke kan installeres,
+# ikke hindrer dem.
+konfig=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+skill=$konfig/skills/nerdr
+# Markøren skiller en skill vi la der fra en brukeren har laget selv.
+merke=.installert-av-nerdr
+if [ ! -f "$tmp/skill/nerdr/SKILL.md" ]; then
+  echo "nerdr: pakken har ingen skill, så skillen er ikke installert." >&2
+elif [ -L "$skill" ]; then
+  echo "nerdr: $skill er en lenke til $(readlink "$skill"), og er ikke rørt." >&2
+else
+  mkdir -p "$konfig/skills"
+  # Utenfor skills/, så Claude Code ikke leser en halv kopi som en skill.
+  ny=$konfig/.nerdr-skill.ny
+  rm -rf "$ny"
+  cp -R "$tmp/skill/nerdr" "$ny"
+  : > "$ny/$merke"
+  if [ -e "$skill" ] && [ ! -f "$skill/$merke" ]; then
+    # Utenfor skills/ også her: en mappe med SKILL.md under skills/ blir lest som en skill.
+    kopi=$konfig/sikkerhetskopi/nerdr-skill.$(date +%Y%m%d-%H%M%S)
+    mkdir -p "$konfig/sikkerhetskopi"
+    mv "$skill" "$kopi"
+    echo "Fant en skill i $skill som ikke var installert av nerdr. Den er flyttet til $kopi."
+  elif [ -e "$skill" ]; then
+    rm -rf "$skill"
+  fi
+  mv "$ny" "$skill"
+  echo "Skillen er installert i $skill."
+fi
 
 case ":$PATH:" in
   *":$bin:"*) ;;

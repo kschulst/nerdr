@@ -11,19 +11,23 @@ case "$(uname -s)-$(uname -m)" in
   *) maal=x86_64-unknown-linux-gnu ;;
 esac
 pakke=nerdr-$maal.tar.gz
+mkdir -p "$T/pakke"
+cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$T/pakke/"
+cp -R "$NERDR/skill" "$T/pakke/skill"
 for mappe in latest/download download/v0.1.0; do
   mkdir -p "$T/releases/$mappe"
-  tar -czf "$T/releases/$mappe/$pakke" -C "$NERDR/target/debug" nerdr nerdr-core
+  tar -czf "$T/releases/$mappe/$pakke" -C "$T/pakke" nerdr nerdr-core skill
   (cd "$T/releases/$mappe" && shasum -a 256 "$pakke" > "$pakke.sha256")
 done
 
 # Variabler gis som argumenter, siden `VAR=x funksjon` blir stående i sh.
+# CLAUDE_CONFIG_DIR settes alltid, så skillen aldri havner i den ekte ~/.claude.
 installer() {
-  env HOME="$T/hjem" NERDR_URL="file://$T/releases" "$@" sh "$NERDR/scripts/installer.sh" 2>&1 |
+  env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" NERDR_URL="file://$T/releases" "$@" sh "$NERDR/scripts/installer.sh" 2>&1 |
     grep -v 'står ikke i PATH' | sed "s|$T/hjem|~|"
 }
 avinstaller() {
-  env HOME="$T/hjem" sh "$NERDR/scripts/avinstaller.sh" | sed "s|$T/hjem|~|"
+  env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" sh "$NERDR/scripts/avinstaller.sh" | sed "s|$T/hjem|~|"
 }
 nytt_hjem() {
   rm -rf "$T/hjem"
@@ -51,7 +55,7 @@ echo "=== en lenke i ~/opt/bin røres ikke (exit=1) ==="
 nytt_hjem opt/bin
 ln -s /et/annet/sted "$T/hjem/opt/bin/nerdr"
 installer
-echo "exit=$(env HOME="$T/hjem" NERDR_URL="file://$T/releases" sh "$NERDR/scripts/installer.sh" >/dev/null 2>&1; echo $?)"
+echo "exit=$(env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" NERDR_URL="file://$T/releases" sh "$NERDR/scripts/installer.sh" >/dev/null 2>&1; echo $?)"
 
 echo "=== NERDR_VERSJON=v0.1.0 henter den versjonen, v9 finnes ikke ==="
 nytt_hjem
@@ -63,6 +67,7 @@ nytt_hjem
 printf '%064d  %s\n' 0 "$pakke" > "$T/releases/latest/download/$pakke.sha256"
 installer
 ls "$T/hjem/.local/bin" 2>/dev/null
+(cd "$T/releases/latest/download" && shasum -a 256 "$pakke" > "$pakke.sha256")
 
 echo "=== avinstaller fjerner filene og lar lenken stå ==="
 nytt_hjem opt/bin bin
@@ -74,5 +79,47 @@ ls -A "$T/hjem/bin"
 echo "=== uten nerdr sier avinstaller fra ==="
 nytt_hjem
 avinstaller
+
+echo "=== ny installasjon legger skillen i ~/.claude/skills/nerdr med markør ==="
+nytt_hjem
+installer | grep Skillen
+ls -A "$T/hjem/.claude/skills/nerdr"
+
+echo "=== oppdatering erstatter en skill installeren la, uten sikkerhetskopi ==="
+echo gammel > "$T/hjem/.claude/skills/nerdr/SKILL.md"
+echo rest > "$T/hjem/.claude/skills/nerdr/rest.md"
+installer | grep -i skill
+cmp "$NERDR/skill/nerdr/SKILL.md" "$T/hjem/.claude/skills/nerdr/SKILL.md" && echo "SKILL.md er ny"
+ls -A "$T/hjem/.claude/skills/nerdr"
+ls -A "$T/hjem/.claude"
+
+echo "=== en egen skill flyttes til sikkerhetskopi utenfor skills/ ==="
+nytt_hjem .claude/skills/nerdr
+echo min > "$T/hjem/.claude/skills/nerdr/SKILL.md"
+installer | grep -i skill | sed -e "s|$T/hjem|~|" -e 's|nerdr-skill\.[0-9-]*|nerdr-skill.TIDSSTEMPEL|'
+ls "$T/hjem/.claude/skills"
+cat "$T"/hjem/.claude/sikkerhetskopi/nerdr-skill.*/SKILL.md
+ls -A "$T/hjem/.claude/skills/nerdr"
+
+echo "=== en lenke som skill røres ikke, resten installeres ==="
+nytt_hjem .claude/skills opt/bin
+mkdir "$T/hjem/min-skill"
+ln -s "$T/hjem/min-skill" "$T/hjem/.claude/skills/nerdr"
+installer | grep -i skill
+ls -A "$T/hjem/min-skill" | wc -l
+ls "$T/hjem/opt/bin"
+
+echo "=== avinstaller fjerner en skill installeren la, og lar en egen og en lenke stå ==="
+nytt_hjem
+installer >/dev/null
+avinstaller | grep -i skill
+ls "$T/hjem/.claude/skills"
+nytt_hjem .claude/skills/nerdr
+echo min > "$T/hjem/.claude/skills/nerdr/SKILL.md"
+avinstaller | grep -i skill
+ls "$T/hjem/.claude/skills/nerdr"
+nytt_hjem .claude/skills
+ln -s /et/annet/sted "$T/hjem/.claude/skills/nerdr"
+avinstaller | grep -i skill | sed "s|$T|T|"
 
 rm -rf "$T"

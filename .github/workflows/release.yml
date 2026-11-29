@@ -1,4 +1,4 @@
-# Bygger nerdr og nerdr-core for macOS og Linux når en tag som v1.0.0 pushes,
+# Bygger nerdr og nerdr-core, med skillen, for macOS og Linux når en tag som v1.0.0 pushes,
 # og legger dem i samme pakke i en GitHub-release. scripts/installer.sh henter dem derfra.
 #
 # Releasen er et utkast til alle binærene er lastet opp, så installer.sh aldri
@@ -60,7 +60,10 @@ jobs:
       - name: Pakk og last opp
         run: |
           navn=nerdr-${{ matrix.target }}.tar.gz
-          tar -czf "$navn" -C target/${{ matrix.target }}/release nerdr nerdr-core
+          mkdir pakke
+          cp target/${{ matrix.target }}/release/nerdr target/${{ matrix.target }}/release/nerdr-core pakke/
+          cp -R skill pakke/skill
+          tar -czf "$navn" -C pakke nerdr nerdr-core skill
           shasum -a 256 "$navn" > "$navn.sha256"
           gh release upload "$GITHUB_REF_NAME" "$navn" "$navn.sha256" --repo "$GITHUB_REPOSITORY"
         env:
