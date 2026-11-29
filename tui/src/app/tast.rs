@@ -2,8 +2,10 @@
 
 use super::App;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use nerdr_core_protocol::input::InputEvent;
+use serde_json::json;
 use std::time::Instant;
-use crate::{Fokus, tegn};
+use crate::{Fokus, Svar, taster, tegn};
 use crate::kopimodus::{Innhold, Kopimodus, Utfall};
 use crate::markering::Markering;
 use crate::popup::{Popup, Søketast};
@@ -14,6 +16,12 @@ impl App {
     pub(crate) fn prefikstast(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
+            // Prefikset to ganger er tasten selv, til programmet.
+            _ if self.prefiks.er(&k) => {
+                if let (Fokus::Pane, Some(e)) = (self.fokus, taster::inn(&self.prefiks.tast())) {
+                    self.skriv(vec![e]);
+                }
+            }
             KeyCode::Char('w' | 's') if !ctrl => self.bytt_fokus(Fokus::Liste),
             KeyCode::Char(')') => self.bla(1),
             KeyCode::Char('(') => self.bla(-1),
@@ -58,11 +66,11 @@ impl App {
             None => {}
             Some(Popup::Hjelp(_)) => return self.hjelp_tast(k),
             Some(Popup::Utseende(akse)) => return self.utseende_tast(*akse, k),
-            Some(Popup::Lukke(_)) => {
-                if let Some(Popup::Lukke(lukke)) = self.popup.take()
+            Some(Popup::Spør(_)) => {
+                if let Some(Popup::Spør(spørsmål)) = self.popup.take()
                     && k.code == KeyCode::Char('y')
                 {
-                    self.lukk(&lukke);
+                    self.svar_ja(spørsmål.svar);
                 }
                 return true;
             }
@@ -79,14 +87,14 @@ impl App {
         if self.fokus == Fokus::Pane && self.aktiv_pane.kopimodus.is_some() {
             return self.kopitast(k);
         }
-        // Tastene går ikke til terminalen ennå. Esc går ut, som C-b w.
+        // Alt går til programmet, også Esc. Ut av panen går du med prefikset og `w`.
         if self.fokus == Fokus::Pane {
-            let markering = self.aktiv_pane.markering.take().is_some();
-            if k.code == KeyCode::Esc {
-                self.bytt_fokus(Fokus::Liste);
-                return true;
+            self.aktiv_pane.markering = None;
+            self.rull_til(0);
+            if let Some(e) = taster::inn(&k) {
+                self.skriv(vec![e]);
             }
-            return markering;
+            return true;
         }
         // Bokstaver i lista gjør ingenting utenom h, j, k og l, som pilene, så
         // den som ikke er vant til moduser, ikke trykker på noe uten å vite det.
@@ -160,6 +168,18 @@ impl App {
         if let Some(popup) = &mut self.popup {
             popup.flytt(steg);
         }
+    }
+
+    /// Teksten går som `paste`, og kjernen sier fra hvis den kan kjøre
+    /// kommandoer fordi programmet ikke har bedt om bracketed paste.
+    pub(crate) fn lim_inn(&mut self, tekst: &str) -> bool {
+        let Some(id) = self.vist.clone().filter(|_| self.fokus == Fokus::Pane && self.festet == self.vist) else { return false };
+        let tekst = tekst.replace("\r\n", "\n").replace('\r', "\n");
+        let hendelse = InputEvent::Paste { text: tekst.clone(), allow_unsafe: false };
+        self.kall("terminal.input", json!({ "id": id, "events": [hendelse] }), Svar::Limt { id, tekst });
+        self.aktiv_pane.markering = None;
+        self.rull_til(0);
+        true
     }
 
     /// Kopimodus på det som står på skjermen. Fra lista går du inn i panen først.

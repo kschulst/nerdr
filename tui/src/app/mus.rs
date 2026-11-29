@@ -4,7 +4,8 @@ use super::App;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use std::time::{Duration, Instant};
-use crate::{Fokus, tegn};
+use crate::{Fokus, Ja, taster, tegn};
+use nerdr_core_protocol::input::InputEvent;
 use crate::markering::{Markering, Punkt};
 use crate::popup::Popup;
 use crate::tegn::Mål;
@@ -206,15 +207,15 @@ impl App {
                     None => self.popup = None,
                 }
             }
-            Some(Popup::Lukke(_)) => {
+            Some(Popup::Spør(_)) => {
                 if !venstre {
                     return false;
                 }
                 // Et klikk utenfor popupen avbryter, som en tast som ikke er y.
                 match mål {
                     Some(Mål::Svar(true)) => {
-                        if let Some(Popup::Lukke(lukke)) = self.popup.take() {
-                            self.lukk(&lukke);
+                        if let Some(Popup::Spør(spørsmål)) = self.popup.take() {
+                            self.svar_ja(spørsmål.svar);
                         }
                     }
                     Some(Mål::Popup) => {}
@@ -226,8 +227,9 @@ impl App {
         true
     }
 
-    /// Musen går ikke til terminalen ennå. Et klikk markerer teksten, og
-    /// klikket som tar deg inn, gjør ikke noe mer.
+    /// Musen går til programmet når det sporer den. Ellers markerer et klikk
+    /// teksten, og hjulet blir piltaster på alternativ skjerm. Klikket som tar
+    /// deg inn, gjør ikke noe mer.
     pub(crate) fn mus_i_panen(&mut self, m: MouseEvent) -> bool {
         let byttet = matches!(m.kind, MouseEventKind::Down(_)) && self.fokus != Fokus::Pane;
         if byttet {
@@ -239,10 +241,33 @@ impl App {
             return true;
         }
         self.svelg_slipp = false;
+        let (x, y) = (m.column - boks.innhold.x, m.row - boks.innhold.y);
+        let modus = self.aktiv_pane.skjerm.modes;
+        if modus.mouse {
+            // Kjernen avviser hele kallet for en rute utenfor skjermen, og
+            // boksen kan være større enn terminalen.
+            let rad = y as usize + self.første_rad();
+            if x < self.aktiv_pane.skjerm.cols
+                && rad < self.aktiv_pane.skjerm.rows.len()
+                && let Some(e) = taster::mus(&m, x, rad as u16)
+            {
+                self.skriv(vec![e]);
+            }
+            return false;
+        }
         if m.kind == MouseEventKind::Down(MouseButton::Left) {
-            let punkt = self.punkt(m.column - boks.innhold.x, m.row - boks.innhold.y);
+            let punkt = self.punkt(x, y);
             self.aktiv_pane.markering = Some(Markering::ny(boks.pane, punkt));
             return true;
+        }
+        let tast = match m.kind {
+            MouseEventKind::ScrollUp => KeyCode::Up,
+            MouseEventKind::ScrollDown => KeyCode::Down,
+            _ => return false,
+        };
+        if modus.alternate_screen {
+            let piler = (0..RULL_STEG).filter_map(|_| taster::inn(&KeyEvent::new(tast, KeyModifiers::NONE))).collect();
+            self.skriv(piler);
         }
         false
     }
@@ -254,10 +279,15 @@ impl App {
         }
     }
 
-    /// Stopper terminalene du har svart `y` på.
-    pub(crate) fn lukk(&mut self, lukke: &crate::Lukke) {
-        for id in &lukke.terminaler {
-            self.stopp(id);
+    /// Gjør det du svarte `y` på.
+    pub(crate) fn svar_ja(&mut self, ja: Ja) {
+        match ja {
+            Ja::Stopp(terminaler) => {
+                for id in &terminaler {
+                    self.stopp(id);
+                }
+            }
+            Ja::LimInn { id, tekst } => self.skriv_til(&id, vec![InputEvent::Paste { text: tekst, allow_unsafe: true }]),
         }
     }
 

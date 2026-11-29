@@ -20,8 +20,9 @@ fn spørsmålet_nevner_oppgaven_og_stopper_terminalen() {
     let mut p = med_claude();
     p.varsel("events.title", json!({ "id": "t1", "title": "✳ Lukk meg" }));
     lukk(&mut p);
-    let lukke = p.app.lukke().unwrap();
-    assert_eq!((lukke.hva.as_str(), lukke.terminaler.as_slice()), ("«Lukk meg».", ["t1".to_string()].as_slice()));
+    let spørsmål = p.app.spørsmål().unwrap();
+    assert_eq!(spørsmål.hva, "«Lukk meg».");
+    assert_eq!(super::stoppes(&p), Some(vec!["t1".to_string()]));
 }
 
 #[test]
@@ -29,7 +30,7 @@ fn bare_y_stopper_terminalen() {
     let mut p = med_claude();
     lukk(&mut p);
     p.tast("n");
-    assert!(p.kalt().is_empty() && p.app.lukke().is_none());
+    assert!(p.kalt().is_empty() && p.app.spørsmål().is_none());
 
     lukk(&mut p);
     p.tast("y");

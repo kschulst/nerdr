@@ -54,15 +54,25 @@ enum Svar {
     Abonnert,
     /// Svaret er terminalen som ble startet. `events.started` kan komme før eller etter.
     Startet,
+    /// Innlimingen kjernen kan ha avvist som `unsafe_paste`.
+    Limt { id: String, tekst: String },
     Ingenting,
 }
 
-/// Det nerdr spør om i en popup, og terminalene som lukkes hvis du svarer `y`.
-struct Lukke {
+/// Det nerdr spør om i en popup. `ja` er navnet på knappen som svarer `y`.
+struct Spørsmål {
     spørsmål: &'static str,
     hva: String,
-    /// Terminalene som stoppes når du svarer `y`.
-    terminaler: Vec<String>,
+    ja: &'static str,
+    svar: Ja,
+}
+
+/// Det som skjer når du svarer `y`.
+enum Ja {
+    /// Terminalene som stoppes.
+    Stopp(Vec<String>),
+    /// Teksten kjernen ikke ville ha før den var godkjent, til terminalen.
+    LimInn { id: String, tekst: String },
 }
 
 /// Om tastene går til lista eller til den aktive panen i vinduet som vises.

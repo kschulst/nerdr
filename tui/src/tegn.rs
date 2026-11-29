@@ -107,7 +107,7 @@ pub fn alt(f: &mut Frame, app: &App) {
 
     match &app.popup {
         Some(Popup::Hjelp(rull)) => tegn_hjelp(buf, område, &app.prefiks.navn(), *rull),
-        Some(Popup::Lukke(lukke)) => tegn_lukke(buf, område, app, lukke, mus.as_ref()),
+        Some(Popup::Spør(spørsmål)) => tegn_spørsmål(buf, område, app, spørsmål, mus.as_ref()),
         Some(Popup::Utseende(akse)) => tegn_utseende(buf, område, &app.utseende, *akse, mus.as_ref()),
         Some(Popup::Handlinger(handlinger)) => {
             let markør = tegn_handlinger(buf, område, handlinger, mus.as_ref());

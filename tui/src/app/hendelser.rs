@@ -2,6 +2,7 @@
 
 use super::App;
 use nerdr_core_protocol::events::{CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent};
+use nerdr_core_protocol::ErrorKind;
 use nerdr_core_protocol::rpc::{Notification, RpcError};
 use nerdr_core_protocol::screen::ScreenParams;
 use nerdr_core_protocol::terminal::{IdParams, ListResult, Terminal as KjerneTerminal};
@@ -11,7 +12,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::time::Instant;
 use crate::agent::{self, Agent};
-use crate::{Fokus, Svar, nå_ms};
+use crate::popup::Popup;
+use crate::{Fokus, Ja, Spørsmål, Svar, nå_ms};
 
 fn les<T: DeserializeOwned>(verdi: Value) -> Option<T> {
     serde_json::from_value(verdi).ok()
@@ -40,6 +42,12 @@ impl App {
         let Some(hva) = self.venter.remove(&id) else { return false };
         let verdi = match svar {
             Ok(verdi) => verdi,
+            Err(feil) if feil.data.kind == ErrorKind::UnsafePaste && matches!(hva, Svar::Limt { .. }) => {
+                if let Svar::Limt { id, tekst } = hva {
+                    self.spør_om_innliming(id, tekst);
+                }
+                return true;
+            }
             Err(feil) if matches!(hva, Svar::Abonnert) => {
                 self.ferdig = Some(format!("fikk ikke lista over terminaler: {}", feil.message));
                 return false;
@@ -67,8 +75,18 @@ impl App {
                 self.oppdater_lista();
                 true
             }
-            Svar::Ingenting => false,
+            Svar::Ingenting | Svar::Limt { .. } => false,
         }
+    }
+
+    fn spør_om_innliming(&mut self, id: String, tekst: String) {
+        let første: String = tekst.lines().next().unwrap_or_default().chars().take(24).collect();
+        self.popup = Some(Popup::Spør(Spørsmål {
+            spørsmål: "lime inn?",
+            hva: format!("«{første}» har flere linjer, og programmet har ikke bedt om bracketed paste. Linjeskiftene kan kjøre kommandoer."),
+            ja: "lim inn",
+            svar: Ja::LimInn { id, tekst },
+        }));
     }
 
     /// `events.started` kan komme før svaret på `terminal.start`, og da er

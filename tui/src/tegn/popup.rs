@@ -33,27 +33,29 @@ pub(super) const NØKKEL_BREDDE: u16 = 12;
 pub(super) const LUKKE_BREDDE: u16 = 46;
 
 /// Linjene i popupen som spør, over knappene.
-pub(super) fn lukke_tekst(lukke: &crate::Lukke) -> Vec<String> {
+pub(super) fn spørsmål_tekst(spørsmål: &crate::Spørsmål) -> Vec<String> {
     let indre = (LUKKE_BREDDE - 4) as usize;
-    bryt(&lukke.hva, indre, indre, 3)
+    bryt(&spørsmål.hva, indre, indre, 3)
 }
 
-pub(super) fn lukke_boks(app: &App, område: Rect) -> Option<Rect> {
-    let lukke = app.lukke()?;
-    midt_på(område, LUKKE_BREDDE, lukke_tekst(lukke).len() as u16 + 4)
+pub(super) fn spørsmål_boks(app: &App, område: Rect) -> Option<Rect> {
+    let spørsmål = app.spørsmål()?;
+    midt_på(område, LUKKE_BREDDE, spørsmål_tekst(spørsmål).len() as u16 + 4)
 }
 
-/// Knappene på nederste rad inni popupen, med `true` for «lukk», og tasten
-/// som gjør det samme.
-pub(super) const SVAR: [(bool, &str, &str); 2] = [(true, " lukk", "y "), (false, " avbryt", "n ")];
+/// Knappene på nederste rad inni popupen, med `true` for den som svarer ja,
+/// og tasten som gjør det samme.
+fn knapper(ja: &str) -> [(bool, String, &'static str); 2] {
+    [(true, format!(" {ja}"), "y "), (false, " avbryt".into(), "n ")]
+}
 
 pub(super) fn svar(app: &App) -> Vec<(bool, Range<u16>, u16)> {
-    let Some(boks) = lukke_boks(app, app.skjerm) else { return Vec::new() };
+    let (Some(boks), Some(spørsmål)) = (spørsmål_boks(app, app.skjerm), app.spørsmål()) else { return Vec::new() };
     let (mut x, y) = (boks.x + 2, boks.bottom() - 2);
     let mut ut = Vec::new();
-    for (lukk, navn, tast) in SVAR {
+    for (ja, navn, tast) in knapper(spørsmål.ja) {
         let bredde = (navn.chars().count() + 2 + tast.len()) as u16;
-        ut.push((lukk, x..x + bredde, y));
+        ut.push((ja, x..x + bredde, y));
         x += bredde + 2;
     }
     ut
@@ -64,17 +66,17 @@ pub(super) fn svar_på(app: &App, x: u16, y: u16) -> Option<bool> {
 }
 
 pub(super) fn i_popupen(app: &App, x: u16, y: u16) -> bool {
-    lukke_boks(app, app.skjerm).is_some_and(|r| r.contains((x, y).into()))
+    spørsmål_boks(app, app.skjerm).is_some_and(|r| r.contains((x, y).into()))
 }
 
-pub(super) fn tegn_lukke(buf: &mut Buffer, område: Rect, app: &App, lukke: &crate::Lukke, mus: Option<&Mål>) {
-    let Some(plass) = lukke_boks(app, område) else { return };
-    let Some(ramme) = boks(buf, område, plass.width, plass.height, lukke.spørsmål, "") else { return };
+pub(super) fn tegn_spørsmål(buf: &mut Buffer, område: Rect, app: &App, spørsmål: &crate::Spørsmål, mus: Option<&Mål>) {
+    let Some(plass) = spørsmål_boks(app, område) else { return };
+    let Some(ramme) = boks(buf, område, plass.width, plass.height, spørsmål.spørsmål, "") else { return };
     let indre = (ramme.width - 4) as usize;
-    for (i, linje) in lukke_tekst(lukke).into_iter().enumerate() {
+    for (i, linje) in spørsmål_tekst(spørsmål).into_iter().enumerate() {
         buf.set_stringn(ramme.x + 2, ramme.y + 1 + i as u16, linje, indre, VANLIG);
     }
-    for ((lukk, x, y), (_, navn, tast)) in svar(app).into_iter().zip(SVAR) {
+    for ((lukk, x, y), (_, navn, tast)) in svar(app).into_iter().zip(knapper(spørsmål.ja)) {
         let bakgrunn = if mus == Some(&Mål::Svar(lukk)) { musestil() } else { markert() };
         let stil = if lukk { Style::new().fg(ORANSJE).add_modifier(Modifier::BOLD) } else { VANLIG };
         let etter = buf.set_stringn(x.start, y, format!("{navn}  "), x.len(), stil.patch(bakgrunn)).0;

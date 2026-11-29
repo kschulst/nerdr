@@ -142,7 +142,13 @@ fn den_valgte_som_forsvinner_gir_plassen_til_neste() {
     p.kalt();
     p.fjern("t1");
     assert_eq!(p.app.valgt.as_ref().map(|t| t.id.as_str()), Some("t2"));
-    assert_eq!(p.kalt(), [("terminal.attach", json!({ "id": "t2", "role": "control" }))]);
+    assert_eq!(
+        p.kalt(),
+        [
+            ("terminal.attach", json!({ "id": "t2", "role": "control" })),
+            ("terminal.input", json!({ "id": "t2", "events": [{ "type": "focus", "focused": true }] })),
+        ]
+    );
     p.fjern("t2");
     assert!(p.app.valgt.is_none() && p.app.vist.is_none());
 }

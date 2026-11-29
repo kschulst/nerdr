@@ -138,6 +138,14 @@ impl Prøve {
         self.melding(Melding::Svar { id, svar: Ok(svar) });
     }
 
+    pub fn feil_med(&mut self, metode: &str, kind: nerdr_core_protocol::ErrorKind, tekst: &str) {
+        let id = {
+            let logg = self.logg.borrow();
+            logg.alle.iter().rev().find(|(id, m, _)| *m == metode && self.app.venter.contains_key(id)).map(|(id, ..)| *id)
+        };
+        self.melding(Melding::Svar { id: id.expect("et ubesvart kall"), svar: Err(RpcError::new(kind, tekst)) });
+    }
+
     pub fn feil_på(&mut self, metode: &str, tekst: &str) {
         let id = {
             let logg = self.logg.borrow();
@@ -222,6 +230,28 @@ impl Prøve {
         self.app.håndter(Hendelse::Term(Event::Key(KeyEvent::new(kode, mods))));
     }
 
+    pub fn tast_med(&mut self, kode: KeyCode, mods: KeyModifiers) {
+        self.app.håndter(Hendelse::Term(Event::Key(KeyEvent::new(kode, mods))));
+    }
+
+    pub fn lim_inn(&mut self, tekst: &str) {
+        self.app.håndter(Hendelse::Term(Event::Paste(tekst.into())));
+    }
+
+    pub fn fokus(&mut self, fokusert: bool) {
+        let e = if fokusert { Event::FocusGained } else { Event::FocusLost };
+        self.app.håndter(Hendelse::Term(e));
+    }
+
+    /// Det som er sendt til terminalene med `terminal.input` siden sist.
+    pub fn sendt_input(&mut self) -> Vec<Value> {
+        let kall = self.kalt();
+        kall.into_iter()
+            .filter(|(m, _)| *m == "terminal.input")
+            .flat_map(|(_, p)| p["events"].as_array().cloned().unwrap_or_default())
+            .collect()
+    }
+
     pub fn mus(&mut self, kind: MouseEventKind, x: u16, y: u16) {
         let m = MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE };
         self.app.håndter(Hendelse::Term(Event::Mouse(m)));
@@ -280,6 +310,14 @@ pub fn rader(linjer: &[&str]) -> Vec<Row> {
             Row { runs, wrapped: false }
         })
         .collect()
+}
+
+/// Terminalene spørsmålet i popupen stopper, når det er et slikt spørsmål.
+pub fn stoppes(p: &Prøve) -> Option<Vec<String>> {
+    match &p.app.spørsmål()?.svar {
+        crate::Ja::Stopp(terminaler) => Some(terminaler.clone()),
+        _ => None,
+    }
 }
 
 pub fn for_lenge_siden(tid: Duration) -> Instant {

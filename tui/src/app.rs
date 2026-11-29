@@ -114,6 +114,9 @@ pub(crate) struct App {
     pub(crate) sendt_størrelse: Option<(String, (u16, u16))>,
     /// Formen på markøren nerdr sist ba terminalen om.
     pub(crate) markørform: SetCursorStyle,
+    /// Vertsterminalen har fokus. Terminalen som vises, har det da også, og
+    /// det er det som gir nerdr ledelsen over størrelsen.
+    pub(crate) vert_fokus: bool,
     /// Tilstanden til terminalen som vises.
     pub(crate) aktiv_pane: AktivPane,
 
@@ -176,6 +179,7 @@ impl App {
             festet: None,
             sendt_størrelse: None,
             markørform: SetCursorStyle::DefaultUserShape,
+            vert_fokus: true,
             aktiv_pane: AktivPane::default(),
             fokus: Fokus::Liste,
             prefiks: crate::taster::Prefiks::fra_miljø().unwrap_or_default(),
@@ -332,7 +336,7 @@ impl App {
             Hendelse::Term(Event::Mouse(m)) => self.mus(m),
             Hendelse::Term(Event::Paste(tekst)) => match &mut self.popup {
                 Some(popup) => popup.lim_inn(&tekst),
-                None => false,
+                None => self.lim_inn(&tekst),
             },
             Hendelse::Mapper(fra, mapper, ferdig) => match &mut self.popup {
                 Some(Popup::Velger(velger)) if velger.leser(&fra) => {
@@ -341,7 +345,16 @@ impl App {
                 }
                 _ => false,
             },
-            Hendelse::Term(Event::FocusLost) => self.musen.take().is_some(),
+            Hendelse::Term(Event::FocusLost) => {
+                self.vert_fokus = false;
+                self.fokus_til(false);
+                self.musen.take().is_some()
+            }
+            Hendelse::Term(Event::FocusGained) => {
+                self.vert_fokus = true;
+                self.fokus_til(true);
+                false
+            }
             Hendelse::Term(Event::Resize(..)) => true,
             Hendelse::Term(_) => false,
         }

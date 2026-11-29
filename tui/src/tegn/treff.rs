@@ -58,7 +58,7 @@ pub fn mål(app: &App, x: u16, y: u16) -> Option<Mål> {
         Some(Popup::Handlinger(_) | Popup::Velger(_)) => {
             meny_rad_på(app, x, y).map(Mål::Rad).or_else(|| i_menyboks(app, x, y).then_some(Mål::Popup))
         }
-        Some(Popup::Lukke(_)) => svar_på(app, x, y).map(Mål::Svar).or_else(|| i_popupen(app, x, y).then_some(Mål::Popup)),
+        Some(Popup::Spør(_)) => svar_på(app, x, y).map(Mål::Svar).or_else(|| i_popupen(app, x, y).then_some(Mål::Popup)),
         None if x + 1 == app.visning.x => Some(Mål::Skille),
         None if x < app.visning.x => i_agentlista(app, x, y),
         None if y < app.visning.y => i_fanene(app, x, y),
