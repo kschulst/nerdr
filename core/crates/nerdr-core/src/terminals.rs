@@ -500,6 +500,10 @@ impl Terminals {
             } => {
                 if let Some(entry) = self.entries.get_mut(&number) {
                     entry.status_after_inputs = after_inputs;
+                    let status = match (&entry.info.status, status) {
+                        (Some(old), Some(new)) if same_but_time(old, &new) => Some(old.clone()),
+                        (_, status) => status,
+                    };
                     if entry.info.status != status {
                         entry.info.status = status.clone();
                         self.subscribers.emit::<EventStatus>(&StatusEvent {
@@ -603,6 +607,16 @@ impl Terminals {
                     .hint("terminal.list shows the terminals")
             })
     }
+}
+
+fn same_but_time(
+    a: &nerdr_core_protocol::terminal::Status,
+    b: &nerdr_core_protocol::terminal::Status,
+) -> bool {
+    nerdr_core_protocol::terminal::Status {
+        changed: b.changed,
+        ..a.clone()
+    } == *b
 }
 
 fn timeout_hint(since_input: bool) -> String {

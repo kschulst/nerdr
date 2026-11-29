@@ -1272,6 +1272,13 @@
               "null"
             ]
           },
+          "changed": {
+            "default": 0,
+            "description": "Unix milliseconds when the core read the report that gave this state. A repeated\nreport of the same status keeps the earlier value.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "kind": {
             "anyOf": [
               {

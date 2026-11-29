@@ -257,3 +257,32 @@ fn an_input_the_program_never_got_does_not_change_what_since_input_waits_for() {
     assert!(started.elapsed() < Duration::from_secs(2));
     line(&mut conn, &t.id);
 }
+
+#[test]
+fn changed_rises_between_reports_and_get_agrees_with_the_event() {
+    let core = core();
+    let mut watcher = core.connect();
+    let mut driver = core.connect();
+    watcher.call::<EventsSubscribe>(&Empty {}).unwrap();
+    let script = format!("{}; read x; {}; read y", report("working"), report("done"));
+    let t = start(&mut driver, &script);
+    let mut changed = Vec::new();
+    while changed.len() < 2 {
+        let n = watcher.notification().unwrap();
+        if n.method != "events.status" {
+            continue;
+        }
+        changed.push(n.params["status"]["changed"].as_u64().unwrap());
+        if changed.len() < 2 {
+            std::thread::sleep(Duration::from_millis(50));
+            line(&mut driver, &t.id);
+        }
+    }
+    assert!(changed[0] > 0);
+    assert!(changed[1] >= changed[0] + 50, "{changed:?}");
+    let got = driver
+        .call::<TerminalGet>(&IdParams { id: t.id.clone() })
+        .unwrap();
+    assert_eq!(got.status.unwrap().changed, changed[1]);
+    line(&mut driver, &t.id);
+}

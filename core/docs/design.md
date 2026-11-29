@@ -136,6 +136,8 @@ recognise the program. A program that exits loses `working`, `blocked` and `idle
 `done` and `error` stay, since the program sends them just before it exits. A `status`
 event without a status is a `clear` or such a loss.
 
+`changed` is the unix-ms time the terminal thread read the report. A repeat of the same status keeps the earlier `changed` and sends no event, so it says when the status last changed, and stays equal across clients and restarts of them.
+
 `terminal.wait {id, status, timeout_ms, since_input}` takes a list of states. It replies
 with the `Terminal` at once if the status is one of them, also for an exited terminal that
 kept `done` or `error`. Otherwise it waits: `exited` if the program ends first, `timeout`

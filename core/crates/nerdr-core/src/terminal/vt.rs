@@ -96,6 +96,12 @@ fn text(s: &GhosttyString) -> Option<String> {
     Some(String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).into_owned())
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 /// `Some(None)` is a `clear`, and `None` a report this core does not know how to read.
 fn status_of(
     state: GhosttyProgramStatusState,
@@ -123,6 +129,7 @@ fn status_of(
         message,
         title,
         app,
+        changed: 0,
     }))
 }
 
@@ -137,7 +144,10 @@ extern "C" fn program_status(
         return;
     }
     let texts = [&report.app, &report.title, &report.message].map(text);
-    if let Some(status) = status_of(report.state, report.kind, texts) {
+    if let Some(mut status) = status_of(report.state, report.kind, texts) {
+        if let Some(status) = &mut status {
+            status.changed = now_ms();
+        }
         effects.events.push(Event::Status {
             status,
             after_inputs: effects.inputs,
@@ -662,14 +672,19 @@ mod tests {
         let mut vt = Vt::new(80, 24, &Display::default());
         // "Edit a.rs" and "Claude"
         vt.feed(b"\x1b]7501;state=blocked:kind=permission:app=claude-code:title=Q2xhdWRl:msg=RWRpdCBhLnJz\x07");
+        let mut got = statuses(&mut vt);
+        let changed = got[0].as_ref().unwrap().changed;
+        assert!(changed > 0);
+        got[0].as_mut().unwrap().changed = 0;
         assert_eq!(
-            statuses(&mut vt),
+            got,
             [Some(Status {
                 state: State::Blocked,
                 kind: Some(StatusKind::Permission),
                 message: Some("Edit a.rs".into()),
                 title: Some("Claude".into()),
                 app: Some("claude-code".into()),
+                changed: 0,
             })]
         );
     }

@@ -140,6 +140,10 @@ pub struct Status {
     /// A stable name for the program, such as `claude-code`, for grouping and icons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// Unix milliseconds when the core read the report that gave this state. A repeated
+    /// report of the same status keeps the earlier value.
+    #[serde(default)]
+    pub changed: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
