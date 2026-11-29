@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Kill, Scratch};
+use common::{core, start};
 use nerdr_core_protocol::methods::{TerminalRead, TerminalScrollback, TerminalStart};
 use nerdr_core_protocol::screen::{Row, ScrollbackParams};
 use nerdr_core_protocol::terminal::{ReadParams, StartParams};
@@ -13,11 +13,9 @@ fn text(row: &Row) -> String {
 
 #[test]
 fn history_in_pages_is_what_terminal_read_gives() {
-    let scratch = Scratch::new();
-    let _core = Kill(scratch.command().spawn().unwrap());
-    let mut conn = scratch.wait_until_listening();
-    conn.hello().unwrap();
-    let terminal = conn
+    let mut c = core();
+    let terminal = c
+        .conn
         .call::<TerminalStart>(&StartParams {
             command: vec!["sh".into(), "-c".into(), "seq 0 299; sleep 5".into()],
             cwd: "/tmp".into(),
@@ -37,7 +35,7 @@ fn history_in_pages_is_what_terminal_read_gives() {
         .text
     };
     let end = Instant::now() + Duration::from_secs(5);
-    while !read(&mut conn).contains("299") {
+    while !read(&mut c.conn).contains("299") {
         assert!(Instant::now() < end, "seq never finished");
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -45,7 +43,8 @@ fn history_in_pages_is_what_terminal_read_gives() {
     let mut rows = Vec::new();
     let mut from = 0;
     loop {
-        let page = conn
+        let page = c
+            .conn
             .call::<TerminalScrollback>(&ScrollbackParams {
                 id: id.clone(),
                 from,
@@ -59,7 +58,7 @@ fn history_in_pages_is_what_terminal_read_gives() {
         rows.extend(page.rows);
     }
     let history: Vec<String> = rows.iter().map(text).collect();
-    let all = read(&mut conn);
+    let all = read(&mut c.conn);
     let read_lines: Vec<&str> = all.lines().collect();
     assert_eq!(history, read_lines[..history.len()]);
     assert_eq!(history.first().map(String::as_str), Some("0"));
@@ -67,30 +66,18 @@ fn history_in_pages_is_what_terminal_read_gives() {
 
 #[test]
 fn more_than_a_thousand_rows_is_invalid() {
-    let scratch = Scratch::new();
-    let _core = Kill(scratch.command().spawn().unwrap());
-    let mut conn = scratch.wait_until_listening();
-    conn.hello().unwrap();
-    let id = conn
-        .call::<TerminalStart>(&StartParams {
-            command: vec!["sleep".into(), "5".into()],
-            cwd: "/tmp".into(),
-            cols: None,
-            rows: None,
-            ..Default::default()
-        })
-        .unwrap()
-        .id;
+    let mut c = core();
+    let id = start(&mut c.conn, "sleep 5").id;
     let too_many = |id: &str, count| ScrollbackParams {
         id: id.into(),
         from: 0,
         count,
     };
-    match conn.call::<TerminalScrollback>(&too_many(&id, 1001)) {
+    match c.conn.call::<TerminalScrollback>(&too_many(&id, 1001)) {
         Err(Error::Rpc(e)) => assert_eq!(e.data.kind, ErrorKind::Invalid),
         other => panic!("{other:?}"),
     }
-    match conn.call::<TerminalScrollback>(&too_many("t99", 1)) {
+    match c.conn.call::<TerminalScrollback>(&too_many("t99", 1)) {
         Err(Error::Rpc(e)) => assert_eq!(e.data.kind, ErrorKind::NotFound),
         other => panic!("{other:?}"),
     }

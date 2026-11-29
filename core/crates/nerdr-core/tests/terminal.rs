@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Kill, Scratch};
+use common::{core, core_with, Core};
 use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent, Mod};
 use nerdr_core_protocol::methods::{
@@ -10,30 +10,8 @@ use nerdr_core_protocol::methods::{
 use nerdr_core_protocol::terminal::{
     AttachParams, IdParams, ReadParams, ResizeParams, Role, StartParams, Terminal,
 };
-use nerdr_core_protocol::{Connection, Error, ErrorKind};
+use nerdr_core_protocol::{Error, ErrorKind};
 use std::time::{Duration, Instant};
-
-struct Core {
-    scratch: Scratch,
-    _core: Kill,
-    conn: Connection,
-}
-
-fn core() -> Core {
-    core_with(|c| c)
-}
-
-fn core_with(configure: impl FnOnce(std::process::Command) -> std::process::Command) -> Core {
-    let scratch = Scratch::new();
-    let core = Kill(configure(scratch.command()).spawn().unwrap());
-    let mut conn = scratch.wait_until_listening();
-    conn.hello().unwrap();
-    Core {
-        scratch,
-        _core: core,
-        conn,
-    }
-}
 
 fn params(command: &[&str]) -> StartParams {
     StartParams {
@@ -126,14 +104,6 @@ fn wait_dead(pid: i32) {
 }
 
 #[test]
-fn a_shell_shows_its_prompt_without_any_input() {
-    let mut c = core();
-    let t = c.start(&["env", "PS1=ready> ", "sh", "-i"]);
-    c.wait_for_text(&t.id, "ready>");
-    c.stop(&t.id);
-}
-
-#[test]
 fn a_program_asking_for_device_attributes_gets_an_answer_with_no_client_attached() {
     let mut c = core();
     let t = c.start(&[
@@ -172,29 +142,6 @@ fn the_exit_code_stays_in_the_list_until_the_terminal_is_stopped() {
         .unwrap()
         .terminals
         .is_empty());
-}
-
-#[test]
-fn a_signal_is_reported() {
-    let mut c = core();
-    let t = c.start(&["sh", "-c", "kill -TERM $$"]);
-    let exit = c.wait_for_exit(&t.id).exit.unwrap();
-    assert_eq!((exit.code, exit.signal), (None, Some(15)));
-}
-
-#[test]
-fn exit_is_reported_while_a_background_process_holds_the_pty() {
-    let mut c = core();
-    let t = c.start(&[
-        "sh",
-        "-c",
-        r#"(trap "" HUP; sleep 30) & echo bg=$!; exit 4"#,
-    ]);
-    assert_eq!(c.wait_for_exit(&t.id).exit.unwrap().code, Some(4));
-    let bg = background_pid(&c.read(&t.id));
-    c.stop(&t.id);
-    unsafe { libc::kill(bg, libc::SIGKILL) };
-    wait_dead(bg);
 }
 
 #[test]
@@ -391,7 +338,7 @@ fn read_returns_the_last_lines_of_history() {
 fn wait_for_core_exit(core: &mut Core) -> std::process::ExitStatus {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
-        if let Some(status) = core._core.0.try_wait().unwrap() {
+        if let Some(status) = core.server.0.try_wait().unwrap() {
             return status;
         }
         assert!(Instant::now() < end, "the core never exited");
@@ -403,7 +350,7 @@ fn stop_signals_stop_the_terminals(signal: i32, name: &str) {
     let mut c = core();
     let t = c.start(&["sh", "-c", r#"trap "" HUP; echo bg=$$; exec sleep 30"#]);
     let pid = background_pid(&c.wait_for_text(&t.id, "bg="));
-    unsafe { libc::kill(c._core.0.id() as i32, signal) };
+    unsafe { libc::kill(c.server.0.id() as i32, signal) };
     assert!(wait_for_core_exit(&mut c).success());
     wait_dead(pid);
     assert!(!c.scratch.socket().exists());

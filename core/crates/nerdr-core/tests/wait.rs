@@ -1,52 +1,18 @@
 mod common;
 
-use common::{Kill, Scratch};
+use common::{core, start};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{
-    Empty, EventsSubscribe, TerminalGet, TerminalInput, TerminalStart, TerminalWait,
+    Empty, EventsSubscribe, TerminalGet, TerminalInput, TerminalWait,
 };
-use nerdr_core_protocol::terminal::{IdParams, StartParams, State, Terminal, WaitParams};
+use nerdr_core_protocol::terminal::{IdParams, State, Terminal, WaitParams};
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-struct Core {
-    scratch: Scratch,
-    _core: Kill,
-}
-
-fn core() -> Core {
-    let scratch = Scratch::new();
-    let core = Kill(scratch.command().spawn().unwrap());
-    scratch.wait_until_listening();
-    Core {
-        scratch,
-        _core: core,
-    }
-}
-
-impl Core {
-    fn connect(&self) -> Connection {
-        let mut conn = self.scratch.connect().unwrap();
-        conn.hello().unwrap();
-        conn
-    }
-}
-
 /// A program that reports its status the way Claude Code does.
 fn report(state: &str) -> String {
     format!(r"printf '\033]7501;state={state}\007'")
-}
-
-fn start(conn: &mut Connection, script: &str) -> Terminal {
-    conn.call::<TerminalStart>(&StartParams {
-        command: vec!["sh".into(), "-c".into(), script.into()],
-        cwd: "/tmp".into(),
-        cols: None,
-        rows: None,
-        ..Default::default()
-    })
-    .unwrap()
 }
 
 fn line(conn: &mut Connection, id: &str) {

@@ -1,16 +1,14 @@
 mod common;
 
-use common::{Kill, Scratch, BIN};
+use common::{core, read, screen_text, trimmed, BIN};
 use nerdr_core::screen::diff;
 use nerdr_core::terminal::display::Display;
 use nerdr_core::terminal::vt::Vt;
 use nerdr_core::view::paint;
 use nerdr_core_protocol::input::{InputEvent, InputParams};
-use nerdr_core_protocol::methods::{
-    TerminalAttach, TerminalInput, TerminalRead, TerminalStart, TerminalStop,
-};
+use nerdr_core_protocol::methods::{TerminalAttach, TerminalInput, TerminalStart, TerminalStop};
 use nerdr_core_protocol::screen::{Row, Screen, ScreenParams};
-use nerdr_core_protocol::terminal::{AttachParams, IdParams, ReadParams, Role, StartParams};
+use nerdr_core_protocol::terminal::{AttachParams, IdParams, Role, StartParams};
 use nerdr_core_protocol::Connection;
 use std::io::Read;
 use std::process::Stdio;
@@ -19,24 +17,6 @@ use std::time::{Duration, Instant};
 
 const COLS: u16 = 100;
 const ROWS: u16 = 30;
-
-struct Core {
-    scratch: Scratch,
-    _core: Kill,
-    conn: Connection,
-}
-
-fn core() -> Core {
-    let scratch = Scratch::new();
-    let core = Kill(scratch.command().spawn().unwrap());
-    let mut conn = scratch.wait_until_listening();
-    conn.hello().unwrap();
-    Core {
-        scratch,
-        _core: core,
-        conn,
-    }
-}
 
 fn start(conn: &mut Connection, command: &[&str]) -> String {
     conn.call::<TerminalStart>(&StartParams {
@@ -48,36 +28,6 @@ fn start(conn: &mut Connection, command: &[&str]) -> String {
     })
     .unwrap()
     .id
-}
-
-fn read(conn: &mut Connection, id: &str) -> String {
-    conn.call::<TerminalRead>(&ReadParams {
-        id: id.into(),
-        lines: None,
-    })
-    .unwrap()
-    .text
-}
-
-fn trimmed(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
-    lines.join("\n").trim_end().to_string()
-}
-
-fn screen_text(screen: &Screen) -> String {
-    let lines: Vec<String> = screen
-        .rows
-        .iter()
-        .map(|r| {
-            r.runs
-                .iter()
-                .map(|run| run.text.as_str())
-                .collect::<String>()
-                .trim_end()
-                .to_string()
-        })
-        .collect();
-    lines.join("\n").trim_end().to_string()
 }
 
 fn unwrapped(screen: &Screen) -> Vec<Row> {

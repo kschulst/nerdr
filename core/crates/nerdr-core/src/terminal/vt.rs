@@ -485,13 +485,6 @@ mod tests {
     use super::*;
     use nerdr_core_protocol::input::InputEvent;
 
-    #[test]
-    fn device_attributes_are_answered_without_a_client() {
-        let mut vt = Vt::new(80, 24, &Display::default());
-        let reply = vt.feed(b"\x1b[c").clone();
-        assert!(reply.starts_with(b"\x1b[?"), "{reply:?}");
-    }
-
     fn numbered(n: u32) -> Vt {
         let mut vt = Vt::new(80, 24, &Display::default());
         for i in 1..=n {

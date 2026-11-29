@@ -1,57 +1,20 @@
 mod common;
 
-use common::{Kill, Scratch};
+use common::{core, read, screen_text, start, trimmed};
 use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{
-    DisplaySet, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput, TerminalRead,
-    TerminalResize, TerminalStart, TerminalStop,
+    DisplaySet, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput, TerminalResize,
+    TerminalStart, TerminalStop,
 };
 use nerdr_core_protocol::screen::{Screen, ScreenParams};
 use nerdr_core_protocol::terminal::{
-    AttachParams, IdParams, ReadParams, ResizeParams, Role, StartParams, Terminal,
+    AttachParams, IdParams, ResizeParams, Role, StartParams, Terminal,
 };
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
-
-struct Core {
-    scratch: Scratch,
-    _core: Kill,
-    conn: Connection,
-}
-
-fn core() -> Core {
-    let scratch = Scratch::new();
-    let core = Kill(scratch.command().spawn().unwrap());
-    let mut conn = scratch.wait_until_listening();
-    conn.hello().unwrap();
-    Core {
-        scratch,
-        _core: core,
-        conn,
-    }
-}
-
-impl Core {
-    fn another(&self) -> Connection {
-        let mut conn = self.scratch.connect().unwrap();
-        conn.hello().unwrap();
-        conn
-    }
-}
-
-fn start(conn: &mut Connection, script: &str) -> Terminal {
-    conn.call::<TerminalStart>(&StartParams {
-        command: vec!["sh".into(), "-c".into(), script.into()],
-        cwd: "/tmp".into(),
-        cols: None,
-        rows: None,
-        ..Default::default()
-    })
-    .unwrap()
-}
 
 fn attach(conn: &mut Connection, id: &str, role: Role) -> Terminal {
     conn.call::<TerminalAttach>(&AttachParams {
@@ -84,41 +47,10 @@ fn type_text(conn: &mut Connection, id: &str, text: &str) {
     .unwrap();
 }
 
-fn read(conn: &mut Connection, id: &str) -> String {
-    conn.call::<TerminalRead>(&ReadParams {
-        id: id.into(),
-        lines: None,
-    })
-    .unwrap()
-    .text
-}
-
 fn next_screen(conn: &mut Connection) -> ScreenParams {
     let n = conn.notification().unwrap();
     assert_eq!(n.method, "terminal.screen");
     serde_json::from_value(n.params).unwrap()
-}
-
-/// What a client sees, trimmed the way `terminal.read` is compared in the screen tests.
-fn screen_text(screen: &Screen) -> String {
-    let lines: Vec<String> = screen
-        .rows
-        .iter()
-        .map(|r| {
-            r.runs
-                .iter()
-                .map(|run| run.text.as_str())
-                .collect::<String>()
-                .trim_end()
-                .to_string()
-        })
-        .collect();
-    lines.join("\n").trim_end().to_string()
-}
-
-fn trimmed(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
-    lines.join("\n").trim_end().to_string()
 }
 
 fn wait_for_text(conn: &mut Connection, id: &str, wanted: &str) {
@@ -181,7 +113,7 @@ fn a_second_viewer_gets_a_full_screen_of_a_quiet_terminal() {
     attach(&mut c.conn, &t.id, Role::Observe);
     next_screen(&mut c.conn);
 
-    let mut other = c.another();
+    let mut other = c.connect();
     attach(&mut other, &t.id, Role::Observe);
     let update = next_screen(&mut other);
     assert!(update.full);
@@ -239,7 +171,7 @@ fn attach_again_after_detach_with_another_viewer_staying() {
     let mut c = core();
     let t = start(&mut c.conn, "echo quiet; sleep 30");
     wait_for_text(&mut c.conn, &t.id, "quiet");
-    let mut other = c.another();
+    let mut other = c.connect();
     attach(&mut other, &t.id, Role::Observe);
     next_screen(&mut other);
     for _ in 0..3 {
@@ -307,7 +239,7 @@ fn resize_without_attach_is_refused() {
 fn the_size_stays_when_the_last_client_disconnects() {
     let mut c = core();
     let t = start(&mut c.conn, "sleep 30");
-    let mut other = c.another();
+    let mut other = c.connect();
     attach(&mut other, &t.id, Role::Control);
     assert_eq!(resize(&mut other, &t.id, 100, 30).unwrap().cols, 100);
     drop(other);
@@ -320,7 +252,7 @@ fn the_size_stays_when_the_last_client_disconnects() {
 fn typing_moves_the_lead_and_the_size_with_it() {
     let mut c = core();
     let t = start(&mut c.conn, "sleep 30");
-    let mut b = c.another();
+    let mut b = c.connect();
     attach(&mut c.conn, &t.id, Role::Control);
     attach(&mut b, &t.id, Role::Control);
 
@@ -337,7 +269,7 @@ fn typing_moves_the_lead_and_the_size_with_it() {
 fn a_new_leader_has_its_size_before_the_key_that_gave_it_the_lead() {
     let mut c = core();
     let t = start(&mut c.conn, "read x; stty size; sleep 30");
-    let mut b = c.another();
+    let mut b = c.connect();
     attach(&mut c.conn, &t.id, Role::Control);
     attach(&mut b, &t.id, Role::Control);
     resize(&mut c.conn, &t.id, 100, 30).unwrap();
@@ -351,7 +283,7 @@ fn a_new_leader_has_its_size_before_the_key_that_gave_it_the_lead() {
 fn input_from_an_observer_is_accepted_and_does_not_move_the_lead() {
     let mut c = core();
     let t = start(&mut c.conn, "read x; echo got-$x; sleep 30");
-    let mut b = c.another();
+    let mut b = c.connect();
     attach(&mut c.conn, &t.id, Role::Control);
     attach(&mut b, &t.id, Role::Observe);
     resize(&mut c.conn, &t.id, 100, 30).unwrap();
@@ -386,7 +318,7 @@ fn a_terminal_uses_the_display_of_its_leading_control_viewer() {
         flag = flag.display()
     );
     let t = start(&mut c.conn, &script);
-    let mut other = c.another();
+    let mut other = c.connect();
     attach(&mut c.conn, &t.id, Role::Control);
     c.conn.call::<DisplaySet>(&display(255)).unwrap();
     other.call::<DisplaySet>(&display(0)).unwrap();
@@ -431,7 +363,7 @@ fn a_client_that_stops_reading_holds_up_nothing_and_catches_up() {
     let mut slow_screen = Screen::default();
     slow_screen.apply(next_screen(&mut slow));
 
-    let mut fast = c.another();
+    let mut fast = c.connect();
     attach(&mut fast, &t.id, Role::Observe);
     let mut fast_screen = Screen::default();
     fast_screen.apply(next_screen(&mut fast));
