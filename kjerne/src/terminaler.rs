@@ -70,12 +70,13 @@ pub fn tilstand(status: Option<&kjernen::Status>) -> Option<Tilstand> {
 }
 
 impl Terminal {
-    /// `samtale` er oppslaget i registeret på `pid`. Kjernen har ikke noe
-    /// tidspunkt på statusen ennå, så `endret` kommer derfra.
+    /// `samtale` er oppslaget i registeret på `pid`. `endret` kommer fra
+    /// kjernen, så den er den samme etter en omstart av nerdr.
     pub fn claude(&self, samtale: Option<&Samtale>) -> Claude {
+        let fra_kjernen = self.status.as_ref().map_or(0, |s| s.changed);
         Claude {
             tilstand: tilstand(self.status.as_ref()),
-            endret: samtale.and_then(|s| s.endret).unwrap_or(0),
+            endret: if fra_kjernen > 0 { fra_kjernen } else { samtale.and_then(|s| s.endret).unwrap_or(0) },
             mappe: Some(self.mappe.clone()),
             samtale: samtale.map(|s| s.id.clone()),
         }
@@ -107,7 +108,7 @@ mod tester {
     }
 
     fn status(state: State, app: Option<&str>) -> Status {
-        Status { state, kind: None, message: None, title: None, app: app.map(String::from) }
+        Status { state, kind: None, message: None, title: None, app: app.map(String::from), changed: 0 }
     }
 
     #[test]
@@ -168,5 +169,15 @@ mod tester {
             Claude { tilstand: Some(Tilstand::Spør), endret: 7, mappe: Some("/a/nerdr".into()), samtale: Some("abc".into()) }
         );
         assert_eq!(fra_kjernen(&k).claude(None).samtale, None);
+    }
+
+    #[test]
+    fn endret_kommer_fra_kjernen_når_den_har_et_tidspunkt() {
+        let mut k = kjerne_terminal(&[]);
+        let mut s = status(State::Done, Some("claude-code"));
+        s.changed = 1_700_000_000_000;
+        k.status = Some(s);
+        let samtale = Samtale { id: "abc".into(), endret: Some(7) };
+        assert_eq!(fra_kjernen(&k).claude(Some(&samtale)).endret, 1_700_000_000_000);
     }
 }
