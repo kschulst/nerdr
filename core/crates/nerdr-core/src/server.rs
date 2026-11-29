@@ -263,11 +263,16 @@ fn reply_error(out: &Sender<Outgoing>, id: Value, kind: ErrorKind, message: &str
 fn write_loop(stream: UnixStream, rx: Receiver<Outgoing>, slots: &Slots) {
     let mut out = BufWriter::new(&stream);
     let mut sent = Sent::new();
-    while let Ok(first) = rx.recv() {
+    let mut round = rx.recv().ok();
+    while let Some(first) = round {
         // Before the replies are drained: a screen taken here was put after the reply that
         // precedes it was queued, so the drain below always finds that reply.
         let pending = slots.take();
+        // A wake-up found after the take belongs to a screen the take did not see. Dropping it
+        // would leave that screen waiting for a wake-up that `woken` never lets through.
+        let mut swallowed_wake = false;
         let mut next = Some(first);
+        let mut is_first = true;
         while let Some(message) = next {
             let written = match message {
                 Outgoing::Response(response) => serde_json::to_writer(&mut out, &response)
@@ -276,17 +281,26 @@ fn write_loop(stream: UnixStream, rx: Receiver<Outgoing>, slots: &Slots) {
                 Outgoing::Event(line) => out
                     .write_all(line.as_bytes())
                     .and_then(|()| out.write_all(b"\n")),
-                Outgoing::Screens => Ok(()),
+                Outgoing::Screens => {
+                    swallowed_wake |= !is_first;
+                    Ok(())
+                }
             };
             if written.is_err() {
                 let _ = stream.shutdown(Shutdown::Both);
                 return;
             }
+            is_first = false;
             next = rx.try_recv().ok();
         }
         if flush(pending, &mut sent, &mut out).is_err() || out.flush().is_err() {
             let _ = stream.shutdown(Shutdown::Both);
             return;
         }
+        round = if swallowed_wake {
+            Some(Outgoing::Screens)
+        } else {
+            rx.recv().ok()
+        };
     }
 }

@@ -208,6 +208,68 @@ fn detach_stops_the_screens_and_a_new_attach_starts_with_a_full_one() {
     c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
 }
 
+fn assert_full_quiet_screen(conn: &mut Connection, id: &str, text: &str) {
+    let update = next_screen(conn);
+    assert!(update.full);
+    assert_eq!(update.id, id);
+    let mut screen = Screen::default();
+    screen.apply(update);
+    assert_eq!(screen_text(&screen), text);
+}
+
+fn detach(conn: &mut Connection, id: &str) {
+    conn.call::<TerminalDetach>(&IdParams { id: id.into() })
+        .unwrap();
+}
+
+#[test]
+fn attach_again_after_detach_on_the_same_connection_gives_a_full_screen_of_a_quiet_terminal() {
+    let mut c = core();
+    let t = start(&mut c.conn, "echo quiet; sleep 30");
+    wait_for_text(&mut c.conn, &t.id, "quiet");
+    for _ in 0..3 {
+        attach(&mut c.conn, &t.id, Role::Control);
+        assert_full_quiet_screen(&mut c.conn, &t.id, "quiet");
+        detach(&mut c.conn, &t.id);
+    }
+    c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
+}
+
+#[test]
+fn attach_again_after_detach_with_another_viewer_staying() {
+    let mut c = core();
+    let t = start(&mut c.conn, "echo quiet; sleep 30");
+    wait_for_text(&mut c.conn, &t.id, "quiet");
+    let mut other = c.another();
+    attach(&mut other, &t.id, Role::Observe);
+    next_screen(&mut other);
+    for _ in 0..3 {
+        attach(&mut c.conn, &t.id, Role::Control);
+        assert_full_quiet_screen(&mut c.conn, &t.id, "quiet");
+        detach(&mut c.conn, &t.id);
+    }
+    c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
+}
+
+#[test]
+fn switching_between_two_terminals_on_one_connection_gives_a_full_screen_each_time() {
+    let mut c = core();
+    let a = start(&mut c.conn, "echo aaa; sleep 30");
+    let b = start(&mut c.conn, "echo bbb; sleep 30");
+    wait_for_text(&mut c.conn, &a.id, "aaa");
+    wait_for_text(&mut c.conn, &b.id, "bbb");
+    for _ in 0..3 {
+        attach(&mut c.conn, &a.id, Role::Control);
+        assert_full_quiet_screen(&mut c.conn, &a.id, "aaa");
+        detach(&mut c.conn, &a.id);
+        attach(&mut c.conn, &b.id, Role::Control);
+        assert_full_quiet_screen(&mut c.conn, &b.id, "bbb");
+        detach(&mut c.conn, &b.id);
+    }
+    c.conn.call::<TerminalStop>(&IdParams { id: a.id }).unwrap();
+    c.conn.call::<TerminalStop>(&IdParams { id: b.id }).unwrap();
+}
+
 #[test]
 fn detaching_a_terminal_that_was_never_attached_is_not_an_error() {
     let mut c = core();
