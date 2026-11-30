@@ -116,6 +116,9 @@ pub struct TerminalView {
     list_stale: bool,
     /// Our terminal is gone, so the next list picks another.
     orphan: bool,
+    /// Started without a terminal: the first list picks the top card, and only an
+    /// empty core gets a new shell, so every start does not leave one behind.
+    choosing: bool,
     attached: bool,
     screen: Screen,
     cache: Vec<Option<Rc<RowPaint>>>,
@@ -159,6 +162,7 @@ impl TerminalView {
             listing: false,
             list_stale: false,
             orphan: false,
+            choosing: false,
             attached: false,
             screen: Screen::default(),
             cache: Vec::new(),
@@ -192,10 +196,7 @@ impl TerminalView {
         view.refresh_list();
         match target {
             Target::Existing(id) => view.attach(id),
-            Target::New => {
-                let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
-                view.start_shell(cwd, None, window);
-            }
+            Target::New => view.choosing = true,
         }
         cx.observe_window_activation(window, |view, window, cx| {
             view.send(vec![InputEvent::Focus { focused: window.is_window_active() }]);
@@ -448,10 +449,15 @@ impl TerminalView {
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
-                        } else if self.orphan {
+                        } else if self.orphan || self.choosing {
+                            let new = std::mem::take(&mut self.choosing);
                             self.orphan = false;
                             match self.terminals.first() {
                                 Some(t) => self.switch_to(t.id.clone(), window),
+                                None if new => {
+                                    let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
+                                    self.start_shell(cwd, None, window);
+                                }
                                 None => cx.quit(),
                             }
                         }
