@@ -1,22 +1,19 @@
-use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px,
+    Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div, prelude::*, px,
 };
 use nerdr_core_protocol::terminal::ListResult;
 use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
 
-use crate::terminal::{PADDING_TOP, TerminalView};
+use crate::terminal::TerminalView;
 use crate::theme::{Theme, hsla, mix};
 
 pub const WIDTH: f32 = 310.0;
 pub const MIN_WIDTH: f32 = 200.0;
 pub const MAX_WIDTH: f32 = 640.0;
 const UI_FONT: &str = ".SystemUIFont";
-/// Clears the traffic lights at `traffic_light_position` in main.rs.
-const BUILD_TAG_LEFT: f32 = 78.0;
 
 /// What a card shows, worked out once per list instead of on every frame.
 pub struct Card {
@@ -142,6 +139,8 @@ struct Look {
     panel: Hsla,
     selected: Hsla,
     hovered: Hsla,
+    hovered_more: Hsla,
+    bright: Hsla,
     ask: Hsla,
     done: Hsla,
     busy: Hsla,
@@ -154,6 +153,8 @@ impl Look {
             panel: hsla(mix(theme.surround, theme.background, 0.5)),
             selected: hsla(mix(theme.background, theme.foreground, 0.1)),
             hovered: hsla(mix(theme.background, theme.foreground, 0.05)),
+            hovered_more: hsla(mix(theme.background, theme.foreground, 0.16)),
+            bright: hsla(theme.foreground),
             ask: hsla(theme.accent),
             done: hsla(theme.ansi[2]),
             busy: hsla(theme.ansi[4]),
@@ -188,10 +189,16 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
     let look = Look::new(view.theme);
     let now = now_ms();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
+    let mut shown: Option<bool> = None;
     for c in &view.terminals {
+        if shown != Some(c.idle) {
+            let count = view.terminals.iter().filter(|o| o.idle == c.idle).count();
+            list = list.child(heading(if c.idle { "Ledige" } else { "Aktive" }, count, &look, shown.is_some()));
+            shown = Some(c.idle);
+        }
         let id = c.id.clone();
         let current = view.current() == Some(c.id.as_str());
-        let item = card_view(c, &look, now)
+        let item = card_view(c, &look, now, cx)
             .when(current, |d| d.bg(look.selected))
             .when(!current, |d| d.hover(|s| s.bg(look.hovered)))
             .on_mouse_down(
@@ -214,8 +221,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         .bg(look.panel)
         .font_family(UI_FONT)
         .text_size(px(13.0))
-        .child(div().flex().items_center().h(px(PADDING_TOP)).pl(px(BUILD_TAG_LEFT)).child(build_tag(&look)))
-        .child(list.pt(px(6.0)))
+        .child(div().id("kortene").flex_1().min_h_0().overflow_y_scroll().pb(px(10.0)).child(list))
         .child(
             div()
                 .absolute()
@@ -235,36 +241,53 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         )
 }
 
-/// Several builds of the app from different worktrees can run at once, and a debug build
-/// is slow enough to be mistaken for a bug.
-fn build_tag(l: &Look) -> Div {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    let text = TEXT.get_or_init(|| {
-        let branch = std::env::current_exe()
-            .ok()
-            .and_then(|exe| nerdr_kjerne::git::les(exe.parent()?))
-            .and_then(|r| r.branch);
-        let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
-        [Some(env!("CARGO_PKG_VERSION").to_string()), branch, Some(profile.to_string())]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
-    });
-    let color = if cfg!(debug_assertions) { l.ask } else { l.dim };
+fn heading(text: &'static str, count: usize, l: &Look, gap: bool) -> Div {
     div()
-        .px(px(7.0))
-        .rounded_full()
-        .text_size(px(10.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .bg(Hsla { a: 0.12, ..color })
-        .child(text.clone())
+        .flex()
+        .gap(px(6.0))
+        .px(px(10.0))
+        .pt(px(if gap { 10.0 } else { 2.0 }))
+        .text_size(px(11.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(l.dim)
+        .child(text)
+        .child(div().text_color(Hsla { a: 0.6, ..l.dim }).child(count.to_string()))
 }
+
+/// Closes at once, as a tab does. Over the time, which it hides on hover.
+fn close_button(id: &str, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let id = id.to_string();
+    div()
+        .id(SharedString::from(format!("lukk-{id}")))
+        .absolute()
+        .bottom(px(7.0))
+        .right(px(6.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(17.0))
+        .rounded(px(4.0))
+        .text_size(px(14.0))
+        .text_color(l.dim)
+        .opacity(0.0)
+        .group_hover(CARD, |s| s.opacity(1.0))
+        .hover(|s| s.bg(l.hovered_more).text_color(l.bright))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                view.close(&id);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .child("×")
+}
+
+const CARD: &str = "kort";
 
 /// The project with the state's color in front, as in the TUI, then the task, and the
 /// branch with the time under it.
-fn card_view(c: &Card, l: &Look, now: u64) -> Div {
+fn card_view(c: &Card, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let accent = l.accent(c.merke);
     let pill = c.merke.map(|m| {
         let color = accent.unwrap_or(l.dim);
@@ -279,11 +302,14 @@ fn card_view(c: &Card, l: &Look, now: u64) -> Div {
             .child(label(m))
     });
     div()
+        .id(SharedString::from(c.id.clone()))
+        .group(CARD)
+        .relative()
         .flex()
         .flex_col()
         .px(px(10.0))
         .py(px(7.0))
-        .rounded(px(7.0))
+        .rounded(px(8.0))
         .child(
             div()
                 .flex()
@@ -304,6 +330,7 @@ fn card_view(c: &Card, l: &Look, now: u64) -> Div {
                 .text_size(px(11.5))
                 .line_height(px(17.0))
                 .child(line(c.branch.clone().map(|b| format!("⎇ {b}")).unwrap_or_default()).flex_1())
-                .child(div().flex_none().child(ago(c.since, now))),
+                .child(div().flex_none().group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now))),
         )
+        .child(close_button(&c.id, l, cx))
 }

@@ -28,17 +28,19 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+N | ny Claude i en mappe |
 | Cmd+R | fortsett en tidligere samtale |
 | Cmd+T | nytt skall i mappa og sesjonen du står i |
+| Cmd+B | skjul eller vis lista |
 | Cmd+↑ / Cmd+↓ | kortet over eller under |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 
-Bredden på lista endres ved å dra i kanten.
+Bredden på lista endres ved å dra i kanten. Krysset på kortet stopper terminalen.
 
 `NERDR_FONT` og `NERDR_FONT_SIZE` overstyrer JetBrains Mono NL 13.
 
 ## Filene
 
+- `topbar.rs`: linja øverst, med knappene for lista og ny sesjon.
 - `agents.rs`: lista til venstre.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
 - `terminal.rs`: `TerminalView`, som holder skjermen, sender input og bygger det som

@@ -29,11 +29,14 @@ use crate::grid::{self, Piece};
 use crate::keys::{self, Action};
 use crate::links;
 use crate::picker;
-use crate::theme::{NERDR, Theme, hsla};
+use crate::theme::{NERDR, Theme, hsla, mix};
+use crate::topbar;
 
-pub const PADDING_TOP: f32 = 34.0;
+pub const PADDING_TOP: f32 = 8.0;
 pub const PADDING_SIDE: f32 = 14.0;
 pub const PADDING_BOTTOM: f32 = 10.0;
+/// Between the terminal's frame and the edges of the window and the list.
+const INSET: f32 = 8.0;
 
 pub struct Metrics {
     pub regular: Font,
@@ -129,6 +132,7 @@ pub struct TerminalView {
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub list_width: f32,
+    pub list_hidden: bool,
     /// The edge of the list is being dragged.
     pub resizing: bool,
     /// The link under the mouse while Cmd is held.
@@ -173,6 +177,7 @@ impl TerminalView {
             marked: None,
             picker: None,
             list_width: agents::WIDTH,
+            list_hidden: false,
             resizing: false,
             link: None,
             _picker_reader: None,
@@ -338,6 +343,10 @@ impl TerminalView {
                 self.zoom(None, window);
                 None
             }
+            "b" => {
+                self.toggle_list(window);
+                None
+            }
             "n" | "r" => {
                 self.open_picker(key == "r", cx);
                 None
@@ -359,8 +368,9 @@ impl TerminalView {
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        let w = f32::from(viewport.width) - self.list_width - 2.0 * PADDING_SIDE;
-        let h = f32::from(viewport.height) - PADDING_TOP - PADDING_BOTTOM;
+        let left = if self.list_hidden { INSET } else { 0.0 };
+        let w = f32::from(viewport.width) - self.shown_list_width() - left - INSET - 2.0 - 2.0 * PADDING_SIDE;
+        let h = f32::from(viewport.height) - topbar::HEIGHT - INSET - 2.0 - PADDING_TOP - PADDING_BOTTOM;
         let cols = (w / f32::from(self.metrics.cell.width)).floor().clamp(1.0, 1000.0) as u16;
         let rows = (h / f32::from(self.metrics.cell.height)).floor().clamp(1.0, 1000.0) as u16;
         (cols, rows)
@@ -368,6 +378,27 @@ impl TerminalView {
 
     pub fn current(&self) -> Option<&str> {
         self.id.as_deref()
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn shown_list_width(&self) -> f32 {
+        if self.list_hidden { 0.0 } else { self.list_width }
+    }
+
+    pub fn toggle_list(&mut self, window: &mut Window) {
+        self.list_hidden = !self.list_hidden;
+        self.focus.focus(window);
+    }
+
+    pub fn new_session(&mut self, cx: &mut Context<Self>) {
+        self.open_picker(false, cx);
+    }
+
+    pub fn close(&mut self, id: &str) {
+        self.core.call::<TerminalStop>(IdParams { id: id.to_string() }, None);
     }
 
     /// Many events can come at once, so at most one list is asked for at a time.
@@ -458,7 +489,8 @@ impl TerminalView {
                                     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
                                     self.start_shell(cwd, None, window);
                                 }
-                                None => cx.quit(),
+                                // The empty area offers a new session.
+                                None => self.set_title("", window),
                             }
                         }
                     }
@@ -655,6 +687,7 @@ impl TerminalView {
                 key => self.command_key(key, window, cx),
             }
             cx.stop_propagation();
+            cx.notify();
             return;
         }
         // Typing goes to the search, not through the platform's text input.
@@ -737,6 +770,43 @@ impl TerminalView {
     }
 }
 
+impl TerminalView {
+    fn empty(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let dim = hsla(mix(self.theme.foreground, self.theme.background, 0.5));
+        div()
+            .id("tom")
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(14.0))
+            .font_family(".SystemUIFont")
+            .text_size(px(13.0))
+            .text_color(dim)
+            .child("Ingen sesjoner")
+            .child(
+                div()
+                    .id("ny-sesjon")
+                    .px(px(14.0))
+                    .py(px(6.0))
+                    .rounded(px(7.0))
+                    .text_color(hsla(self.theme.foreground))
+                    .bg(hsla(mix(self.theme.background, self.theme.foreground, 0.08)))
+                    .hover(|s| s.bg(hsla(mix(self.theme.background, self.theme.foreground, 0.14))))
+                    .child("Ny sesjon  ⌘N")
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                            view.new_session(cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ),
+            )
+    }
+}
+
 impl Focusable for TerminalView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -749,14 +819,21 @@ impl Render for TerminalView {
         let bg = hsla(self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video));
         let area = div()
             .flex_1()
-            .h_full()
             .min_w_0()
             .bg(bg)
+            .rounded(px(8.0))
+            .border_1()
+            .border_color(hsla(mix(self.theme.background, self.theme.foreground, 0.13)))
+            .mr(px(INSET))
+            .mb(px(INSET))
+            .when(self.list_hidden, |d| d.ml(px(INSET)))
             .pt(px(PADDING_TOP))
             .px(px(PADDING_SIDE))
             .pb(px(PADDING_BOTTOM));
         let area = if let Some(error) = &self.error {
             area.child(error.clone())
+        } else if self.id.is_none() && !self.choosing {
+            area.child(self.empty(cx))
         } else {
             area.when(self.link.is_some(), |d| d.cursor_pointer())
                 .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, w, cx| {
@@ -810,8 +887,17 @@ impl Render for TerminalView {
                 }
             }))
             .relative()
-            .child(agents::render(self, cx))
-            .child(area)
+            .flex_col()
+            .child(topbar::render(self, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .bg(hsla(mix(self.theme.surround, self.theme.background, 0.5)))
+                    .when(!self.list_hidden, |d| d.child(agents::render(self, cx)))
+                    .child(area),
+            )
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
     }
 }

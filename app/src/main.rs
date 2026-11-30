@@ -8,6 +8,7 @@ mod links;
 mod picker;
 mod terminal;
 mod theme;
+mod topbar;
 
 use gpui::{
     App, AppContext, Application, Bounds, Focusable, SharedString, TitlebarOptions, WindowBounds,
@@ -36,7 +37,7 @@ fn main() {
         }
     };
 
-    Application::new().run(move |cx: &mut App| {
+    Application::new().with_assets(topbar::Icons).run(move |cx: &mut App| {
         // `resolve_font` falls back without saying so, so the name is checked first.
         let wanted = std::env::var("NERDR_FONT").unwrap_or_else(|_| FONT.into());
         let family: SharedString = if cx.text_system().all_font_names().contains(&wanted) {
