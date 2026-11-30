@@ -141,6 +141,7 @@ struct Look {
     dim: Hsla,
     panel: Hsla,
     selected: Hsla,
+    hovered: Hsla,
     ask: Hsla,
     done: Hsla,
     busy: Hsla,
@@ -152,6 +153,7 @@ impl Look {
             dim: hsla(mix(theme.foreground, theme.background, 0.45)),
             panel: hsla(mix(theme.surround, theme.background, 0.5)),
             selected: hsla(mix(theme.background, theme.foreground, 0.1)),
+            hovered: hsla(mix(theme.background, theme.foreground, 0.05)),
             ask: hsla(theme.accent),
             done: hsla(theme.ansi[2]),
             busy: hsla(theme.ansi[4]),
@@ -188,8 +190,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
     for c in &view.terminals {
         let id = c.id.clone();
+        let current = view.current() == Some(c.id.as_str());
         let item = card_view(c, &look, now)
-            .when(view.current() == Some(c.id.as_str()), |d| d.bg(look.selected))
+            .when(current, |d| d.bg(look.selected))
+            .when(!current, |d| d.hover(|s| s.bg(look.hovered)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _: &MouseDownEvent, window, cx| {
