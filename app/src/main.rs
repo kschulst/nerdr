@@ -43,7 +43,7 @@ fn main() {
             eprintln!("nerdr-app: font {wanted:?} is not installed, using {FALLBACK_FONT}");
             FALLBACK_FONT.into()
         };
-        let bounds = Bounds::centered(None, size(px(1230.0), px(700.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1310.0), px(720.0)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {

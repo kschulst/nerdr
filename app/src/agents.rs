@@ -1,69 +1,159 @@
-use gpui::{Context, MouseButton, MouseDownEvent, div, prelude::*, px};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use gpui::{
+    Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px,
+};
 use nerdr_core_protocol::terminal::ListResult;
-use nerdr_kjerne::register::Tilstand;
+use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
 
 use crate::terminal::{PADDING_TOP, TerminalView};
 use crate::theme::{Theme, hsla, mix};
 
-pub const WIDTH: f32 = 230.0;
+pub const WIDTH: f32 = 310.0;
+const UI_FONT: &str = ".SystemUIFont";
 
-/// The exited terminals, and the running ones in the order the list shows them: by
-/// session, then oldest first.
-pub fn from_list(list: ListResult) -> (Vec<Terminal>, Vec<Terminal>) {
+/// What a card shows, worked out once per list instead of on every frame.
+pub struct Card {
+    pub id: String,
+    title: String,
+    /// `None` when the terminal is not a Claude.
+    merke: Option<Merke>,
+    /// Claudes you have seen, and terminals that are not Claudes. The one you are in is
+    /// never idle.
+    idle: bool,
+    since: u64,
+    project: String,
+    branch: Option<String>,
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The exited terminals, and cards for the running ones in the order the list shows
+/// them: the active ones first and the idle ones under, as in the TUI, with the one
+/// that changed last on top.
+pub fn from_list(list: ListResult, current: Option<&str>) -> (Vec<Terminal>, Vec<Card>) {
     let mut all: Vec<Terminal> = list.terminals.iter().map(|t| terminaler::fra_kjernen(t, &list.sessions)).collect();
     let session = |t: &Terminal| t.sesjon.trim_start_matches('s').parse::<u64>().unwrap_or(u64::MAX);
     all.sort_by_key(|t| (session(t), terminaler::nummer(&t.id)));
-    all.into_iter().partition(|t| t.avsluttet.is_some())
+    let (exited, running): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| t.avsluttet.is_some());
+    let mut cards: Vec<Card> = running.iter().map(|t| card(t, current == Some(t.id.as_str()))).collect();
+    // Stable, so equal times keep the order above.
+    cards.sort_by(|a, b| a.idle.cmp(&b.idle).then(b.since.cmp(&a.since)));
+    (exited, cards)
 }
 
-fn name(t: &Terminal) -> String {
-    t.oppgave().map_or_else(|| t.fanenavn().to_string(), str::to_string)
+fn card(t: &Terminal, current: bool) -> Card {
+    let claude = t.claude(None);
+    let merke = t.claude.then(|| {
+        if t.starter() {
+            return Merke::Starter;
+        }
+        match Merke::fra(&claude, t.sett.unwrap_or(0)) {
+            // You are looking at it, so it is not unread.
+            Merke::Ulest if current => Merke::Sett,
+            m => m,
+        }
+    });
+    let repo = nerdr_kjerne::git::les(&t.mappe);
+    let folder = || t.mappe.file_name().map_or_else(|| t.mappe.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let status_title = t.status.as_ref().and_then(|s| s.title.clone()).filter(|s| !s.is_empty());
+    Card {
+        id: t.id.clone(),
+        title: task(t).or(status_title).unwrap_or_else(|| t.fanenavn().to_string()),
+        merke,
+        idle: !current && merke.is_none_or(|m| m == Merke::Sett),
+        since: if claude.endret > 0 { claude.endret } else { t.startet },
+        project: repo.as_ref().map_or_else(folder, |r| r.navn.clone()),
+        branch: repo.and_then(|r| r.branch),
+    }
+}
+
+/// A Claude that reports its state to the core titles itself without the spinner in
+/// front, which `oppgave` looks for.
+fn task(t: &Terminal) -> Option<String> {
+    if let Some(o) = t.oppgave() {
+        return Some(o.to_string());
+    }
+    let title = t.tittel.trim();
+    (t.claude && !title.is_empty() && title != t.fanenavn()).then(|| title.to_string())
+}
+
+fn ago(since: u64, now: u64) -> String {
+    let s = now.saturating_sub(since) / 1000;
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m", s / 60),
+        3600..86400 => format!("{}t", s / 3600),
+        _ => format!("{}d", s / 86400),
+    }
+}
+
+fn label(m: Merke) -> &'static str {
+    match m {
+        Merke::Spør => "spør",
+        Merke::Ulest => "ferdig",
+        Merke::Jobber => "jobber",
+        Merke::Starter => "starter",
+        Merke::Sett => "klar",
+    }
+}
+
+struct Look {
+    dim: Hsla,
+    panel: Hsla,
+    selected: Hsla,
+    ask: Hsla,
+    done: Hsla,
+    busy: Hsla,
+}
+
+impl Look {
+    fn new(theme: &Theme) -> Look {
+        Look {
+            dim: hsla(mix(theme.foreground, theme.background, 0.45)),
+            panel: hsla(mix(theme.background, theme.ansi[0], 0.6)),
+            selected: hsla(mix(theme.background, theme.foreground, 0.1)),
+            ask: hsla(theme.cursor),
+            done: hsla(theme.ansi[2]),
+            busy: hsla(theme.ansi[4]),
+        }
+    }
+
+    /// The color of what the card wants from you; nothing when it wants nothing.
+    fn accent(&self, m: Option<Merke>) -> Option<Hsla> {
+        match m? {
+            Merke::Spør => Some(self.ask),
+            Merke::Ulest => Some(self.done),
+            Merke::Jobber => Some(self.busy),
+            Merke::Starter => Some(Hsla { a: 0.5, ..self.busy }),
+            Merke::Sett => None,
+        }
+    }
+}
+
+fn dot(color: Option<Hsla>, size: f32) -> Div {
+    let d = div().flex_none().size(px(size)).rounded_full();
+    match color {
+        Some(c) => d.bg(c),
+        None => d,
+    }
+}
+
+fn line(text: impl Into<SharedString>) -> Div {
+    div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text.into())
 }
 
 pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoElement {
-    let theme: &Theme = view.theme;
-    let dim = hsla(mix(theme.foreground, theme.background, 0.45));
-    let selected_bg = hsla(mix(theme.background, theme.foreground, 0.08));
-    let state_color = |t: &Terminal| match terminaler::tilstand(t.status.as_ref()) {
-        Some(Tilstand::Spør) => Some(hsla(theme.cursor)),
-        Some(Tilstand::Jobber) => Some(hsla(theme.ansi[4])),
-        Some(Tilstand::Klar) if t.claude => Some(hsla(theme.ansi[2])),
-        _ => None,
-    };
-
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(WIDTH))
-        .h_full()
-        .pt(px(PADDING_TOP + 6.0))
-        .px(px(8.0))
-        .gap(px(2.0))
-        .bg(hsla(mix(theme.background, theme.ansi[0], 0.6)));
-    for t in &view.terminals {
-        let id = t.id.clone();
-        let dot = div().flex_none().size(px(7.0)).rounded_full();
-        let dot = match state_color(t) {
-            Some(c) => dot.bg(c),
-            None => dot,
-        };
-        let mut item = div()
-            .flex()
-            .flex_col()
-            .px(px(10.0))
-            .py(px(6.0))
-            .rounded(px(6.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .child(dot)
-                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name(t))),
-            )
-            .child(div().pl(px(14.0)).text_color(dim).text_size(px(11.5)).child(t.sesjonsnavn.clone()))
+    let look = Look::new(view.theme);
+    let now = now_ms();
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(2.0));
+    for c in &view.terminals {
+        let id = c.id.clone();
+        let item = card_view(c, &look, now)
+            .when(view.current() == Some(c.id.as_str()), |d| d.bg(look.selected))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _: &MouseDownEvent, window, cx| {
@@ -72,10 +162,62 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
                     cx.notify();
                 }),
             );
-        if view.current() == Some(t.id.as_str()) {
-            item = item.bg(selected_bg);
-        }
         list = list.child(item);
     }
-    list
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(px(WIDTH))
+        .h_full()
+        .pt(px(PADDING_TOP + 6.0))
+        .bg(look.panel)
+        .font_family(UI_FONT)
+        .text_size(px(13.0))
+        .child(list)
+}
+
+/// The project with the state's color in front, as in the TUI, then the task, and the
+/// branch with the time under it.
+fn card_view(c: &Card, l: &Look, now: u64) -> Div {
+    let accent = l.accent(c.merke);
+    let pill = c.merke.map(|m| {
+        let color = accent.unwrap_or(l.dim);
+        div()
+            .flex_none()
+            .px(px(7.0))
+            .rounded_full()
+            .text_size(px(10.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .bg(Hsla { a: 0.16, ..color })
+            .child(label(m))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .px(px(10.0))
+        .py(px(7.0))
+        .rounded(px(7.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(7.0))
+                .text_size(px(11.5))
+                .child(dot(Some(accent.unwrap_or(l.dim)), 7.0))
+                .child(line(c.project.clone()).flex_1().text_color(l.dim).font_weight(FontWeight::MEDIUM))
+                .children(pill),
+        )
+        .child(div().font_weight(FontWeight::MEDIUM).child(c.title.clone()))
+        .child(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .text_color(l.dim)
+                .text_size(px(11.5))
+                .child(line(c.branch.clone().map(|b| format!("⎇ {b}")).unwrap_or_default()).flex_1())
+                .child(div().flex_none().child(ago(c.since, now))),
+        )
 }

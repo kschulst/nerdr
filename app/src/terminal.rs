@@ -13,10 +13,10 @@ use nerdr_core_protocol::display::{CellPx, DisplaySetParams};
 use nerdr_core_protocol::input::{InputEvent, InputParams, MouseAction, MouseEvent};
 use nerdr_core_protocol::methods::{
     DisplaySet, EventsSubscribe, Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList,
-    TerminalResize, TerminalStart, TerminalStop,
+    TerminalLabel, TerminalResize, TerminalStart, TerminalStop,
 };
 use nerdr_core_protocol::screen::{Row, Screen, ScreenParams, Style, Underline};
-use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, ResizeParams, Role, StartParams, Terminal};
+use nerdr_core_protocol::terminal::{AttachParams, IdParams, LabelParams, ListResult, ResizeParams, Role, StartParams, Terminal};
 use nerdr_kjerne::kobling::Melding;
 
 use crate::agents;
@@ -123,7 +123,7 @@ pub struct TerminalView {
     pub metrics: Metrics,
     pub theme: &'static Theme,
     id: Option<String>,
-    pub terminals: Vec<nerdr_kjerne::terminaler::Terminal>,
+    pub terminals: Vec<agents::Card>,
     listing: bool,
     list_stale: bool,
     /// Our terminal is gone, so the next list picks another.
@@ -138,6 +138,7 @@ pub struct TerminalView {
     pub marked: Option<String>,
     glide: Glide,
     _messages: gpui::Task<()>,
+    _tick: gpui::Task<()>,
 }
 
 impl TerminalView {
@@ -180,6 +181,13 @@ impl TerminalView {
             error: None,
             marked: None,
             glide: Glide { from: Point::default(), to: Point::default(), since: Instant::now() },
+            // The cards say how long ago things happened.
+            _tick: cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }),
             _messages: cx.spawn_in(window, async move |this, cx| {
                 let mut messages = messages;
                 while let Some(batch) = messages.next().await {
@@ -247,14 +255,22 @@ impl TerminalView {
             return;
         }
         if let Some(old) = self.id.take().filter(|_| self.attached) {
+            self.mark_seen(&old);
             self.core.call::<TerminalDetach>(IdParams { id: old }, None);
         }
+        self.mark_seen(&id);
         self.screen = Screen::default();
         self.cache.clear();
         self.attached = false;
         self.sent_size = None;
         self.marked = None;
         self.attach(id);
+    }
+
+    /// The same label the TUI sets, so both agree on what you have seen.
+    fn mark_seen(&mut self, id: &str) {
+        let set = [(nerdr_kjerne::terminaler::SETT.to_string(), agents::now_ms().to_string())].into();
+        self.core.call::<TerminalLabel>(LabelParams { id: id.to_string(), set, remove: Vec::new() }, None);
     }
 
     fn attach(&mut self, id: String) {
@@ -292,7 +308,7 @@ impl TerminalView {
                     (Some(Pending::List), reply) => {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
-                            let (exited, running) = agents::from_list(list);
+                            let (exited, running) = agents::from_list(list, self.id.as_deref());
                             for t in exited.into_iter().filter(|t| t.fra_nerdr) {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
                             }
