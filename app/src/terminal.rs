@@ -36,7 +36,7 @@ pub const PADDING_TOP: f32 = 8.0;
 pub const PADDING_SIDE: f32 = 14.0;
 pub const PADDING_BOTTOM: f32 = 10.0;
 /// Between the terminal's frame and the edges of the window and the list.
-const INSET: f32 = 8.0;
+const INSET: f32 = 10.0;
 
 pub struct Metrics {
     pub regular: Font,
@@ -821,7 +821,7 @@ impl Render for TerminalView {
             .flex_1()
             .min_w_0()
             .bg(bg)
-            .rounded(px(8.0))
+            .rounded(px(12.0))
             .border_1()
             .border_color(hsla(mix(self.theme.background, self.theme.foreground, 0.13)))
             .mr(px(INSET))

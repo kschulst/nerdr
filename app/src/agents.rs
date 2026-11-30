@@ -23,6 +23,9 @@ pub struct Card {
     merke: Option<Merke>,
     /// Claudes you have seen, and terminals that are not Claudes.
     idle: bool,
+    /// The group the card is listed in, which for the pinned card is the one it had
+    /// when you went in.
+    listed_idle: bool,
     since: u64,
     project: String,
     branch: Option<String>,
@@ -73,6 +76,9 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
         let (a, b) = (place(a), place(b));
         a.idle.cmp(&b.idle).then(b.since.cmp(&a.since))
     });
+    for c in &mut cards {
+        c.listed_idle = place(c).idle;
+    }
     (exited, cards)
 }
 
@@ -96,6 +102,7 @@ fn card(t: &Terminal, current: bool) -> Card {
         title: task(t).or(status_title).unwrap_or_else(|| t.fanenavn().to_string()),
         merke,
         idle: merke.is_none_or(|m| m == Merke::Sett),
+        listed_idle: false,
         since: if claude.endret > 0 { claude.endret } else { t.startet },
         project: repo.as_ref().map_or_else(folder, |r| r.navn.clone()),
         branch: repo.and_then(|r| r.branch),
@@ -191,10 +198,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
     let mut shown: Option<bool> = None;
     for c in &view.terminals {
-        if shown != Some(c.idle) {
-            let count = view.terminals.iter().filter(|o| o.idle == c.idle).count();
-            list = list.child(heading(if c.idle { "Ledige" } else { "Aktive" }, count, &look, shown.is_some()));
-            shown = Some(c.idle);
+        if shown != Some(c.listed_idle) {
+            let count = view.terminals.iter().filter(|o| o.listed_idle == c.listed_idle).count();
+            list = list.child(heading(if c.listed_idle { "Ledige" } else { "Aktive" }, count, &look, shown.is_some()));
+            shown = Some(c.listed_idle);
         }
         let id = c.id.clone();
         let current = view.current() == Some(c.id.as_str());
