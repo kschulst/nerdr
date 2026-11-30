@@ -25,15 +25,7 @@ pub struct Navnefelt {
     pub feil: Option<String>,
 }
 
-/// Søket, det valgte treffet og hvor langt lista er rullet, i handlingene og
-/// velgeren.
-#[derive(Default)]
-pub struct Søkefelt {
-    pub søk: String,
-    pub valgt: usize,
-    /// Første treff som vises.
-    pub rull: usize,
-}
+pub use nerdr_kjerne::ny::Søkefelt;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Søketast {
@@ -47,51 +39,39 @@ pub enum Søketast {
     Ubrukt,
 }
 
-impl Søkefelt {
-    pub fn skriv(&mut self, tekst: &str) {
-        self.søk.extend(tekst.chars().filter(|c| !c.is_control()));
-        self.valgt = 0;
-    }
-
-    pub fn flytt(&mut self, steg: isize, antall: usize) {
-        let siste = antall.saturating_sub(1) as isize;
-        self.valgt = (self.valgt as isize + steg).clamp(0, siste) as usize;
-    }
-
-    /// `side` er antall rader en sidetast flytter, og `antall` treffene søket har.
-    fn tast(&mut self, k: KeyEvent, side: isize, antall: usize) -> Søketast {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let flytt = |felt: &mut Søkefelt, steg| {
-            felt.flytt(steg, antall);
-            Søketast::Flyttet
-        };
-        match k.code {
-            KeyCode::Esc => Søketast::Lukk,
-            KeyCode::Char('c') if ctrl => Søketast::Lukk,
-            KeyCode::Enter => Søketast::Velg,
-            KeyCode::Char('r') if ctrl => Søketast::Bytt,
-            KeyCode::PageUp => flytt(self, -side),
-            KeyCode::PageDown => flytt(self, side),
-            KeyCode::Up => flytt(self, -1),
-            KeyCode::Char('p' | 'k') if ctrl => flytt(self, -1),
-            KeyCode::Down => flytt(self, 1),
-            KeyCode::Char('n' | 'j') if ctrl => flytt(self, 1),
-            KeyCode::Char('u') if ctrl => {
-                self.søk.clear();
-                self.valgt = 0;
-                Søketast::Endret
-            }
-            KeyCode::Backspace => {
-                self.søk.pop();
-                self.valgt = 0;
-                Søketast::Endret
-            }
-            KeyCode::Char(c) if !ctrl => {
-                self.skriv(c.encode_utf8(&mut [0; 4]));
-                Søketast::Endret
-            }
-            _ => Søketast::Ubrukt,
+/// `side` er antall rader en sidetast flytter, og `antall` treffene søket har.
+fn felttast(felt: &mut Søkefelt, k: KeyEvent, side: isize, antall: usize) -> Søketast {
+    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    let flytt = |felt: &mut Søkefelt, steg| {
+        felt.flytt(steg, antall);
+        Søketast::Flyttet
+    };
+    match k.code {
+        KeyCode::Esc => Søketast::Lukk,
+        KeyCode::Char('c') if ctrl => Søketast::Lukk,
+        KeyCode::Enter => Søketast::Velg,
+        KeyCode::Char('r') if ctrl => Søketast::Bytt,
+        KeyCode::PageUp => flytt(felt, -side),
+        KeyCode::PageDown => flytt(felt, side),
+        KeyCode::Up => flytt(felt, -1),
+        KeyCode::Char('p' | 'k') if ctrl => flytt(felt, -1),
+        KeyCode::Down => flytt(felt, 1),
+        KeyCode::Char('n' | 'j') if ctrl => flytt(felt, 1),
+        KeyCode::Char('u') if ctrl => {
+            felt.søk.clear();
+            felt.valgt = 0;
+            Søketast::Endret
         }
+        KeyCode::Backspace => {
+            felt.søk.pop();
+            felt.valgt = 0;
+            Søketast::Endret
+        }
+        KeyCode::Char(c) if !ctrl => {
+            felt.skriv(c.encode_utf8(&mut [0; 4]));
+            Søketast::Endret
+        }
+        _ => Søketast::Ubrukt,
     }
 }
 
@@ -125,7 +105,7 @@ impl Popup {
     pub fn søketast(&mut self, k: KeyEvent, side: isize) -> Søketast {
         let antall = self.antall_treff();
         let Some(felt) = self.felt() else { return Søketast::Ubrukt };
-        let tast = felt.tast(k, side, antall);
+        let tast = felttast(felt, k, side, antall);
         match (tast, &mut *self) {
             (Søketast::Endret, _) => self.søket_endret(),
             (Søketast::Bytt, Popup::Velger(v)) => v.bytt(),
@@ -155,7 +135,7 @@ mod tester {
     use super::*;
 
     fn tast(felt: &mut Søkefelt, kode: KeyCode, mods: KeyModifiers) -> Søketast {
-        felt.tast(KeyEvent::new(kode, mods), 5, 10)
+        felttast(felt, KeyEvent::new(kode, mods), 5, 10)
     }
 
     #[test]

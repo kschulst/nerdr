@@ -15,6 +15,18 @@ så du ikke treffer Claude-ene dine. Åpne den samme terminalen i TUI-en med
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 `cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`.
 
+## Taster
+
+Midlertidige, til prefikstastene fra TUI-en kommer.
+
+| Tast | |
+|---|---|
+| Cmd+N | ny Claude i en mappe |
+| Cmd+R | fortsett en tidligere samtale |
+| Cmd+T | nytt skall i mappa og sesjonen du står i |
+| Cmd+↑ / Cmd+↓ | kortet over eller under |
+| Cmd+1–9 | kort nummer 1–9 |
+
 `NERDR_FONT` og `NERDR_FONT_SIZE` overstyrer JetBrains Mono NL 13.
 
 ## Filene
@@ -26,5 +38,7 @@ Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 - `element.rs`: tegningen (bakgrunner, rammetegn, tekst, markør) og IME.
 - `grid.rs`: deler en rad i biter som formes hver for seg på riktig kolonne.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
+- `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `kjerne::ny`, det
+  samme som i TUI-en.
 - `keys.rs`: fra GPUI-tastetrykk til `terminal.input`.
 - `theme.rs`: fargene og oppslag av SGR-stiler.

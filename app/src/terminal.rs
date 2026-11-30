@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use nerdr_core_protocol::methods::{
 use nerdr_core_protocol::screen::{Row, Screen, ScreenParams, Style, Underline};
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, LabelParams, ListResult, ResizeParams, Role, StartParams, Terminal};
 use nerdr_kjerne::kobling::Melding;
+use nerdr_kjerne::{ny, start};
 
 use crate::agents;
 use crate::core::{Core, Pending};
@@ -25,6 +27,7 @@ use crate::element::TerminalElement;
 use crate::glyphs::Glyph;
 use crate::grid::{self, Piece};
 use crate::keys::{self, Action};
+use crate::picker;
 use crate::theme::{NERDR, Theme, hsla};
 
 pub const PADDING_TOP: f32 = 34.0;
@@ -117,6 +120,8 @@ pub struct TerminalView {
     title: String,
     error: Option<String>,
     pub marked: Option<String>,
+    pub picker: Option<nerdr_kjerne::ny::Velger>,
+    _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
 }
@@ -161,6 +166,8 @@ impl TerminalView {
             title: String::new(),
             error: None,
             marked: None,
+            picker: None,
+            _picker_reader: None,
             // The cards say how long ago things happened.
             _tick: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
@@ -182,21 +189,8 @@ impl TerminalView {
         match target {
             Target::Existing(id) => view.attach(id),
             Target::New => {
-                let (cols, rows) = view.fits(window.viewport_size());
                 let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
-                view.core.call::<TerminalStart>(
-                    StartParams {
-                        command: nerdr_kjerne::start::skallkommando(),
-                        cwd,
-                        cols: Some(cols),
-                        rows: Some(rows),
-                        env: Some(nerdr_kjerne::start::miljø()),
-                        labels: [(nerdr_kjerne::terminaler::STARTET.to_string(), "1".to_string())].into(),
-                        ..StartParams::default()
-                    },
-                    Some(Pending::Start),
-                );
-                view.sent_size = Some((cols, rows));
+                view.start_shell(cwd, None, window);
             }
         }
         cx.observe_window_activation(window, |view, window, cx| {
@@ -205,6 +199,123 @@ impl TerminalView {
         })
         .detach();
         view
+    }
+
+    fn start(&mut self, params: StartParams, window: &Window) {
+        let (cols, rows) = self.fits(window.viewport_size());
+        let params = StartParams { cols: Some(cols), rows: Some(rows), env: Some(start::miljø()), ..params };
+        self.core.call::<TerminalStart>(params, Some(Pending::Start));
+    }
+
+    fn start_shell(&mut self, cwd: String, session: Option<String>, window: &Window) {
+        let params =
+            StartParams { command: start::skallkommando(), cwd, labels: start::etiketter(false), session, ..StartParams::default() };
+        self.start(params, window);
+    }
+
+    /// The folders under `NERDR_MAPPER` take seconds to read, so the picker opens at
+    /// once and gets them as they are read.
+    fn open_picker(&mut self, resume: bool, cx: &mut Context<Self>) {
+        let velger = ny::Velger::ny(resume, &nerdr_kjerne::konfigkatalog().join("projects"), &HashSet::new());
+        if resume {
+            self._picker_reader = None;
+            self.picker = Some(velger);
+            return;
+        }
+        let (roots, stop) = (velger.røtter(), velger.stopp());
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        std::thread::spawn(move || {
+            ny::les_mapper(&roots, &home, &stop, |folders, done| {
+                let _ = tx.unbounded_send((folders, done));
+            });
+        });
+        self._picker_reader = Some(cx.spawn(async move |this, cx| {
+            while let Some((folders, done)) = rx.next().await {
+                let alive = this.update(cx, |view, cx| {
+                    if let Some(p) = &mut view.picker {
+                        p.legg_til(folders, done);
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        }));
+        self.picker = Some(velger);
+    }
+
+    /// Starts a Claude in the folder, or resumes the conversation, at hit `i`.
+    pub fn pick(&mut self, i: usize, window: &mut Window) {
+        let Some(p) = &mut self.picker else { return };
+        p.felt.valgt = i;
+        let Some((folder, conversation)) = p.valgt().map(|k| (k.mappe.clone(), k.samtale.clone())) else { return };
+        self.picker = None;
+        let params = StartParams {
+            command: start::kommando(start::Valg { samtale: conversation.as_deref(), ..start::Valg::default() }),
+            cwd: folder.display().to_string(),
+            labels: start::etiketter(true),
+            session_name: Some(start::sesjonsnavn(&folder)),
+            ..StartParams::default()
+        };
+        self.start(params, window);
+    }
+
+    fn picker_key(&mut self, k: &gpui::Keystroke, window: &mut Window) {
+        let Some(p) = &mut self.picker else { return };
+        let ctrl = k.modifiers.control;
+        let n = p.antall_treff();
+        match (k.key.as_str(), ctrl) {
+            ("escape", _) | ("c", true) => self.picker = None,
+            ("enter", _) => {
+                let i = p.felt.valgt;
+                self.pick(i, window);
+            }
+            ("up", _) | ("k" | "p", true) => p.felt.flytt(-1, n),
+            ("down", _) | ("j" | "n", true) => p.felt.flytt(1, n),
+            ("backspace", _) => {
+                p.felt.søk.pop();
+                p.felt.valgt = 0;
+                p.finn_treff();
+            }
+            ("u", true) => {
+                p.felt.søk.clear();
+                p.felt.valgt = 0;
+                p.finn_treff();
+            }
+            (_, false) if !k.modifiers.platform && !k.modifiers.alt => {
+                if let Some(text) = &k.key_char {
+                    p.felt.skriv(text);
+                    p.finn_treff();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Temporary keys until the prefix keys come.
+    fn command_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.terminals.iter().position(|c| self.id.as_deref() == Some(c.id.as_str()));
+        let target = match key {
+            "n" | "r" => {
+                self.open_picker(key == "r", cx);
+                None
+            }
+            "up" => at.map_or(Some(0), |i| i.checked_sub(1)),
+            "down" => Some(at.map_or(0, |i| i + 1)),
+            "t" => {
+                if let Some(c) = at.map(|i| &self.terminals[i]) {
+                    self.start_shell(c.folder.display().to_string(), Some(c.session.clone()), window);
+                }
+                None
+            }
+            _ => key.parse::<usize>().ok().filter(|n| (1..=9).contains(n)).map(|n| n - 1),
+        };
+        if let Some(c) = target.and_then(|i| self.terminals.get(i)) {
+            self.switch_to(c.id.clone(), window);
+            cx.notify();
+        }
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
@@ -273,7 +384,7 @@ impl TerminalView {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
                         Ok(t) => {
                             self.set_title(&t.title, window);
-                            self.attach(t.id);
+                            self.switch_to(t.id, window);
                         }
                         Err(e) => self.error = Some(format!("Unexpected reply to terminal.start: {e}")),
                     },
@@ -494,9 +605,16 @@ impl TerminalView {
                 "v" => self.paste(cx),
                 "q" => cx.quit(),
                 "w" => window.remove_window(),
-                _ => {}
+                key => self.command_key(key, window, cx),
             }
             cx.stop_propagation();
+            return;
+        }
+        // Typing goes to the search, not through the platform's text input.
+        if self.picker.is_some() {
+            self.picker_key(k, window);
+            cx.stop_propagation();
+            cx.notify();
             return;
         }
         match keys::translate(k, e.is_held) {
@@ -617,8 +735,10 @@ impl Render for TerminalView {
             .text_size(self.metrics.size)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
+            .relative()
             .child(agents::render(self, cx))
             .child(area)
+            .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
     }
 }
 

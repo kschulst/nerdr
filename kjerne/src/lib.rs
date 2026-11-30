@@ -9,9 +9,11 @@ use std::path::PathBuf;
 pub mod git;
 pub mod kobling;
 pub mod merke;
+pub mod ny;
 pub mod register;
 pub mod samtaler;
 pub mod start;
+pub mod tekst;
 pub mod terminaler;
 
 /// Samme katalog som Claude Code bruker: `$CLAUDE_CONFIG_DIR`, ellers `~/.claude`.

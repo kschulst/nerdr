@@ -7,6 +7,8 @@ pub struct Theme {
     pub background: Rgb,
     /// Around the terminal, darker so the terminal stands out from the app.
     pub surround: Rgb,
+    /// The orange of nerdr, as in the TUI: what waits for you, and search hits.
+    pub accent: Rgb,
     pub cursor: Rgb,
     pub ansi: [Rgb; 16],
 }
@@ -23,6 +25,7 @@ pub const NERDR: Theme = Theme {
     foreground: hex(0xd4d6de),
     background: hex(0x15161c),
     surround: hex(0x0d0e12),
+    accent: hex(0xd97757),
     cursor: hex(0xf0b86e),
     ansi: [
         hex(0x22232c),

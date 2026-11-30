@@ -27,6 +27,8 @@ pub struct Card {
     since: u64,
     project: String,
     branch: Option<String>,
+    pub folder: std::path::PathBuf,
+    pub session: String,
 }
 
 #[derive(Clone, Copy)]
@@ -98,6 +100,8 @@ fn card(t: &Terminal, current: bool) -> Card {
         since: if claude.endret > 0 { claude.endret } else { t.startet },
         project: repo.as_ref().map_or_else(folder, |r| r.navn.clone()),
         branch: repo.and_then(|r| r.branch),
+        folder: t.mappe.clone(),
+        session: t.sesjon.clone(),
     }
 }
 
@@ -146,7 +150,7 @@ impl Look {
             dim: hsla(mix(theme.foreground, theme.background, 0.45)),
             panel: hsla(theme.surround),
             selected: hsla(mix(theme.background, theme.foreground, 0.1)),
-            ask: hsla(theme.cursor),
+            ask: hsla(theme.accent),
             done: hsla(theme.ansi[2]),
             busy: hsla(theme.ansi[4]),
         }
