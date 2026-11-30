@@ -150,7 +150,7 @@ impl Look {
     fn new(theme: &Theme) -> Look {
         Look {
             dim: hsla(mix(theme.foreground, theme.background, 0.45)),
-            panel: hsla(theme.surround),
+            panel: hsla(mix(theme.surround, theme.background, 0.5)),
             selected: hsla(mix(theme.background, theme.foreground, 0.1)),
             ask: hsla(theme.accent),
             done: hsla(theme.ansi[2]),
@@ -185,7 +185,7 @@ fn line(text: impl Into<SharedString>) -> Div {
 pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view.theme);
     let now = now_ms();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(2.0));
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
     for c in &view.terminals {
         let id = c.id.clone();
         let item = card_view(c, &look, now)
@@ -277,7 +277,6 @@ fn card_view(c: &Card, l: &Look, now: u64) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(2.0))
         .px(px(10.0))
         .py(px(7.0))
         .rounded(px(7.0))
@@ -287,17 +286,19 @@ fn card_view(c: &Card, l: &Look, now: u64) -> Div {
                 .items_center()
                 .gap(px(7.0))
                 .text_size(px(11.5))
+                .line_height(px(17.0))
                 .child(dot(Some(accent.unwrap_or(l.dim)), 7.0))
                 .child(line(c.project.clone()).flex_1().text_color(l.dim).font_weight(FontWeight::MEDIUM))
                 .children(pill),
         )
-        .child(div().font_weight(FontWeight::MEDIUM).child(c.title.clone()))
+        .child(div().font_weight(FontWeight::MEDIUM).line_height(px(20.0)).child(c.title.clone()))
         .child(
             div()
                 .flex()
                 .gap(px(8.0))
                 .text_color(l.dim)
                 .text_size(px(11.5))
+                .line_height(px(17.0))
                 .child(line(c.branch.clone().map(|b| format!("⎇ {b}")).unwrap_or_default()).flex_1())
                 .child(div().flex_none().child(ago(c.since, now))),
         )
