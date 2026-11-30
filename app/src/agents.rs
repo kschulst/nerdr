@@ -19,12 +19,23 @@ pub struct Card {
     title: String,
     /// `None` when the terminal is not a Claude.
     merke: Option<Merke>,
-    /// Claudes you have seen, and terminals that are not Claudes. The one you are in is
-    /// never idle.
+    /// Claudes you have seen, and terminals that are not Claudes.
     idle: bool,
     since: u64,
     project: String,
     branch: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Place {
+    idle: bool,
+    since: u64,
+}
+
+impl Card {
+    pub fn place(&self) -> Place {
+        Place { idle: self.idle, since: self.since }
+    }
 }
 
 pub fn now_ms() -> u64 {
@@ -34,14 +45,30 @@ pub fn now_ms() -> u64 {
 /// The exited terminals, and cards for the running ones in the order the list shows
 /// them: the active ones first and the idle ones under, as in the TUI, with the one
 /// that changed last on top.
-pub fn from_list(list: ListResult, current: Option<&str>) -> (Vec<Terminal>, Vec<Card>) {
+///
+/// The one you are in keeps the place it had when you went in, as in the TUI, so it
+/// does not move while you work in it. `pinned` is that place.
+pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(String, Place)>) -> (Vec<Terminal>, Vec<Card>) {
     let mut all: Vec<Terminal> = list.terminals.iter().map(|t| terminaler::fra_kjernen(t, &list.sessions)).collect();
     let session = |t: &Terminal| t.sesjon.trim_start_matches('s').parse::<u64>().unwrap_or(u64::MAX);
     all.sort_by_key(|t| (session(t), terminaler::nummer(&t.id)));
     let (exited, running): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| t.avsluttet.is_some());
     let mut cards: Vec<Card> = running.iter().map(|t| card(t, current == Some(t.id.as_str()))).collect();
     // Stable, so equal times keep the order above.
-    cards.sort_by(|a, b| a.idle.cmp(&b.idle).then(b.since.cmp(&a.since)));
+    if let Some(c) = cards.iter().find(|c| current == Some(c.id.as_str()))
+        && pinned.as_ref().is_none_or(|(id, _)| *id != c.id)
+    {
+        *pinned = Some((c.id.clone(), c.place()));
+    }
+    let pinned = &*pinned;
+    let place = |c: &Card| match pinned {
+        Some((id, p)) if *id == c.id => *p,
+        _ => c.place(),
+    };
+    cards.sort_by(|a, b| {
+        let (a, b) = (place(a), place(b));
+        a.idle.cmp(&b.idle).then(b.since.cmp(&a.since))
+    });
     (exited, cards)
 }
 
@@ -64,7 +91,7 @@ fn card(t: &Terminal, current: bool) -> Card {
         id: t.id.clone(),
         title: task(t).or(status_title).unwrap_or_else(|| t.fanenavn().to_string()),
         merke,
-        idle: !current && merke.is_none_or(|m| m == Merke::Sett),
+        idle: merke.is_none_or(|m| m == Merke::Sett),
         since: if claude.endret > 0 { claude.endret } else { t.startet },
         project: repo.as_ref().map_or_else(folder, |r| r.navn.clone()),
         branch: repo.and_then(|r| r.branch),
@@ -114,7 +141,7 @@ impl Look {
     fn new(theme: &Theme) -> Look {
         Look {
             dim: hsla(mix(theme.foreground, theme.background, 0.45)),
-            panel: hsla(mix(theme.background, theme.ansi[0], 0.6)),
+            panel: hsla(theme.surround),
             selected: hsla(mix(theme.background, theme.foreground, 0.1)),
             ask: hsla(theme.cursor),
             done: hsla(theme.ansi[2]),

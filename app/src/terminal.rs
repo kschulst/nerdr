@@ -30,6 +30,7 @@ use crate::theme::{NERDR, Theme, hsla};
 pub const PADDING_TOP: f32 = 34.0;
 pub const PADDING_SIDE: f32 = 14.0;
 pub const PADDING_BOTTOM: f32 = 10.0;
+
 const GLIDE: Duration = Duration::from_millis(80);
 
 pub struct Metrics {
@@ -124,6 +125,7 @@ pub struct TerminalView {
     pub theme: &'static Theme,
     id: Option<String>,
     pub terminals: Vec<agents::Card>,
+    pinned: Option<(String, agents::Place)>,
     listing: bool,
     list_stale: bool,
     /// Our terminal is gone, so the next list picks another.
@@ -169,6 +171,7 @@ impl TerminalView {
             theme,
             id: None,
             terminals: Vec::new(),
+            pinned: None,
             listing: false,
             list_stale: false,
             orphan: false,
@@ -259,6 +262,8 @@ impl TerminalView {
             self.core.call::<TerminalDetach>(IdParams { id: old }, None);
         }
         self.mark_seen(&id);
+        // The place it has now, before going in marks it as seen.
+        self.pinned = self.terminals.iter().find(|c| c.id == id).map(|c| (id.clone(), c.place()));
         self.screen = Screen::default();
         self.cache.clear();
         self.attached = false;
@@ -308,7 +313,7 @@ impl TerminalView {
                     (Some(Pending::List), reply) => {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
-                            let (exited, running) = agents::from_list(list, self.id.as_deref());
+                            let (exited, running) = agents::from_list(list, self.id.as_deref(), &mut self.pinned);
                             for t in exited.into_iter().filter(|t| t.fra_nerdr) {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
                             }
@@ -611,7 +616,14 @@ impl Focusable for TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bg = hsla(self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video));
-        let area = div().flex_1().h_full().min_w_0().pt(px(PADDING_TOP)).px(px(PADDING_SIDE)).pb(px(PADDING_BOTTOM));
+        let area = div()
+            .flex_1()
+            .h_full()
+            .min_w_0()
+            .bg(bg)
+            .pt(px(PADDING_TOP))
+            .px(px(PADDING_SIDE))
+            .pb(px(PADDING_BOTTOM));
         let area = if let Some(error) = &self.error {
             area.child(error.clone())
         } else {
@@ -634,7 +646,7 @@ impl Render for TerminalView {
         div()
             .flex()
             .size_full()
-            .bg(bg)
+            .bg(hsla(self.theme.surround))
             .text_color(hsla(self.theme.foreground))
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)
