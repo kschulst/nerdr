@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
@@ -12,6 +13,8 @@ use crate::theme::{Theme, hsla, mix};
 
 pub const WIDTH: f32 = 310.0;
 const UI_FONT: &str = ".SystemUIFont";
+/// Clears the traffic lights at `traffic_light_position` in main.rs.
+const BUILD_TAG_LEFT: f32 = 78.0;
 
 /// What a card shows, worked out once per list instead of on every frame.
 pub struct Card {
@@ -197,11 +200,38 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         .flex_none()
         .w(px(WIDTH))
         .h_full()
-        .pt(px(PADDING_TOP + 6.0))
         .bg(look.panel)
         .font_family(UI_FONT)
         .text_size(px(13.0))
-        .child(list)
+        .child(div().flex().items_center().h(px(PADDING_TOP)).pl(px(BUILD_TAG_LEFT)).child(build_tag(&look)))
+        .child(list.pt(px(6.0)))
+}
+
+/// Several builds of the app from different worktrees can run at once, and a debug build
+/// is slow enough to be mistaken for a bug.
+fn build_tag(l: &Look) -> Div {
+    static TEXT: OnceLock<String> = OnceLock::new();
+    let text = TEXT.get_or_init(|| {
+        let branch = std::env::current_exe()
+            .ok()
+            .and_then(|exe| nerdr_kjerne::git::les(exe.parent()?))
+            .and_then(|r| r.branch);
+        let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+        [Some(env!("CARGO_PKG_VERSION").to_string()), branch, Some(profile.to_string())]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+    });
+    let color = if cfg!(debug_assertions) { l.ask } else { l.dim };
+    div()
+        .px(px(7.0))
+        .rounded_full()
+        .text_size(px(10.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .bg(Hsla { a: 0.12, ..color })
+        .child(text.clone())
 }
 
 /// The project with the state's color in front, as in the TUI, then the task, and the

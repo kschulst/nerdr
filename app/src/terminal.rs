@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -30,8 +30,6 @@ use crate::theme::{NERDR, Theme, hsla};
 pub const PADDING_TOP: f32 = 34.0;
 pub const PADDING_SIDE: f32 = 14.0;
 pub const PADDING_BOTTOM: f32 = 10.0;
-
-const GLIDE: Duration = Duration::from_millis(80);
 
 pub struct Metrics {
     pub regular: Font,
@@ -85,7 +83,6 @@ pub struct RowPaint {
 
 pub struct CursorPaint {
     pub at: Point<f32>,
-    pub settled: bool,
     pub shape: nerdr_core_protocol::screen::CursorShape,
     pub under: Option<(ShapedLine, usize)>,
 }
@@ -98,24 +95,6 @@ pub struct Frame {
     pub cursor_color: gpui::Hsla,
     pub cell: Size<Pixels>,
     pub focused: bool,
-}
-
-struct Glide {
-    from: Point<f32>,
-    to: Point<f32>,
-    since: Instant,
-}
-
-impl Glide {
-    fn at(&self) -> (Point<f32>, bool) {
-        let t = (self.since.elapsed().as_secs_f32() / GLIDE.as_secs_f32()).min(1.0);
-        let e = 1.0 - (1.0 - t).powi(3);
-        let p = Point {
-            x: self.from.x + (self.to.x - self.from.x) * e,
-            y: self.from.y + (self.to.y - self.from.y) * e,
-        };
-        (p, t >= 1.0)
-    }
 }
 
 pub struct TerminalView {
@@ -138,7 +117,6 @@ pub struct TerminalView {
     title: String,
     error: Option<String>,
     pub marked: Option<String>,
-    glide: Glide,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
 }
@@ -183,7 +161,6 @@ impl TerminalView {
             title: String::new(),
             error: None,
             marked: None,
-            glide: Glide { from: Point::default(), to: Point::default(), since: Instant::now() },
             // The cards say how long ago things happened.
             _tick: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
@@ -381,18 +358,8 @@ impl TerminalView {
                 }
             }
         }
-        let before = self.screen.cursor;
         self.screen.apply(update);
         self.cache.resize(self.screen.rows.len(), None);
-        let after = self.screen.cursor;
-        if (before.x, before.y) != (after.x, after.y) {
-            let to = Point { x: after.x as f32, y: after.y as f32 };
-            let (from, _) = self.glide.at();
-            // A jump to another part of the screen is not a caret moving; gliding there
-            // would only look like lag.
-            let near = (from.y - to.y).abs() <= 1.0;
-            self.glide = Glide { from: if near { from } else { to }, to, since: Instant::now() };
-        }
     }
 
     fn set_title(&mut self, title: &str, window: &mut Window) {
@@ -475,20 +442,18 @@ impl TerminalView {
 
         let c = self.screen.cursor;
         let cursor = (c.visible && self.attached).then(|| {
-            let (at, settled) = self.glide.at();
-            if !settled {
-                window.request_animation_frame();
-            }
-            let under = settled
-                .then(|| self.screen.rows.get(c.y as usize))
-                .flatten()
+            let at = Point { x: c.x as f32, y: c.y as f32 };
+            let under = self
+                .screen
+                .rows
+                .get(c.y as usize)
                 .and_then(|row| grid::cell(row, c.x as usize))
                 .filter(|(text, _, _)| text != " ")
                 .map(|(text, style, width)| {
                     let bg = self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video);
                     (self.shape(text, style, Some(hsla(bg)), window), width)
                 });
-            CursorPaint { at, settled, shape: c.shape, under }
+            CursorPaint { at, shape: c.shape, under }
         });
         let marked = self.marked.clone().filter(|m| !m.is_empty()).map(|m| {
             let style = Style { underline: Some(Underline::Single), ..Style::default() };

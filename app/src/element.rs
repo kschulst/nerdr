@@ -114,7 +114,7 @@ impl Element for TerminalElement {
                     }
                     (true, CursorShape::Block) => {
                         window.paint_quad(fill(Bounds { origin: at, size: size(width, cell.height) }, color));
-                        if let Some((line, _)) = c.under.as_ref().filter(|_| c.settled) {
+                        if let Some((line, _)) = &c.under {
                             let _ = line.paint(at, cell.height, window, cx);
                         }
                     }
