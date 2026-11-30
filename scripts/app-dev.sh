@@ -1,14 +1,18 @@
 #!/bin/sh
 # Lager «nerdr dev.app» i ~/Applications, som starter release-bygget av nerdr-app i
 # dette repoet. Appen er et script rundt bygget, så et nytt bygg er med neste gang
-# den startes, og kjernen ved siden av har alltid samme versjon som appen.
+# den startes.
 #
 #   scripts/app-dev.sh [logo.png]    # 1024×1024, ellers app/ikon.png
+#
+# NERDR_CORE_SESSION velger kjernen appen kobler seg til, ellers default. Kjører
+# ikke kjernen, starter appen den med nerdr-core ved siden av seg.
 #
 # Bygg først: cargo build --release -p nerdr-core -p nerdr-app
 set -e
 rot=$(cd "$(dirname "$0")/.." && pwd)
 logo=${1:-$rot/app/ikon.png}
+kjerne=${NERDR_CORE_SESSION:-default}
 app="$HOME/Applications/nerdr dev.app"
 program="$rot/target/release/nerdr-app"
 
@@ -36,7 +40,7 @@ EOF
 # startes gjennom et interaktivt login-skall, og i hjemmemappa i stedet for /.
 cat > "$app/Contents/MacOS/nerdr" <<EOF
 #!/bin/sh
-exec "\${SHELL:-/bin/zsh}" -l -i -c 'cd ~ && exec "\$0" "\$@"' "$program" "\$@"
+exec env -u NERDR_CORE -u NERDR_CORE_SOCKET NERDR_CORE_SESSION=$kjerne "\${SHELL:-/bin/zsh}" -l -i -c 'cd ~ && exec "\$0" "\$@"' "$program" "\$@"
 EOF
 chmod +x "$app/Contents/MacOS/nerdr"
 
@@ -52,4 +56,4 @@ rm -rf "$(dirname "$ikoner")"
 # Finder og Dock husker ikonet til en app de har sett, til den registreres på nytt.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
 touch "$app"
-echo "Laget $app. Start med: open -a \"nerdr dev\""
+echo "Laget $app mot kjernen $kjerne. Start med: open -a \"nerdr dev\""
