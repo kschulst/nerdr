@@ -368,9 +368,10 @@ impl TerminalView {
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        let left = if self.list_hidden { INSET } else { 0.0 };
+        // The frame and its border of 1 px on each side.
+        let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, INSET + topbar::TITLE_HEIGHT) };
         let w = f32::from(viewport.width) - self.shown_list_width() - left - INSET - 2.0 - 2.0 * PADDING_SIDE;
-        let h = f32::from(viewport.height) - topbar::HEIGHT - INSET - 2.0 - PADDING_TOP - PADDING_BOTTOM;
+        let h = f32::from(viewport.height) - above - INSET - 2.0 - PADDING_TOP - PADDING_BOTTOM;
         let cols = (w / f32::from(self.metrics.cell.width)).floor().clamp(1.0, 1000.0) as u16;
         let rows = (h / f32::from(self.metrics.cell.height)).floor().clamp(1.0, 1000.0) as u16;
         (cols, rows)
@@ -378,6 +379,18 @@ impl TerminalView {
 
     pub fn current(&self) -> Option<&str> {
         self.id.as_deref()
+    }
+
+    pub fn panel(&self) -> nerdr_core_protocol::display::Rgb {
+        mix(self.theme.surround, self.theme.background, 0.5)
+    }
+
+    pub fn line(&self) -> nerdr_core_protocol::display::Rgb {
+        mix(self.terminal_bg(), self.theme.foreground, 0.18)
+    }
+
+    fn terminal_bg(&self) -> nerdr_core_protocol::display::Rgb {
+        self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video)
     }
 
     pub fn title(&self) -> &str {
@@ -651,7 +664,7 @@ impl TerminalView {
             rows,
             cursor,
             marked,
-            background: hsla(self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video)),
+            background: hsla(self.terminal_bg()),
             cursor_color: hsla(self.screen.colors.cursor.unwrap_or(self.theme.cursor)),
             cell,
             focused: self.focus.is_focused(window),
@@ -816,17 +829,11 @@ impl Focusable for TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.link = (window.modifiers().platform && self.picker.is_none()).then(|| self.link_at(window.mouse_position())).flatten();
-        let bg = hsla(self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video));
+        let bg = hsla(self.terminal_bg());
         let area = div()
             .flex_1()
             .min_w_0()
-            .bg(bg)
-            .rounded(px(12.0))
-            .border_1()
-            .border_color(hsla(mix(self.theme.background, self.theme.foreground, 0.13)))
-            .mr(px(INSET))
-            .mb(px(INSET))
-            .when(self.list_hidden, |d| d.ml(px(INSET)))
+            .min_h_0()
             .pt(px(PADDING_TOP))
             .px(px(PADDING_SIDE))
             .pb(px(PADDING_BOTTOM));
@@ -859,10 +866,45 @@ impl Render for TerminalView {
                 .on_scroll_wheel(cx.listener(|v, e: &ScrollWheelEvent, _, _| v.scroll(e)))
                 .child(TerminalElement::new(cx.entity(), self.focus.clone()))
         };
+        let line = hsla(self.line());
+        // With the list shown, the bar sits over the list only and the frame reaches as
+        // high as it does low, so the title moves into the frame.
+        let side = !self.list_hidden;
+        let frame = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .bg(bg)
+            .rounded(px(12.0))
+            .border_1()
+            .border_color(line)
+            .overflow_hidden()
+            .mr(px(INSET))
+            .mb(px(INSET))
+            .when(side, |d| d.mt(px(INSET)).child(topbar::title(self)))
+            .when(!side, |d| d.ml(px(INSET)))
+            .child(area);
+        let body = div().flex().flex_1().min_h_0();
+        let body = if side {
+            body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .child(topbar::render(self, true, cx))
+                        .child(div().flex().flex_1().min_h_0().child(agents::render(self, cx)))
+                        .child(div().px(px(12.0)).py(px(8.0)).child(topbar::build_tag(self))),
+                )
+                .child(frame)
+        } else {
+            body.flex_col().child(topbar::render(self, false, cx)).child(frame)
+        };
         div()
             .flex()
             .size_full()
-            .bg(hsla(self.theme.surround))
+            .bg(hsla(self.panel()))
             .text_color(hsla(self.theme.foreground))
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)
@@ -888,16 +930,7 @@ impl Render for TerminalView {
             }))
             .relative()
             .flex_col()
-            .child(topbar::render(self, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .bg(hsla(mix(self.theme.surround, self.theme.background, 0.5)))
-                    .when(!self.list_hidden, |d| d.child(agents::render(self, cx)))
-                    .child(area),
-            )
+            .child(body)
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
     }
 }

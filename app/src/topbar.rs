@@ -13,6 +13,7 @@ use crate::terminal::TerminalView;
 use crate::theme::{Theme, hsla, mix};
 
 pub const HEIGHT: f32 = 38.0;
+pub const TITLE_HEIGHT: f32 = 30.0;
 /// Clears the traffic lights at `traffic_light_position` in main.rs.
 const LEFT: f32 = 78.0;
 const UI_FONT: &str = ".SystemUIFont";
@@ -36,9 +37,33 @@ impl AssetSource for Icons {
     }
 }
 
-pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Div {
+/// The title of the terminal, in a strip at the top of the frame.
+pub fn title(view: &TerminalView) -> Div {
     let theme = view.theme;
-    let panel = mix(theme.surround, theme.background, 0.5);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(TITLE_HEIGHT))
+        .px(px(16.0))
+        .border_b_1()
+        .border_color(hsla(view.line()))
+        .font_family(UI_FONT)
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(hsla(mix(theme.foreground, theme.background, 0.45)))
+        .child(title_text(view))
+}
+
+fn title_text(view: &TerminalView) -> Div {
+    div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(view.title().to_string())
+}
+
+/// `side` is the bar over the list only, without the title and the build.
+pub fn render(view: &TerminalView, side: bool, cx: &mut Context<TerminalView>) -> Div {
+    let theme = view.theme;
+    let panel = view.panel();
     let dim = hsla(mix(theme.foreground, theme.background, 0.5));
     let look = Button {
         icon: hsla(mix(theme.foreground, theme.background, 0.4)),
@@ -79,18 +104,21 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Div {
         .child(toggle)
         .child(new)
         .child(logo(theme))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .justify_center()
-                .px(px(12.0))
-                .text_color(dim)
-                .font_weight(FontWeight::MEDIUM)
-                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(view.title().to_string())),
-        )
-        .child(build_tag(view))
+        .when(side, |d| d.w(px(view.list_width)))
+        .when(!side, |d| {
+            d.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .justify_center()
+                    .px(px(12.0))
+                    .text_color(dim)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title_text(view)),
+            )
+            .child(build_tag(view))
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -139,7 +167,7 @@ fn logo(theme: &Theme) -> Div {
 
 /// Several builds of the app from different worktrees can run at once, and a debug build
 /// is slow enough to be mistaken for a bug.
-fn build_tag(view: &TerminalView) -> Div {
+pub fn build_tag(view: &TerminalView) -> Div {
     static TEXT: OnceLock<String> = OnceLock::new();
     let text = TEXT.get_or_init(|| {
         let branch = std::env::current_exe()

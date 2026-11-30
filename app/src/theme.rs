@@ -23,8 +23,8 @@ const fn hex(c: u32) -> Rgb {
 
 pub const NERDR: Theme = Theme {
     foreground: hex(0xd4d6de),
-    background: hex(0x15161c),
-    surround: hex(0x0d0e12),
+    background: hex(0x17181d),
+    surround: hex(0x0f1014),
     accent: hex(0xd97757),
     cursor: hex(0xf0b86e),
     ansi: [

@@ -8,7 +8,7 @@ use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
 
 use crate::terminal::TerminalView;
-use crate::theme::{Theme, hsla, mix};
+use crate::theme::{hsla, mix};
 
 pub const WIDTH: f32 = 310.0;
 pub const MIN_WIDTH: f32 = 200.0;
@@ -154,10 +154,11 @@ struct Look {
 }
 
 impl Look {
-    fn new(theme: &Theme) -> Look {
+    fn new(view: &TerminalView) -> Look {
+        let theme = view.theme;
         Look {
             dim: hsla(mix(theme.foreground, theme.background, 0.45)),
-            panel: hsla(mix(theme.surround, theme.background, 0.5)),
+            panel: hsla(view.panel()),
             selected: hsla(mix(theme.background, theme.foreground, 0.1)),
             hovered: hsla(mix(theme.background, theme.foreground, 0.05)),
             hovered_more: hsla(mix(theme.background, theme.foreground, 0.16)),
@@ -193,7 +194,7 @@ fn line(text: impl Into<SharedString>) -> Div {
 }
 
 pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoElement {
-    let look = Look::new(view.theme);
+    let look = Look::new(view);
     let now = now_ms();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
     let mut shown: Option<bool> = None;
@@ -224,7 +225,6 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         .flex_none()
         .relative()
         .w(px(view.list_width))
-        .h_full()
         .bg(look.panel)
         .font_family(UI_FONT)
         .text_size(px(13.0))

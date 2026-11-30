@@ -40,7 +40,8 @@ Bredden på lista endres ved å dra i kanten. Krysset på kortet stopper termina
 
 ## Filene
 
-- `topbar.rs`: linja øverst, med knappene for lista og ny sesjon.
+- `topbar.rs`: linja over lista, med knappene for lista og ny sesjon, og tittelen øverst i
+  rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
 - `terminal.rs`: `TerminalView`, som holder skjermen, sender input og bygger det som
