@@ -12,6 +12,10 @@ Scriptet bygger kjernen og appen og bruker en egen kjerne (`NERDR_CORE_SESSION=g
 så du ikke treffer Claude-ene dine. Åpne den samme terminalen i TUI-en med
 `NERDR_CORE_SESSION=gui`. Lukker du vinduet, kjører terminalen videre i kjernen.
 
+`scripts/app-dev.sh` lager `~/Applications/nerdr dev.app`, som starter
+`target/release/nerdr-app` mot den vanlige kjernen. Det som gjenstår før appen kan
+releases, står i `docs/release-todo.md`.
+
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 `cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`.
 
