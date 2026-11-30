@@ -15,7 +15,7 @@ use crate::theme::{Theme, hsla, mix};
 pub const HEIGHT: f32 = 38.0;
 pub const TITLE_HEIGHT: f32 = 30.0;
 /// Clears the traffic lights at `traffic_light_position` in main.rs.
-const LEFT: f32 = 78.0;
+const LEFT: f32 = 82.0;
 const UI_FONT: &str = ".SystemUIFont";
 
 /// The icons are built into the binary, so the app needs no files beside it.

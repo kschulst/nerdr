@@ -382,7 +382,7 @@ impl TerminalView {
     }
 
     pub fn panel(&self) -> nerdr_core_protocol::display::Rgb {
-        mix(self.theme.surround, self.theme.background, 0.5)
+        mix(self.theme.surround, self.theme.background, 0.2)
     }
 
     pub fn line(&self) -> nerdr_core_protocol::display::Rgb {
