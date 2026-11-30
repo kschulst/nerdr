@@ -12,6 +12,8 @@ use crate::terminal::{PADDING_TOP, TerminalView};
 use crate::theme::{Theme, hsla, mix};
 
 pub const WIDTH: f32 = 310.0;
+pub const MIN_WIDTH: f32 = 200.0;
+pub const MAX_WIDTH: f32 = 640.0;
 const UI_FONT: &str = ".SystemUIFont";
 /// Clears the traffic lights at `traffic_light_position` in main.rs.
 const BUILD_TAG_LEFT: f32 = 78.0;
@@ -202,13 +204,31 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(WIDTH))
+        .relative()
+        .w(px(view.list_width))
         .h_full()
         .bg(look.panel)
         .font_family(UI_FONT)
         .text_size(px(13.0))
         .child(div().flex().items_center().h(px(PADDING_TOP)).pl(px(BUILD_TAG_LEFT)).child(build_tag(&look)))
         .child(list.pt(px(6.0)))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right(px(-3.0))
+                .w(px(6.0))
+                .cursor_col_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                        view.resizing = true;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                ),
+        )
 }
 
 /// Several builds of the app from different worktrees can run at once, and a debug build

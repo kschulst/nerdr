@@ -102,6 +102,12 @@ impl Element for TerminalElement {
                 }
             }
 
+            let thick = px(1.0).max(light);
+            for &(r, from, to) in &frame.link {
+                let bottom = y(r + 1) - thick;
+                window.paint_quad(fill(Bounds::from_corners(point(x(from), bottom), point(x(to), bottom + thick)), frame.link_color));
+            }
+
             if let Some(c) = &frame.cursor {
                 let at = point(origin.x + cell.width * c.at.x, origin.y + cell.height * c.at.y);
                 let full = Bounds { origin: at, size: cell };

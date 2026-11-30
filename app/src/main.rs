@@ -4,6 +4,7 @@ mod element;
 mod glyphs;
 mod grid;
 mod keys;
+mod links;
 mod picker;
 mod terminal;
 mod theme;

@@ -6,7 +6,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, ClipboardItem, Context, FocusHandle, Focusable, Font, FontStyle, FontWeight,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     Render, ScrollDelta, ScrollWheelEvent, ShapedLine, SharedString, Size, StrikethroughStyle,
     TextRun, UnderlineStyle, Window, div, font, prelude::*, px, size,
 };
@@ -27,6 +27,7 @@ use crate::element::TerminalElement;
 use crate::glyphs::Glyph;
 use crate::grid::{self, Piece};
 use crate::keys::{self, Action};
+use crate::links;
 use crate::picker;
 use crate::theme::{NERDR, Theme, hsla};
 
@@ -97,6 +98,9 @@ pub struct Frame {
     pub background: gpui::Hsla,
     pub cursor_color: gpui::Hsla,
     pub cell: Size<Pixels>,
+    /// Row, first and last column of each part of the link under the mouse.
+    pub link: Vec<(usize, usize, usize)>,
+    pub link_color: gpui::Hsla,
     pub focused: bool,
 }
 
@@ -121,6 +125,11 @@ pub struct TerminalView {
     error: Option<String>,
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
+    pub list_width: f32,
+    /// The edge of the list is being dragged.
+    pub resizing: bool,
+    /// The link under the mouse while Cmd is held.
+    link: Option<links::Link>,
     _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
@@ -136,15 +145,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> TerminalView {
         let theme = &NERDR;
-        let scale = window.scale_factor();
-        let cell_px = CellPx {
-            width: (f32::from(metrics.cell.width) * scale).round() as u32,
-            height: (f32::from(metrics.cell.height) * scale).round() as u32,
-        };
-        core.call::<DisplaySet>(
-            DisplaySetParams { colors: theme.display_colors(), cell_px: Some(cell_px) },
-            None,
-        );
+        core.call::<DisplaySet>(display(theme, &metrics, window), None);
         core.call::<EventsSubscribe>(Empty {}, None);
 
         let mut view = TerminalView {
@@ -167,6 +168,9 @@ impl TerminalView {
             error: None,
             marked: None,
             picker: None,
+            list_width: agents::WIDTH,
+            resizing: false,
+            link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
             _tick: cx.spawn(async move |this, cx| loop {
@@ -294,10 +298,45 @@ impl TerminalView {
         }
     }
 
+    /// `None` goes back to the size the app started with.
+    fn zoom(&mut self, step: Option<f32>, window: &mut Window) {
+        let size = step.map_or_else(font_size, |s| f32::from(self.metrics.size) + s).clamp(8.0, 32.0);
+        self.metrics = Metrics::new(self.metrics.regular.family.clone(), size, window);
+        self.cache.clear();
+        self.cache.resize(self.screen.rows.len(), None);
+        self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
+    }
+
+    /// The cell under `p`, when it is on the screen.
+    fn cell_under(&self, p: Point<Pixels>) -> Option<(usize, usize)> {
+        let cell = self.metrics.cell;
+        let rel = p - self.origin;
+        let (x, y) = (f32::from(rel.x) / f32::from(cell.width), f32::from(rel.y) / f32::from(cell.height));
+        let inside = x >= 0.0 && y >= 0.0 && x < f32::from(self.screen.cols) && y < self.screen.rows.len() as f32;
+        inside.then_some((x as usize, y as usize))
+    }
+
+    fn link_at(&self, p: Point<Pixels>) -> Option<links::Link> {
+        let (col, row) = self.cell_under(p)?;
+        links::at(&self.screen.rows, col, row)
+    }
+
     /// Temporary keys until the prefix keys come.
     fn command_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.terminals.iter().position(|c| self.id.as_deref() == Some(c.id.as_str()));
         let target = match key {
+            "=" | "+" => {
+                self.zoom(Some(1.0), window);
+                None
+            }
+            "-" => {
+                self.zoom(Some(-1.0), window);
+                None
+            }
+            "0" => {
+                self.zoom(None, window);
+                None
+            }
             "n" | "r" => {
                 self.open_picker(key == "r", cx);
                 None
@@ -319,7 +358,7 @@ impl TerminalView {
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        let w = f32::from(viewport.width) - agents::WIDTH - 2.0 * PADDING_SIDE;
+        let w = f32::from(viewport.width) - self.list_width - 2.0 * PADDING_SIDE;
         let h = f32::from(viewport.height) - PADDING_TOP - PADDING_BOTTOM;
         let cols = (w / f32::from(self.metrics.cell.width)).floor().clamp(1.0, 1000.0) as u16;
         let rows = (h / f32::from(self.metrics.cell.height)).floor().clamp(1.0, 1000.0) as u16;
@@ -578,6 +617,8 @@ impl TerminalView {
             cursor_color: hsla(self.screen.colors.cursor.unwrap_or(self.theme.cursor)),
             cell,
             focused: self.focus.is_focused(window),
+            link: self.link.as_ref().map(|l| l.spans.clone()).unwrap_or_default(),
+            link_color: hsla(self.theme.accent),
         }
     }
 
@@ -697,7 +738,8 @@ impl Focusable for TerminalView {
 }
 
 impl Render for TerminalView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.link = (window.modifiers().platform && self.picker.is_none()).then(|| self.link_at(window.mouse_position())).flatten();
         let bg = hsla(self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video));
         let area = div()
             .flex_1()
@@ -710,15 +752,23 @@ impl Render for TerminalView {
         let area = if let Some(error) = &self.error {
             area.child(error.clone())
         } else {
-            area.on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, w, cx| {
+            area.when(self.link.is_some(), |d| d.cursor_pointer())
+                .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, w, cx| {
                     v.focus.focus(w);
+                    if e.modifiers.platform && let Some(link) = v.link_at(e.position) {
+                        cx.open_url(&link.url);
+                        return;
+                    }
                     v.mouse(MouseAction::Press, Some(e.button), e.position, &e.modifiers);
                     cx.notify();
                 }))
                 .on_mouse_up(MouseButton::Left, cx.listener(|v, e: &MouseUpEvent, _, _| {
                     v.mouse(MouseAction::Release, Some(e.button), e.position, &e.modifiers);
                 }))
-                .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, _| {
+                .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
+                    if e.modifiers.platform || v.link.is_some() {
+                        cx.notify();
+                    }
                     if e.pressed_button.is_some() {
                         v.mouse(MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
                     }
@@ -735,11 +785,38 @@ impl Render for TerminalView {
             .text_size(self.metrics.size)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
+            .on_modifiers_changed(cx.listener(|_, _: &ModifiersChangedEvent, _, cx| cx.notify()))
+            .when(self.resizing, |d| d.cursor_col_resize())
+            .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
+                if !v.resizing {
+                    return;
+                }
+                if e.pressed_button == Some(MouseButton::Left) {
+                    v.list_width = f32::from(e.position.x).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
+                } else {
+                    v.resizing = false;
+                }
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|v, _: &MouseUpEvent, _, cx| {
+                if std::mem::take(&mut v.resizing) {
+                    cx.notify();
+                }
+            }))
             .relative()
             .child(agents::render(self, cx))
             .child(area)
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
     }
+}
+
+fn display(theme: &Theme, metrics: &Metrics, window: &Window) -> DisplaySetParams {
+    let scale = window.scale_factor();
+    let cell_px = CellPx {
+        width: (f32::from(metrics.cell.width) * scale).round() as u32,
+        height: (f32::from(metrics.cell.height) * scale).round() as u32,
+    };
+    DisplaySetParams { colors: theme.display_colors(), cell_px: Some(cell_px) }
 }
 
 pub fn font_size() -> f32 {

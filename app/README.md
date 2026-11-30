@@ -26,6 +26,10 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+T | nytt skall i mappa og sesjonen du står i |
 | Cmd+↑ / Cmd+↓ | kortet over eller under |
 | Cmd+1–9 | kort nummer 1–9 |
+| Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
+| Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
+
+Bredden på lista endres ved å dra i kanten.
 
 `NERDR_FONT` og `NERDR_FONT_SIZE` overstyrer JetBrains Mono NL 13.
 
@@ -40,5 +44,6 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
 - `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `kjerne::ny`, det
   samme som i TUI-en.
+- `links.rs`: lenkene på skjermen, både OSC 8 og URL-er i teksten.
 - `keys.rs`: fra GPUI-tastetrykk til `terminal.input`.
 - `theme.rs`: fargene og oppslag av SGR-stiler.
