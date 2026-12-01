@@ -37,6 +37,7 @@ pub const PADDING_SIDE: f32 = 14.0;
 pub const PADDING_BOTTOM: f32 = 10.0;
 /// Between the terminal's frame and the edges of the window and the list.
 const INSET: f32 = 10.0;
+const BORDER: f32 = 1.0;
 
 pub struct Metrics {
     pub regular: Font,
@@ -128,8 +129,7 @@ pub struct TerminalView {
     pinned: Option<(String, agents::Place)>,
     listing: bool,
     list_stale: bool,
-    /// Our terminal is gone, so the next list picks another.
-    orphan: bool,
+    replace_on_next_list: bool,
     /// Started without a terminal: the first list picks the top card, and only an
     /// empty core gets a new shell, so every start does not leave one behind.
     choosing: bool,
@@ -176,7 +176,7 @@ impl TerminalView {
             pinned: None,
             listing: false,
             list_stale: false,
-            orphan: false,
+            replace_on_next_list: false,
             choosing: false,
             attached: false,
             screen: Screen::default(),
@@ -267,7 +267,6 @@ impl TerminalView {
         self.picker = Some(velger);
     }
 
-    /// Starts a Claude in the folder, or resumes the conversation, at hit `i`.
     pub fn pick(&mut self, i: usize, window: &mut Window) {
         let Some(p) = &mut self.picker else { return };
         p.felt.valgt = i;
@@ -377,10 +376,9 @@ impl TerminalView {
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        // The frame and its border of 1 px on each side.
         let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, INSET + topbar::TITLE_HEIGHT) };
-        let w = f32::from(viewport.width) - self.shown_list_width() - left - INSET - 2.0 - 2.0 * PADDING_SIDE;
-        let h = f32::from(viewport.height) - above - INSET - 2.0 - PADDING_TOP - PADDING_BOTTOM;
+        let w = f32::from(viewport.width) - self.shown_list_width() - left - INSET - 2.0 * BORDER - 2.0 * PADDING_SIDE;
+        let h = f32::from(viewport.height) - above - INSET - 2.0 * BORDER - PADDING_TOP - PADDING_BOTTOM;
         self.metrics.cells_in(w, h)
     }
 
@@ -496,9 +494,9 @@ impl TerminalView {
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
-                        } else if self.orphan || self.choosing {
+                        } else if self.replace_on_next_list || self.choosing {
                             let new = std::mem::take(&mut self.choosing);
-                            self.orphan = false;
+                            self.replace_on_next_list = false;
                             match self.terminals.first() {
                                 Some(t) => self.switch_to(t.id.clone(), window),
                                 None if new => {
@@ -543,7 +541,7 @@ impl TerminalView {
             "events.exited" | "events.removed" => {
                 self.id = None;
                 self.attached = false;
-                self.orphan = true;
+                self.replace_on_next_list = true;
                 self.refresh_list();
                 cx.notify();
             }

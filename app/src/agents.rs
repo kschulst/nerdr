@@ -19,7 +19,6 @@ pub const MAX_WIDTH: f32 = 640.0;
 pub struct Card {
     pub id: String,
     title: String,
-    /// `None` when the terminal is not a Claude.
     merke: Option<Merke>,
     /// Claudes you have seen, and terminals that are not Claudes.
     idle: bool,

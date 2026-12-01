@@ -36,7 +36,6 @@ impl AssetSource for Icons {
     }
 }
 
-/// The title of the terminal, in a strip at the top of the frame.
 pub fn title(view: &TerminalView) -> Div {
     let theme = view.theme;
     div()
@@ -59,8 +58,7 @@ fn title_text(view: &TerminalView) -> Div {
     div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(view.title().to_string())
 }
 
-/// `side` is the bar over the list only, without the title and the build.
-pub fn render(view: &TerminalView, side: bool, cx: &mut Context<TerminalView>) -> Div {
+pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let panel = view.panel();
     let dim = hsla(theme.subdued());
@@ -103,8 +101,8 @@ pub fn render(view: &TerminalView, side: bool, cx: &mut Context<TerminalView>) -
         .child(toggle)
         .child(new)
         .child(logo(theme))
-        .when(side, |d| d.w(px(view.list_width)))
-        .when(!side, |d| {
+        .when(over_list, |d| d.w(px(view.list_width)))
+        .when(!over_list, |d| {
             d.child(
                 div()
                     .flex_1()

@@ -15,7 +15,6 @@ struct Cell<'a> {
     link: Option<&'a str>,
 }
 
-/// The cells of the soft-wrapped line that `row` is part of.
 fn line(rows: &[Row], row: usize) -> Vec<Cell<'_>> {
     let mut first = row;
     while first > 0 && rows[first - 1].wrapped {
@@ -111,7 +110,6 @@ pub fn at(rows: &[Row], col: usize, row: usize) -> Option<Link> {
     None
 }
 
-/// Char index of the first `needle` at or after char index `from`.
 fn find(chars: &[char], text: &str, needle: &str, from: usize) -> Option<usize> {
     let byte_from: usize = chars[..from.min(chars.len())].iter().map(|c| c.len_utf8()).sum();
     let byte = text[byte_from..].find(needle)? + byte_from;

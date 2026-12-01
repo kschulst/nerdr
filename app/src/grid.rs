@@ -56,7 +56,6 @@ pub fn pieces<'a>(row: &'a Row) -> Vec<Piece<'a>> {
     out
 }
 
-/// Column range and style of every run, for the backgrounds.
 pub fn spans(row: &Row) -> impl Iterator<Item = (usize, usize, &Style)> {
     let mut col = 0;
     row.runs.iter().map(move |run| {
@@ -66,7 +65,6 @@ pub fn spans(row: &Row) -> impl Iterator<Item = (usize, usize, &Style)> {
     })
 }
 
-/// The text and style of the cell at `x`, and how many columns it takes.
 pub fn cell(row: &Row, x: usize) -> Option<(String, &Style, usize)> {
     let mut col = 0;
     for run in &row.runs {
