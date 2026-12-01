@@ -171,7 +171,7 @@ pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
         buf.set_string(f.fra + 1 + f.ikon.bredde, rad, &f.navn, lapp.patch(tekst));
         if pekt || f.vist {
             let kryss = match på_kryss {
-                true => Style::new().fg(ORANSJE).add_modifier(Modifier::BOLD),
+                true => AKSENT_STERK,
                 false => SVAK,
             };
             buf.set_string(f.lukk(), rad, "×", lapp.patch(kryss));

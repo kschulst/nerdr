@@ -5,7 +5,7 @@ use nerdr_kjerne::terminaler::Terminal;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use std::ops::Range;
 use crate::{App, Fokus, hjelp};
 use crate::agent::{self, Agent};
@@ -72,7 +72,7 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
     buf.set_string(0, TOPPEN, "─".repeat(bredde as usize), SVAK);
     overskrifter.push(TOPPEN);
     let (pluss, tekststil) = match app.fokus {
-        Fokus::Liste => (Style::new().fg(ORANSJE), VANLIG),
+        Fokus::Liste => (AKSENT, VANLIG),
         Fokus::Pane => (SVAK, SVAK),
     };
     if knapper_nederst(app) {
@@ -132,7 +132,7 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
                 Rad::Brettet(_, paner) => paner.iter().any(|(_, m)| m.gruppe() == Gruppe::Venter),
                 _ => false,
             });
-            let stil = if venter { Style::new().fg(ORANSJE) } else { SVAK };
+            let stil = if venter { AKSENT } else { SVAK };
             buf.set_stringn(1, vis.start - 1, " ↑ ", bredde as usize, stil);
         }
         if under {
@@ -357,7 +357,7 @@ pub(super) fn lukk_x(app: &App) -> Option<u16> {
 /// `×` i stedet for tiden, på den samme plassen, så ingenting rundt flytter
 /// seg når musen kommer. I boksen tas luften rundt tiden med.
 pub(super) fn tegn_lukk(buf: &mut Buffer, app: &App, x: u16, y: u16, pekt: bool) {
-    let stil = if pekt { Style::new().fg(ORANSJE).add_modifier(Modifier::BOLD) } else { STERK };
+    let stil = if pekt { AKSENT_STERK } else { STERK };
     let luft = if app.utseende.kortdesign == Kortdesign::Minimal { "   " } else { "     " };
     let bredde = luft.len() as u16;
     buf.set_string(x.saturating_sub(bredde / 2), y, luft, Style::new());

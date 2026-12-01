@@ -154,7 +154,7 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
             None => (boks.innhold.right(), boks.innhold.y),
         };
         if bredde + 2 < boks.innhold.width {
-            buf.set_string(høyre - bredde, y, hvor, Style::new().fg(ORANSJE).add_modifier(Modifier::REVERSED));
+            buf.set_string(høyre - bredde, y, hvor, AKSENT.add_modifier(Modifier::REVERSED));
         }
     }
 }

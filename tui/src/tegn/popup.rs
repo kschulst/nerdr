@@ -3,7 +3,7 @@
 use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Margin, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use std::ops::Range;
 use crate::{App, hjelp};
 use crate::grupper::glyf;
@@ -81,7 +81,7 @@ pub(super) fn tegn_spørsmål(buf: &mut Buffer, område: Rect, app: &App, spørs
     }
     for ((lukk, x, y), (_, navn, tast)) in svar(app).into_iter().zip(knapper(spørsmål.ja)) {
         let bakgrunn = if mus == Some(&Mål::Svar(lukk)) { musestil() } else { markert() };
-        let stil = if lukk { Style::new().fg(ORANSJE).add_modifier(Modifier::BOLD) } else { VANLIG };
+        let stil = if lukk { AKSENT_STERK } else { VANLIG };
         let etter = buf.set_stringn(x.start, y, format!("{navn}  "), x.len(), stil.patch(bakgrunn)).0;
         buf.set_string(etter, y, tast, SVAK.patch(bakgrunn));
     }
@@ -98,10 +98,10 @@ pub(super) fn tegn_navn(buf: &mut Buffer, område: Rect, n: &Navnefelt) -> (u16,
     };
     let indre = (boks.width - 4) as usize;
     let (x, y) = (boks.x + 2, boks.y + 1);
-    let etter = buf.set_stringn(x, y, "› ", indre, Style::new().fg(ORANSJE)).0;
+    let etter = buf.set_stringn(x, y, "› ", indre, AKSENT).0;
     let markør = buf.set_stringn(etter, y, kutt_foran(&n.felt.søk, indre.saturating_sub(3)), indre, VANLIG).0;
     if let Some(feil) = &n.feil {
-        buf.set_stringn(x, y + 2, feil, indre, Style::new().fg(ORANSJE));
+        buf.set_stringn(x, y + 2, feil, indre, AKSENT);
     }
     (markør, y)
 }
@@ -121,7 +121,7 @@ pub(super) fn midt_på(område: Rect, bredde: u16, høyde: u16) -> Option<Rect> 
 pub(super) fn boks(buf: &mut Buffer, område: Rect, bredde: u16, høyde: u16, tittel: &str, hint: &str) -> Option<Rect> {
     let boks = midt_på(område, bredde, høyde)?;
     let bredde = boks.width;
-    let ramme = Style::new().fg(ORANSJE);
+    let ramme = AKSENT;
     buf.set_style(boks, Style::reset());
     // Panen under kan ha ruter med tvunget bredde, og de skal ikke gjelde for
     // teksten i popupen.
@@ -280,7 +280,7 @@ pub(super) fn tegn_utseende(buf: &mut Buffer, område: Rect, u: &Utseende, valgt
         buf.set_string(x + NØKKEL_BREDDE, y, "│", SVAK);
         for (i, (r, verdi)) in kolonner.into_iter().zip(akse.verdier()).enumerate() {
             let stil = match () {
-                _ if i == u.indeks(akse) => Style::new().fg(ORANSJE).add_modifier(Modifier::BOLD),
+                _ if i == u.indeks(akse) => AKSENT_STERK,
                 _ if mus == Some(&Mål::Verdi(akse, i)) => musestil().patch(VANLIG),
                 _ => VANLIG,
             };
@@ -305,7 +305,7 @@ pub(super) fn menyboks(område: Rect, bredde: u16) -> Option<(Rect, usize)> {
 
 pub(super) fn søkestrek(buf: &mut Buffer, boks: Rect) {
     let strek = format!("├{}┤", "─".repeat(boks.width as usize - 2));
-    buf.set_string(boks.x, boks.y + 2, strek, Style::new().fg(ORANSJE));
+    buf.set_string(boks.x, boks.y + 2, strek, AKSENT);
 }
 
 pub fn menyrader(app: &App) -> usize {
@@ -378,7 +378,7 @@ pub(super) fn tegn_handlinger(buf: &mut Buffer, område: Rect, handlinger: &Hand
     let indre = (boks.width - 4) as usize;
     let treff = handlinger.treff();
     let (x, y) = (boks.x + 2, boks.y + 1);
-    let etter = buf.set_stringn(x, y, "› ", indre, Style::new().fg(ORANSJE)).0;
+    let etter = buf.set_stringn(x, y, "› ", indre, AKSENT).0;
     let markør = buf.set_stringn(etter, y, kutt(&handlinger.felt.søk, indre.saturating_sub(10)), indre, VANLIG).0;
     let antall = format!("{}/{}", treff.len(), handlinger.antall());
     buf.set_string(boks.right() - 2 - antall.chars().count() as u16, y, antall, SVAK);
@@ -392,7 +392,7 @@ pub(super) fn tegn_handlinger(buf: &mut Buffer, område: Rect, handlinger: &Hand
         buf.set_string(boks.right() - 2 - bredde as u16, y, &k.tast, SVAK);
         let stil = if valgt { STERK } else { VANLIG };
         for (n, c) in kutt(&k.navn, indre.saturating_sub(bredde + 2)).chars().enumerate() {
-            let stil = if tegn.contains(&n) { Style::new().fg(ORANSJE) } else { stil };
+            let stil = if tegn.contains(&n) { AKSENT } else { stil };
             buf.set_string(x + n as u16, y, c.encode_utf8(&mut [0; 4]), stil);
         }
     }
@@ -419,7 +419,7 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
     let y = boks.y + 1;
     let prompt = if velger.fortsett { "samtale › " } else { "mappe › " };
     let søk = kutt(velger.søk(), indre.saturating_sub(prompt.chars().count() + 8));
-    let etter = buf.set_stringn(x, y, prompt, indre, Style::new().fg(ORANSJE)).0;
+    let etter = buf.set_stringn(x, y, prompt, indre, AKSENT).0;
     let markør = buf.set_stringn(etter, y, &søk, indre, VANLIG).0;
     let søker = if velger.søker && !velger.fortsett { " …" } else { "" };
     let antall = match søk.is_empty() && !velger.fortsett {
@@ -456,7 +456,7 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
                 (false, n) => Some(n),
             };
             let stil = match () {
-                _ if i.is_some_and(|i| t.tegn.contains(&i)) => Style::new().fg(ORANSJE),
+                _ if i.is_some_and(|i| t.tegn.contains(&i)) => AKSENT,
                 _ if n < mappe => SVAK,
                 _ => stil,
             };
