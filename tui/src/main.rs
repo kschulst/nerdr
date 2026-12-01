@@ -24,14 +24,13 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, io, thread};
 
 use app::App;
 use historikk::Historikk;
 use kopimodus::Kopimodus;
 use nerdr_kjerne::kobling::{self, Melding};
-use nerdr_kjerne::{konfigkatalog, start};
+use nerdr_kjerne::{konfigkatalog, nå_ms, start};
 use markering::Markering;
 use nerdr_core_protocol::screen::Screen;
 use omverden::Kjerne;
@@ -208,6 +207,3 @@ fn kjør() -> io::Result<()> {
     }
 }
 
-fn nå_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}

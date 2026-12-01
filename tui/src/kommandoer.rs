@@ -9,7 +9,6 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use nerdr_core_protocol::Connection;
 use nerdr_core_protocol::session::SessionListResult;
@@ -19,7 +18,7 @@ use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::register::{self, Claude, Tilstand};
 use nerdr_kjerne::samtaler::Samtale;
 use nerdr_kjerne::terminaler::{self, Terminal};
-use nerdr_kjerne::{git, konfigkatalog, samtaler, start};
+use nerdr_kjerne::{git, konfigkatalog, ms, nå_ms, samtaler, start};
 use serde_json::{Value, json};
 
 use crate::grupper::{self, Del, Plassering, glyf};
@@ -84,7 +83,7 @@ pub fn samtaler(som_json: bool) -> io::Result<()> {
         ut += "Ingen tidligere samtaler.\n";
     }
     for s in &samtaler {
-        let alder = varighet(crate::nå_ms().saturating_sub(ms(s.endret)));
+        let alder = varighet(nå_ms().saturating_sub(ms(s.endret)));
         let _ = writeln!(ut, "{alder:>4}  {}  {}  {}", s.id, mappenavn(&s.mappe), s.tittel);
     }
     skriv(&ut)
@@ -294,13 +293,9 @@ fn tilstand(t: Tilstand) -> &'static str {
     }
 }
 
-fn ms(tid: SystemTime) -> u64 {
-    tid.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
 #[cfg(test)]
 mod tester {
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use super::*;
 
@@ -322,7 +317,7 @@ mod tester {
             claude: true,
             avsluttet: None,
             status: None,
-            startet: crate::nå_ms(),
+            startet: nå_ms(),
             pid: 0,
         }
     }

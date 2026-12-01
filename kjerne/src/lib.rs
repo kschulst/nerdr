@@ -5,6 +5,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod agent;
 pub mod git;
@@ -17,6 +18,15 @@ pub mod samtaler;
 pub mod start;
 pub mod tekst;
 pub mod terminaler;
+
+/// Millisekunder siden 1970, som tidene Claude Code og kjernen melder.
+pub fn ms(tid: SystemTime) -> u64 {
+    tid.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+pub fn nå_ms() -> u64 {
+    ms(SystemTime::now())
+}
 
 /// Samme katalog som Claude Code bruker: `$CLAUDE_CONFIG_DIR`, ellers `~/.claude`.
 pub fn konfigkatalog() -> PathBuf {

@@ -2,7 +2,6 @@
 //! fra `Status` og etikettene nerdr selv har satt.
 
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal as kjernen;
@@ -105,8 +104,7 @@ impl Terminal {
 
     /// En Claude nerdr har startet, som ikke har meldt noen status ennå.
     pub fn starter(&self) -> bool {
-        let nå = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        self.claude && self.status.is_none() && self.fra_nerdr && nå.saturating_sub(self.startet) < STARTER_MAKS_MS
+        self.claude && self.status.is_none() && self.fra_nerdr && crate::nå_ms().saturating_sub(self.startet) < STARTER_MAKS_MS
     }
 
     /// En Claude heter «claude» også mens skallet den ble startet fra, står i
@@ -237,7 +235,7 @@ mod tester {
 
     #[test]
     fn en_claude_som_aldri_melder_status_starter_ikke_for_alltid() {
-        let nå = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        let nå = crate::nå_ms();
         let med_start = |started| fra_kjernen_uten(&kjernen::Terminal { started, ..kjerne_terminal(&[(STARTET, "1"), (CLAUDE, "1")]) });
         assert!(med_start(nå).starter());
         assert!(!med_start(nå - STARTER_MAKS_MS).starter());
