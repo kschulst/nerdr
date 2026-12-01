@@ -29,7 +29,7 @@ pub enum Bredde {
 }
 
 impl Bredde {
-    pub fn kolonner(self) -> u16 {
+    pub const fn kolonner(self) -> u16 {
         match self {
             Bredde::Smal => 30,
             Bredde::Vanlig => 36,
@@ -42,13 +42,6 @@ impl Bredde {
     }
 }
 
-/// Knappene nederst i agentlista, for dem som klikker framfor prefikset.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Snarveier {
-    Av,
-    På,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Utseende {
     pub paner: Rammer,
@@ -57,7 +50,8 @@ pub struct Utseende {
     /// Linjer til tittelen i boksene.
     pub tittel: usize,
     pub bredde: Bredde,
-    pub snarveier: Snarveier,
+    /// Knappene nederst i agentlista, for dem som klikker framfor prefikset.
+    pub snarveier: bool,
 }
 
 /// Et valg i innstillingene. `nøkkel` står i `OPTION` foran verdien, som
@@ -155,7 +149,6 @@ const PANER: [Rammer; 3] = [Rammer::Bokser, Rammer::Linjer, Rammer::Vindu];
 const KORTDESIGN: [Kortdesign; 2] = [Kortdesign::Vanlig, Kortdesign::Minimal];
 const ORDNER: [Orden; 3] = [Orden::Nerdr, Orden::Mappe, Orden::Aktivitet];
 const BREDDER: [Bredde; 3] = [Bredde::Smal, Bredde::Vanlig, Bredde::Bred];
-const SNARVEIENE: [Snarveier; 2] = [Snarveier::Av, Snarveier::På];
 
 impl Utseende {
     pub fn ny(paner: Rammer) -> Utseende {
@@ -165,7 +158,7 @@ impl Utseende {
             orden: Orden::Nerdr,
             tittel: 1,
             bredde: Bredde::Vanlig,
-            snarveier: Snarveier::Av,
+            snarveier: false,
         }
     }
 
@@ -189,7 +182,7 @@ impl Utseende {
             Akse::Orden => ORDNER.iter().position(|o| *o == self.orden),
             Akse::Tittel => Some(self.tittel - 1),
             Akse::Bredde => BREDDER.iter().position(|b| *b == self.bredde),
-            Akse::Snarveier => SNARVEIENE.iter().position(|k| *k == self.snarveier),
+            Akse::Snarveier => Some(self.snarveier as usize),
         };
         i.unwrap_or(0)
     }
@@ -201,7 +194,7 @@ impl Utseende {
             Akse::Orden => self.orden = ORDNER[i],
             Akse::Tittel => self.tittel = i + 1,
             Akse::Bredde => self.bredde = BREDDER[i],
-            Akse::Snarveier => self.snarveier = SNARVEIENE[i],
+            Akse::Snarveier => self.snarveier = i == 1,
         }
     }
 
@@ -264,7 +257,7 @@ mod tester {
         u.les("paner=bokser farge=av plass=minimal orden=aktivitet ledig=midten tittel=2 ulest=blå topp=rad sti=av bredde=bred snarveier=på");
         assert_eq!(
             u,
-            Utseende { paner: Rammer::Bokser, kortdesign: Kortdesign::Minimal, orden: Orden::Aktivitet, tittel: 2, bredde: Bredde::Bred, snarveier: Snarveier::På }
+            Utseende { paner: Rammer::Bokser, kortdesign: Kortdesign::Minimal, orden: Orden::Aktivitet, tittel: 2, bredde: Bredde::Bred, snarveier: true }
         );
     }
 

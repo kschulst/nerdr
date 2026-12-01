@@ -6,6 +6,7 @@ use ratatui::layout::{Rect, Size};
 
 use crate::bokser::Rammer;
 use crate::popup::Popup;
+use crate::utseende::Bredde;
 use crate::{App, Fokus};
 
 mod kort;
@@ -26,7 +27,7 @@ pub use popup::*;
 pub use treff::Mål;
 
 /// Bredden på lista, med skillelinja, til du drar i den.
-pub const LISTE: u16 = 36;
+pub const LISTE: u16 = Bredde::Vanlig.kolonner();
 /// Smalere enn dette blir lista til en stripe med bare tegnene.
 pub const LISTE_MIN: u16 = 24;
 /// Stripa er peker, glyf, mellomrom og skillelinja.

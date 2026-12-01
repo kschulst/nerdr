@@ -5,7 +5,6 @@ use ratatui::layout::Rect;
 use std::ops::Range;
 use crate::App;
 use crate::bokser::Rammer;
-use crate::utseende;
 use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -57,7 +56,7 @@ pub(super) const NEDERST: [Knapp; 5] = [Knapp::Ny, Knapp::Samtale, Knapp::Termin
 pub(super) const HØYDE_TIL_KNAPPENE: u16 = 16;
 
 pub(super) fn knapper_nederst(app: &App) -> bool {
-    app.utseende.snarveier == utseende::Snarveier::På && !stripe(app) && listeflate(app).height >= HØYDE_TIL_KNAPPENE
+    app.utseende.snarveier && !stripe(app) && listeflate(app).height >= HØYDE_TIL_KNAPPENE
 }
 
 /// Streken over knappene nederst, og én rad per knapp.
