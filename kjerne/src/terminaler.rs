@@ -136,7 +136,6 @@ impl Terminal {
         Claude {
             tilstand: tilstand(self.status.as_ref()),
             endret: if fra_kjernen > 0 { fra_kjernen } else { samtale.and_then(|s| s.endret).unwrap_or(0) },
-            mappe: self.mappe.clone(),
             samtale: samtale.map(|s| s.id.clone()),
         }
     }
@@ -248,7 +247,7 @@ mod tester {
         let c = fra_kjernen_uten(&k).claude(Some(&samtale));
         assert_eq!(
             c,
-            Claude { tilstand: Some(Tilstand::Spør), endret: 7, mappe: "/a/nerdr".into(), samtale: Some("abc".into()) }
+            Claude { tilstand: Some(Tilstand::Spør), endret: 7, samtale: Some("abc".into()) }
         );
         assert_eq!(fra_kjernen_uten(&k).claude(None).samtale, None);
     }

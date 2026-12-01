@@ -113,28 +113,20 @@ impl App {
 
     /// Repoet panen jobber i, eller mappa når den ikke er i et repo.
     pub(crate) fn sted(&self, pane: &Terminal) -> String {
-        tekst::sted(pane, self.mappe(pane), self.repoer.get(&pane.id))
-    }
-
-    pub(crate) fn mappe<'a>(&'a self, pane: &Terminal) -> Option<&'a std::path::Path> {
-        self.agenter.get(&pane.id).map(Agent::mappe)
+        tekst::sted(pane, self.repoer.get(&pane.id))
     }
 
     /// Stien til repoet panen jobber i, så et worktree hører til repoet det
     /// er laget fra, og to repoer med samme navn er to prosjekter.
     pub(crate) fn prosjekt(&self, pane: &Terminal) -> String {
-        match (self.repoer.get(&pane.id), self.mappe(pane)) {
-            (Some(repo), _) => tekst::med_tilde(&repo.rot),
-            (None, Some(mappe)) => tekst::med_tilde(mappe),
-            (None, None) => self.sted(pane),
-        }
+        tekst::med_tilde(self.repoer.get(&pane.id).map_or(&pane.mappe, |repo| &repo.rot))
     }
 
     /// Hvor panen jobber, når det ikke er i mappa til prosjektet: stien inne
     /// i repoet, eller hele stien til et worktree.
     pub(crate) fn undermappe(&self, pane: &Terminal) -> Option<String> {
-        let (repo, mappe) = (self.repoer.get(&pane.id)?, self.mappe(pane)?);
-        if mappe == repo.rot {
+        let (repo, mappe) = (self.repoer.get(&pane.id)?, &pane.mappe);
+        if *mappe == repo.rot {
             return None;
         }
         Some(mappe.strip_prefix(&repo.rot).map_or_else(|_| tekst::med_tilde(mappe), |inne| inne.display().to_string()))

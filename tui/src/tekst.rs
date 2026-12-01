@@ -1,24 +1,19 @@
 //! Tekst som vises likt i lista, i mappevelgeren og fra kommandoene.
 
-use std::path::Path;
-
 use nerdr_kjerne::git::Repo;
 use nerdr_kjerne::terminaler::Terminal;
 
 pub use nerdr_kjerne::tekst::{mappenavn, med_tilde, varighet};
 
-/// Hvor en Claude jobber: repoet, mappa utenfor git, eller sesjonen når mappa
-/// er ukjent.
-pub fn sted(pane: &Terminal, mappe: Option<&Path>, repo: Option<&Repo>) -> String {
-    match (repo, mappe) {
-        (Some(repo), _) => repo.navn.clone(),
-        (None, Some(mappe)) => mappenavn(mappe),
-        (None, None) => pane.sesjonsnavn.clone(),
-    }
+/// Hvor en Claude jobber: repoet, eller mappa utenfor git.
+pub fn sted(pane: &Terminal, repo: Option<&Repo>) -> String {
+    repo.map_or_else(|| mappenavn(&pane.mappe), |repo| repo.navn.clone())
 }
 
 #[cfg(test)]
 mod tester {
+    use std::path::Path;
+
     use super::*;
 
     #[test]

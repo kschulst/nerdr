@@ -60,7 +60,7 @@ pub fn liste(som_json: bool) -> io::Result<()> {
             let _ = writeln!(ut, "{}", grupper::tittel(del));
             forrige = Some(del);
         }
-        let mappe = &o.claude.mappe;
+        let mappe = &o.terminal.mappe;
         let repo = git::les(mappe);
         let navn = repo.as_ref().map_or_else(|| mappenavn(mappe), |r| r.navn.clone());
         let branch = repo.and_then(|r| r.branch).map(|b| format!(" › {b}")).unwrap_or_default();
@@ -242,7 +242,7 @@ fn liste_json(oppføringer: &[Oppføring]) -> Value {
         .iter()
         .map(|o| {
             let (t, c) = (o.terminal, &o.claude);
-            let repo = git::les(&c.mappe);
+            let repo = git::les(&t.mappe);
             json!({
                 "pane": t.id,
                 "terminal": t.id,
@@ -253,7 +253,7 @@ fn liste_json(oppføringer: &[Oppføring]) -> Value {
                 "merke": o.merke.navn(),
                 "gruppe": o.merke.gruppe().navn(),
                 "endret": c.endret,
-                "mappe": c.mappe,
+                "mappe": t.mappe,
                 "repo": repo.as_ref().map(|r| &r.navn),
                 "branch": repo.and_then(|r| r.branch),
                 "oppgave": t.oppgave(),
@@ -331,7 +331,6 @@ mod tester {
         Claude {
             tilstand: Some(tilstand),
             endret,
-            mappe: PathBuf::from("/nonexistent/nerdr"),
             samtale: Some("00000000-0000-0000-0000-000000000000".to_string()),
         }
     }

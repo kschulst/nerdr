@@ -125,7 +125,7 @@ fn et_program_som_står_igjen_uten_claude_blir_et_kort() {
     p.start_terminal(fane("t2", "a", "nvim"));
     p.varsel("events.exited", json!({ "id": "t1", "exit": { "code": 0 } }));
     p.fjern("t1");
-    assert!(matches!(p.app.agenter.get("t2"), Some(Agent::Rest { program, .. }) if program == "nvim"));
+    assert!(matches!(p.app.agenter.get("t2"), Some(Agent::Rest)));
     assert!(p.skjerm().iter().any(|l| l.contains("nvim kjører")));
 }
 

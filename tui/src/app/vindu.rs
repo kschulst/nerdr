@@ -269,7 +269,7 @@ impl App {
     /// spør nerdr først, og sier hva som kjører i de andre fanene.
     pub(crate) fn lukk_sesjon(&mut self, t: &Terminal) {
         let ider: Vec<String> = self.sesjonens_terminaler(t).iter().map(|x| x.id.clone()).collect();
-        if matches!(self.agenter.get(&t.id), Some(Agent::Avsluttet { .. })) {
+        if matches!(self.agenter.get(&t.id), Some(Agent::Avsluttet)) {
             for id in &ider {
                 self.stopp(id);
             }

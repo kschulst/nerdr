@@ -1,7 +1,6 @@
 //! Det et kort i agentlista står for.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 
 use nerdr_core_protocol::terminal::Exit;
 use nerdr_kjerne::merke::Merke;
@@ -11,13 +10,13 @@ use nerdr_kjerne::terminaler::Terminal;
 pub enum Agent {
     Claude(Claude),
     /// Startet av nerdr, men har ikke meldt noen status ennå.
-    Starter { mappe: PathBuf },
+    Starter,
     /// Programmet endte på en måte som kan ha en feilmelding, så kortet står til
     /// du lukker det og feilen kan leses.
-    Avsluttet { mappe: PathBuf, exit: Exit },
+    Avsluttet,
     /// Claude-en er borte, men et program står igjen i en annen terminal i
     /// sesjonen, så sesjonen ryddes ikke.
-    Rest { mappe: PathBuf, program: String },
+    Rest,
 }
 
 impl Agent {
@@ -31,15 +30,8 @@ impl Agent {
     pub fn merke(&self, sett: u64) -> Merke {
         match self {
             Agent::Claude(c) => Merke::fra(c, sett),
-            Agent::Starter { .. } => Merke::Starter,
-            Agent::Avsluttet { .. } | Agent::Rest { .. } => Merke::Sett,
-        }
-    }
-
-    pub fn mappe(&self) -> &Path {
-        match self {
-            Agent::Claude(c) => &c.mappe,
-            Agent::Starter { mappe } | Agent::Avsluttet { mappe, .. } | Agent::Rest { mappe, .. } => mappe,
+            Agent::Starter => Merke::Starter,
+            Agent::Avsluttet | Agent::Rest => Merke::Sett,
         }
     }
 
@@ -55,10 +47,10 @@ pub fn agent(t: &Terminal, samtale: Option<&Samtale>, stoppet: bool) -> Option<A
     if let Some(exit) = &t.avsluttet {
         // Bare det nerdr har startet, ryddes, og bare det som endte uten feil.
         let feilet = exit.code != Some(0);
-        return (t.fra_nerdr && feilet && !stoppet).then(|| Agent::Avsluttet { mappe: t.mappe.clone(), exit: exit.clone() });
+        return (t.fra_nerdr && feilet && !stoppet).then_some(Agent::Avsluttet);
     }
     match () {
-        _ if t.starter() => Some(Agent::Starter { mappe: t.mappe.clone() }),
+        _ if t.starter() => Some(Agent::Starter),
         _ if t.claude => Some(Agent::Claude(t.claude(samtale))),
         _ => None,
     }
@@ -72,7 +64,7 @@ pub fn rest(terminaler: &[Terminal], agenter: &HashMap<String, Agent>, stoppet: 
     let mut ut = Vec::new();
     for t in terminaler.iter().filter(|t| t.fra_nerdr && t.kjører_program() && !stoppet.contains(&t.id)) {
         if !har_kort(&t.sesjon) && sett.insert(&t.sesjon) {
-            ut.push((t.id.clone(), Agent::Rest { mappe: t.mappe.clone(), program: t.fanenavn().to_string() }));
+            ut.push((t.id.clone(), Agent::Rest));
         }
     }
     ut
@@ -92,8 +84,8 @@ mod tester {
     use super::*;
     use nerdr_kjerne::register::Tilstand;
 
-    fn claude(mappe: &str) -> Agent {
-        Agent::Claude(Claude { tilstand: Some(Tilstand::Jobber), endret: 5, mappe: PathBuf::from(mappe), samtale: None })
+    fn claude() -> Agent {
+        Agent::Claude(Claude { tilstand: Some(Tilstand::Jobber), endret: 5, samtale: None })
     }
 
     fn fra_nerdr(id: &str) -> Terminal {
@@ -102,11 +94,9 @@ mod tester {
 
     #[test]
     fn merket_følger_typen() {
-        let starter = Agent::Starter { mappe: "/a".into() };
-        let avsluttet = Agent::Avsluttet { mappe: "/a".into(), exit: Exit { code: Some(127), signal: None } };
-        assert_eq!(starter.merke(0), Merke::Starter);
-        assert_eq!(avsluttet.merke(0), Merke::Sett);
-        assert_eq!(claude("/b").merke(0), Merke::Jobber);
+        assert_eq!(Agent::Starter.merke(0), Merke::Starter);
+        assert_eq!(Agent::Avsluttet.merke(0), Merke::Sett);
+        assert_eq!(claude().merke(0), Merke::Jobber);
     }
 
     #[test]
@@ -120,10 +110,10 @@ mod tester {
         let vim = med_program("t3", "a", "nvim");
         let ingen = HashMap::new();
         let ut = rest(&[skall.clone(), vim.clone()], &ingen, &HashSet::new());
-        assert!(matches!(&ut[..], [(id, Agent::Rest { program, .. })] if id == "t3" && program == "nvim"));
+        assert!(matches!(&ut[..], [(id, Agent::Rest)] if id == "t3"));
 
         let mut med_kort = HashMap::new();
-        med_kort.insert("t1".to_string(), Agent::Starter { mappe: "/a".into() });
+        med_kort.insert("t1".to_string(), Agent::Starter);
         let claude = Terminal { sesjon: "a".into(), ..crate::tester::terminal("t1") };
         assert!(rest(&[claude, skall, vim.clone()], &med_kort, &HashSet::new()).is_empty(), "sesjonen har et kort");
         assert!(rest(std::slice::from_ref(&vim), &ingen, &HashSet::from(["t3".to_string()])).is_empty(), "stoppet");
@@ -134,8 +124,8 @@ mod tester {
     #[test]
     fn avsluttet_med_feil_står_som_kort_og_kode_null_ryddes() {
         let med_exit = |code, signal| Terminal { avsluttet: Some(Exit { code, signal }), ..fra_nerdr("t1") };
-        let kort = agent(&med_exit(Some(127), None), None, false).unwrap();
-        assert!(matches!(&kort, Agent::Avsluttet { exit, .. } if avsluttet(exit) == "avsluttet, kode 127"));
+        assert!(matches!(agent(&med_exit(Some(127), None), None, false), Some(Agent::Avsluttet)));
+        assert_eq!(avsluttet(&Exit { code: Some(127), signal: None }), "avsluttet, kode 127");
         assert!(agent(&med_exit(None, Some(9)), None, false).is_some());
         assert!(agent(&med_exit(Some(0), None), None, false).is_none());
         assert!(agent(&med_exit(Some(127), None), None, true).is_none(), "stoppet av nerdr");

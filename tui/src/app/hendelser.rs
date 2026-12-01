@@ -278,9 +278,9 @@ impl App {
         self.rydd();
         self.husk_sett();
         self.repoer.retain(|id, _| self.agenter.contains_key(id));
-        for (id, agent) in &self.agenter {
-            if let (false, Some(repo)) = (self.repoer.contains_key(id), nerdr_kjerne::git::les(agent.mappe())) {
-                self.repoer.insert(id.clone(), repo);
+        for t in &self.agent_terminaler {
+            if let (false, Some(repo)) = (self.repoer.contains_key(&t.id), nerdr_kjerne::git::les(&t.mappe)) {
+                self.repoer.insert(t.id.clone(), repo);
             }
         }
         self.utenfor_kjernen = match self.agent_terminaler.is_empty() {
@@ -320,13 +320,13 @@ impl App {
     /// Kjernen sier ikke fra når tiden en som starter, har på seg, går ut.
     pub(crate) fn ferdig_med_å_starte(&self) -> bool {
         self.agenter.iter().any(|(id, a)| {
-            matches!(a, Agent::Starter { .. }) && self.terminaler.iter().any(|t| &t.id == id && !t.starter())
+            matches!(a, Agent::Starter) && self.terminaler.iter().any(|t| &t.id == id && !t.starter())
         })
     }
 
     /// Repoet og branchen kan endre seg uten at kjernen sier fra.
     pub(crate) fn les_repoer(&mut self) {
-        self.repoer = self.agenter.iter().filter_map(|(id, a)| Some((id.clone(), nerdr_kjerne::git::les(a.mappe())?))).collect();
+        self.repoer = self.agent_terminaler.iter().filter_map(|t| Some((t.id.clone(), nerdr_kjerne::git::les(&t.mappe)?))).collect();
         self.repoer_lest = Instant::now();
     }
 

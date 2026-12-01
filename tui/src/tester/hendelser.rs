@@ -166,7 +166,7 @@ fn en_status_som_forsvinner_gir_en_uten_status() {
     p.start("t1", "a");
     p.status("t1", Some(status(State::Idle, 1)));
     p.status("t1", None);
-    assert!(matches!(p.app.agenter.get("t1"), Some(Agent::Starter { .. })));
+    assert!(matches!(p.app.agenter.get("t1"), Some(Agent::Starter)));
 }
 
 #[test]

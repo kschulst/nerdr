@@ -5,7 +5,7 @@
 //! eller har ukjente verdier, gir ingen tilstand framfor en feil.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use serde::Deserialize;
@@ -23,7 +23,6 @@ pub struct Claude {
     pub tilstand: Option<Tilstand>,
     /// Millisekunder siden 1970.
     pub endret: u64,
-    pub mappe: PathBuf,
     /// Samtalen som kjører, som i `claude --resume <id>`.
     pub samtale: Option<String>,
 }
