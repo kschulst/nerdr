@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
+use nerdr_core_protocol::terminal::StartParams;
+
 use crate::terminaler;
 
 /// Alltid den samme mappa, så Claude Code bare spør første gang om du stoler
@@ -47,10 +49,10 @@ pub struct Valg<'a> {
 /// oppstartsfila, så en `claude`-funksjon der virker, og argumentene når
 /// `claude` som `"$@"` uten å siteres.
 pub fn kommando(valg: Valg) -> Vec<String> {
-    kommando_med(&skall(), valg)
+    kommando_med(&brukerens_skall(), valg)
 }
 
-fn skall() -> String {
+fn brukerens_skall() -> String {
     env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into())
 }
 
@@ -67,6 +69,30 @@ fn kommando_med(skall: &str, valg: Valg) -> Vec<String> {
     ut
 }
 
+/// En Claude i en ny sesjon. Uten navn heter sesjonen det samme som mappa.
+pub fn claude(mappe: &Path, valg: Valg) -> StartParams {
+    StartParams {
+        command: kommando(valg),
+        cwd: mappe.display().to_string(),
+        labels: etiketter(true),
+        session_name: Some(valg.navn.map_or_else(|| sesjonsnavn(mappe), String::from)),
+        env: Some(miljø()),
+        ..StartParams::default()
+    }
+}
+
+/// Et skall i en sesjon som finnes.
+pub fn skall(mappe: &Path, sesjon: &str) -> StartParams {
+    StartParams {
+        command: skallkommando(),
+        cwd: mappe.display().to_string(),
+        labels: etiketter(false),
+        session: Some(sesjon.into()),
+        env: Some(miljø()),
+        ..StartParams::default()
+    }
+}
+
 /// Etikettene på en terminal nerdr starter, for en Claude eller for en
 /// fane med bare et skall.
 pub fn etiketter(claude: bool) -> BTreeMap<String, String> {
@@ -79,7 +105,7 @@ pub fn etiketter(claude: bool) -> BTreeMap<String, String> {
 
 /// Argumentene til `terminal.start` for en fane med et vanlig skall.
 pub fn skallkommando() -> Vec<String> {
-    vec![skall(), "-l".into()]
+    vec![brukerens_skall(), "-l".into()]
 }
 
 #[cfg(test)]
@@ -110,5 +136,18 @@ mod tester {
         let args: Vec<String> = String::from_utf8(ut.stdout).unwrap().split_terminator('\0').map(String::from).collect();
         assert_eq!(args, ["--resume", "abc", "-n", "ticket 11", prompt]);
         assert_eq!(kommando_med("sh", Valg::default()).len(), 6);
+    }
+
+    #[test]
+    fn claude_får_sin_egen_sesjon_og_skallet_en_som_finnes() {
+        let c = claude(Path::new("/h/nerdr"), Valg::default());
+        assert_eq!((c.cwd.as_str(), c.session_name.as_deref(), c.session.as_deref()), ("/h/nerdr", Some("nerdr"), None));
+        assert!(c.labels.contains_key(terminaler::CLAUDE));
+        let navngitt = claude(Path::new("/h/nerdr"), Valg { navn: Some("ticket 11"), ..Valg::default() });
+        assert_eq!(navngitt.session_name.as_deref(), Some("ticket 11"));
+
+        let s = skall(Path::new("/h/nerdr"), "s2");
+        assert_eq!((s.session.as_deref(), s.session_name.as_deref()), (Some("s2"), None));
+        assert!(!s.labels.contains_key(terminaler::CLAUDE));
     }
 }

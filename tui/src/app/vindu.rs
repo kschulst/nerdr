@@ -310,13 +310,7 @@ impl App {
             self.beskjed("ingen sesjon å legge terminalen i".into());
             return;
         };
-        let params = json!({
-            "command": start::skallkommando(),
-            "cwd": t.mappe,
-            "labels": start::etiketter(false),
-            "session": t.sesjon,
-        });
-        self.start(params, Svar::NyFane);
+        self.start(start::skall(&t.mappe, &t.sesjon), Svar::NyFane);
     }
 
     pub(crate) fn bytt_fokus(&mut self, fokus: Fokus) {

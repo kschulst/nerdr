@@ -129,14 +129,7 @@ pub fn ny(mappe: Option<&str>, valg: start::Valg, som_json: bool) -> io::Result<
         Some(c) => c,
         None => forbindelse_med_start()?,
     };
-    let params = json!({
-        "command": start::kommando(valg),
-        "cwd": mappe,
-        "labels": start::etiketter(true),
-        "session_name": valg.navn.map_or_else(|| start::sesjonsnavn(&mappe), String::from),
-        "env": start::miljø(),
-    });
-    let svar = c.request("terminal.start", params).map_err(kjernefeil)?;
+    let svar = c.request("terminal.start", json!(start::claude(&mappe, valg))).map_err(kjernefeil)?;
     let startet: KjerneTerminal = serde_json::from_value(svar).map_err(io::Error::other)?;
     // Kjernen kan ha lagt et tall på navnet, og svaret har bare id-en.
     let svar = c.request("session.list", json!({})).map_err(kjernefeil)?;

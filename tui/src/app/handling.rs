@@ -3,8 +3,9 @@
 use super::App;
 use nerdr_core_protocol::ErrorKind;
 use nerdr_core_protocol::rpc::RpcError;
+use nerdr_core_protocol::terminal::StartParams;
 use nerdr_kjerne::start;
-use serde_json::{Value, json};
+use serde_json::json;
 use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 use std::{env, thread};
 use std::collections::HashSet;
@@ -19,22 +20,15 @@ impl App {
     /// Starter Claude i en ny sesjon med navnet til mappa. Svaret kommer som en
     /// terminal, og nerdr går inn i den.
     pub(crate) fn start_claude(&mut self, mappe: PathBuf, samtale: Option<&str>) {
-        let params = json!({
-            "command": start::kommando(start::Valg { samtale, ..start::Valg::default() }),
-            "cwd": mappe,
-            "labels": start::etiketter(true),
-            "session_name": start::sesjonsnavn(&mappe),
-        });
-        self.start(params, Svar::Startet);
+        self.start(start::claude(&mappe, start::Valg { samtale, ..start::Valg::default() }), Svar::Startet);
     }
 
-    pub(crate) fn start(&mut self, mut params: Value, svar: Svar) {
+    pub(crate) fn start(&mut self, mut params: StartParams, svar: Svar) {
         if let Some((cols, rows)) = self.start_størrelse() {
-            params["cols"] = cols.into();
-            params["rows"] = rows.into();
+            params.cols = Some(cols);
+            params.rows = Some(rows);
         }
-        params["env"] = json!(start::miljø());
-        self.kall("terminal.start", params, svar);
+        self.kall("terminal.start", json!(params), svar);
     }
 
     /// Feltet for nytt navn på sesjonen du er inne i, eller på kortet pekeren
