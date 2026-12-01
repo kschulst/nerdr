@@ -114,7 +114,7 @@ fn ago(since: u64, now: u64) -> String {
     match s {
         0..60 => format!("{s}s"),
         60..3600 => format!("{}m", s / 60),
-        3600..86400 => format!("{}t", s / 3600),
+        3600..86400 => format!("{}h", s / 3600),
         _ => format!("{}d", s / 86400),
     }
 }
@@ -187,7 +187,7 @@ fn status_dot(c: &Card, l: &Look) -> AnyElement {
     match (c.merke, l.accent(c.merke)) {
         (Some(Merke::Jobber), Some(color)) => base
             .child(halo(color, 3.0, 0.28).with_animation(
-                SharedString::from(format!("puls-{}", c.id)),
+                SharedString::from(format!("pulse-{}", c.id)),
                 Animation::new(Duration::from_millis(1600)).repeat().with_easing(pulsating_between(0.0, 1.0)),
                 move |_, t| halo(color, 3.0 + 2.0 * t, 0.28 - 0.23 * t),
             ))
@@ -217,7 +217,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
     for c in &view.terminals {
         if shown != Some(c.listed_idle) {
             let count = view.terminals.iter().filter(|o| o.listed_idle == c.listed_idle).count();
-            list = list.child(heading(if c.listed_idle { "Ferdige" } else { "Aktive" }, count, &look, shown.is_some()));
+            list = list.child(heading(if c.listed_idle { "Done" } else { "Active" }, count, &look, shown.is_some()));
             shown = Some(c.listed_idle);
         }
         let id = c.id.clone();
@@ -241,7 +241,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         .bg(look.panel)
         .font_family(UI_FONT)
         .text_size(px(13.0))
-        .child(div().id("kortene").flex_1().min_h_0().overflow_y_scroll().pb(px(10.0)).child(list))
+        .child(div().id("cards").flex_1().min_h_0().overflow_y_scroll().pb(px(10.0)).child(list))
         .child(
             div()
                 .absolute()
@@ -279,7 +279,7 @@ fn heading(text: &'static str, count: usize, l: &Look, gap: bool) -> Div {
 fn close_button(id: &str, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let id = id.to_string();
     div()
-        .id(SharedString::from(format!("lukk-{id}")))
+        .id(SharedString::from(format!("close-{id}")))
         .absolute()
         .top(px(7.0))
         .right(px(6.0))
@@ -304,7 +304,7 @@ fn close_button(id: &str, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<
         .child("×")
 }
 
-const CARD: &str = "kort";
+const CARD: &str = "card";
 
 /// Every card floats on a surface of its own, so the list does not blend into the rest of
 /// the window. Only the dot says that a card is done.

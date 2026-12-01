@@ -1,4 +1,4 @@
-//! Taster, utklipp og mus på vei til kjernen.
+//! Keys, clipboard and mouse on their way to the core.
 
 use gpui::{ClipboardItem, Context, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollWheelEvent, Window};
 use nerdr_core_protocol::input::{InputEvent, MouseAction, MouseEvent};

@@ -1,4 +1,4 @@
-//! Fra skjermen til det som tegnes: fontmålene, radene formet og cachet, og markøren.
+//! From the screen to what is painted: font metrics, rows shaped and cached, and the cursor.
 
 use std::rc::Rc;
 

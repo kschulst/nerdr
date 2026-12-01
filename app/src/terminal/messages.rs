@@ -1,4 +1,4 @@
-//! Meldingene fra kjernen, og listen og tilkoblingen de styrer.
+//! Messages from the core, and the list and connection they drive.
 
 use gpui::{Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};

@@ -23,9 +23,9 @@ pub struct Icons;
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let bytes: &'static [u8] = match path {
-            "liste-vist.svg" => include_bytes!("../icons/liste-vist.svg"),
-            "liste-skjult.svg" => include_bytes!("../icons/liste-skjult.svg"),
-            "ny.svg" => include_bytes!("../icons/ny.svg"),
+            "list-shown.svg" => include_bytes!("../icons/list-shown.svg"),
+            "list-hidden.svg" => include_bytes!("../icons/list-hidden.svg"),
+            "new.svg" => include_bytes!("../icons/new.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -69,7 +69,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         pressed: hsla(mix(panel, theme.foreground, 0.14)),
     };
     let toggle = look
-        .button("lista", if view.list_hidden { "liste-skjult.svg" } else { "liste-vist.svg" })
+        .button("list", if view.list_hidden { "list-hidden.svg" } else { "list-shown.svg" })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, window, cx| {
@@ -78,7 +78,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
                 cx.notify();
             }),
         );
-    let new = look.button("ny", "ny.svg").on_mouse_down(
+    let new = look.button("new", "new.svg").on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
             view.open_picker(false, cx);

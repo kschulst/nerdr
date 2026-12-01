@@ -1,4 +1,4 @@
-//! Visningen av terminalen og skjermen uten terminal.
+//! The terminal view, and the screen without a terminal.
 
 use gpui::{Context, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div, px, prelude::*};
 use nerdr_core_protocol::input::MouseAction;
@@ -124,7 +124,7 @@ impl TerminalView {
     fn empty(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let dim = hsla(self.theme.subdued());
         div()
-            .id("tom")
+            .id("empty")
             .size_full()
             .flex()
             .flex_col()
@@ -134,17 +134,17 @@ impl TerminalView {
             .font_family(UI_FONT)
             .text_size(px(13.0))
             .text_color(dim)
-            .child("Ingen sesjoner")
+            .child("No sessions")
             .child(
                 div()
-                    .id("ny-sesjon")
+                    .id("new-session")
                     .px(px(14.0))
                     .py(px(6.0))
                     .rounded(px(7.0))
                     .text_color(hsla(self.theme.foreground))
                     .bg(hsla(mix(self.theme.background, self.theme.foreground, 0.08)))
                     .hover(|s| s.bg(hsla(mix(self.theme.background, self.theme.foreground, 0.14))))
-                    .child("Ny sesjon  ⌘N")
+                    .child("New session  ⌘N")
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {

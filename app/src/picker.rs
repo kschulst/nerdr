@@ -25,17 +25,17 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
     let selected = hsla(mix(theme.background, theme.foreground, 0.1));
     let accent = hsla(theme.accent);
 
-    let title = if velger.fortsett { "Fortsett en samtale" } else { "Ny Claude" };
+    let title = if velger.fortsett { "Continue a conversation" } else { "New Claude" };
     let header = div()
         .flex()
         .items_center()
         .text_size(px(12.0))
         .child(div().font_weight(FontWeight::MEDIUM).child(title))
         .child(div().flex_1())
-        .child(div().text_color(dim).child("Enter starter · Esc lukker"));
+        .child(div().text_color(dim).child("Enter starts · Esc closes"));
 
     let query = velger.søk();
-    let placeholder = if velger.fortsett { "Søk i tidligere samtaler" } else { "Søk etter en mappe" };
+    let placeholder = if velger.fortsett { "Search earlier conversations" } else { "Search for a folder" };
     let search = div()
         .flex()
         .items_center()
@@ -86,13 +86,13 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
     }
 
     let status: SharedString = if velger.søker && !velger.fortsett {
-        "leter etter mapper …".into()
+        "looking for folders …".into()
     } else if query.is_empty() && !velger.fortsett {
-        format!("Skriv for å søke i {} mapper", velger.antall()).into()
+        format!("Type to search {} folders", velger.antall()).into()
     } else if hits.is_empty() {
-        "Ingen treff".into()
+        "No matches".into()
     } else {
-        format!("{} treff", hits.len()).into()
+        format!("{} matches", hits.len()).into()
     };
 
     let panel = div()
