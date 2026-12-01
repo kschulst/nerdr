@@ -24,7 +24,7 @@ use nerdr_core_protocol::screen::{Row, Run, Style};
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::{self as kjernen, State, Status};
 use nerdr_kjerne::kobling::Melding;
-use nerdr_kjerne::register::Samtale;
+use nerdr_kjerne::register::Registrert;
 use nerdr_kjerne::terminaler::{self, CLAUDE, STARTET, Terminal};
 use ratatui::Terminal as Skjerm;
 use ratatui::backend::TestBackend;
@@ -43,7 +43,7 @@ struct Logg {
     alle: Vec<(u64, &'static str, Value)>,
     /// Kallene siden sist `kalt` ble spurt.
     sendt: Vec<(&'static str, Value)>,
-    samtaler: HashMap<u32, Samtale>,
+    samtaler: HashMap<u32, Registrert>,
 }
 
 struct Falsk(Rc<RefCell<Logg>>);
@@ -61,7 +61,7 @@ impl Omverden for Falsk {
         true
     }
 
-    fn samtale(&self, pid: u32) -> Option<Samtale> {
+    fn samtale(&self, pid: u32) -> Option<Registrert> {
         self.0.borrow().samtaler.get(&pid).cloned()
     }
 
@@ -247,7 +247,7 @@ impl Prøve {
     }
 
     pub fn samtale(&mut self, pid: u32, id: &str, endret: u64) {
-        self.logg.borrow_mut().samtaler.insert(pid, Samtale { id: id.into(), endret: Some(endret) });
+        self.logg.borrow_mut().samtaler.insert(pid, Registrert { id: id.into(), endret: Some(endret) });
     }
 
     /// `"C-b"`, `"Enter"` eller ett tegn.

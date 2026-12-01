@@ -2,7 +2,7 @@
 
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::Terminal as KjerneTerminal;
-use nerdr_kjerne::register::Samtale;
+use nerdr_kjerne::register::Registrert;
 use nerdr_kjerne::terminaler::Terminal;
 use nerdr_kjerne::{git, konfigkatalog};
 use ratatui::DefaultTerminal;
@@ -61,7 +61,7 @@ pub(crate) struct App {
     /// Terminal-id → det kortet i lista står for.
     pub(crate) agenter: HashMap<String, Agent>,
     /// Terminal-id → samtalen registeret har for Claude-en.
-    pub(crate) samtaler: HashMap<String, Samtale>,
+    pub(crate) samtaler: HashMap<String, Registrert>,
     /// Terminaler nerdr har bedt kjernen fjerne.
     pub(crate) stoppet: HashSet<String>,
     /// Konfigurasjonskatalogen til Claude Code, med samtalene i `projects`.

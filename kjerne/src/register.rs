@@ -29,7 +29,7 @@ pub struct Claude {
 
 /// Det registeret vet om en Claude som kjernen ikke vet.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Samtale {
+pub struct Registrert {
     pub id: String,
     /// Når statusen sist endret seg, i millisekunder siden 1970.
     pub endret: Option<u64>,
@@ -46,10 +46,10 @@ struct Oppføring {
 }
 
 /// Samtalen til Claude-en med denne pid-en.
-pub fn samtale(katalog: &Path, pid: u32) -> Option<Samtale> {
+pub fn samtale(katalog: &Path, pid: u32) -> Option<Registrert> {
     let tekst = fs::read_to_string(katalog.join(format!("{pid}.json"))).ok()?;
     let o: Oppføring = serde_json::from_str(&tekst).ok()?;
-    Some(Samtale { id: o.session_id?, endret: o.status_updated_at.or(Some(o.updated_at)) })
+    Some(Registrert { id: o.session_id?, endret: o.status_updated_at.or(Some(o.updated_at)) })
 }
 
 /// Levende, interaktive Claude-er i registeret som ingen terminal i kjernen
@@ -92,7 +92,7 @@ mod tester {
         fs::create_dir_all(&katalog).unwrap();
         fs::write(katalog.join("5.json"), r#"{"status":"idle","updatedAt":10,"statusUpdatedAt":8,"sessionId":"abc"}"#).unwrap();
         fs::write(katalog.join("6.json"), r#"{"status":"idle","updatedAt":10}"#).unwrap();
-        assert_eq!(samtale(&katalog, 5), Some(Samtale { id: "abc".into(), endret: Some(8) }));
+        assert_eq!(samtale(&katalog, 5), Some(Registrert { id: "abc".into(), endret: Some(8) }));
         assert_eq!(samtale(&katalog, 6), None);
         assert_eq!(samtale(&katalog, 7), None);
         fs::remove_dir_all(katalog).unwrap();

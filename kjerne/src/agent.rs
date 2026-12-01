@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use nerdr_core_protocol::terminal::Exit;
 
 use crate::merke::Merke;
-use crate::register::{Claude, Samtale};
+use crate::register::{Claude, Registrert};
 use crate::terminaler::Terminal;
 
 pub enum Agent {
@@ -44,7 +44,7 @@ impl Agent {
 /// Kortet en terminal har, eller `None` når den ikke er en Claude nerdr viser.
 /// `stoppet` er terminaler nerdr selv har bedt kjernen fjerne, som ikke skal
 /// vises som avsluttet mens kjernen rekker å svare.
-pub fn agent(t: &Terminal, samtale: Option<&Samtale>, stoppet: bool) -> Option<Agent> {
+pub fn agent(t: &Terminal, samtale: Option<&Registrert>, stoppet: bool) -> Option<Agent> {
     if let Some(exit) = &t.avsluttet {
         // Bare det nerdr har startet, ryddes, og bare det som endte uten feil.
         let feilet = exit.code != Some(0);

@@ -5,7 +5,7 @@ use std::io;
 use std::path::PathBuf;
 
 use nerdr_kjerne::kobling::Kobling;
-use nerdr_kjerne::register::{self, Samtale};
+use nerdr_kjerne::register::{self, Registrert};
 use serde_json::Value;
 
 use crate::markering;
@@ -15,7 +15,7 @@ pub trait Omverden {
     fn kall(&mut self, metode: &'static str, params: Value) -> io::Result<u64>;
     fn kopier(&mut self, tekst: &str) -> bool;
     /// Samtalen til Claude-en med denne pid-en, fra registeret.
-    fn samtale(&self, pid: u32) -> Option<Samtale>;
+    fn samtale(&self, pid: u32) -> Option<Registrert>;
     /// Claude-er i registeret som ingen terminal i kjernen har.
     fn utenfor_kjernen(&self, kjente_pid: &[u32]) -> usize;
 }
@@ -41,7 +41,7 @@ impl Omverden for Kjerne {
         markering::kopier(tekst)
     }
 
-    fn samtale(&self, pid: u32) -> Option<Samtale> {
+    fn samtale(&self, pid: u32) -> Option<Registrert> {
         register::samtale(&self.konfig.join("sessions"), pid)
     }
 

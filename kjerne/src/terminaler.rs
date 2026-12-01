@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal as kjernen;
 
-use crate::register::{Claude, Samtale, Tilstand};
+use crate::register::{Claude, Registrert, Tilstand};
 
 /// Terminalen er startet av nerdr, så nerdr kan rydde den.
 pub const STARTET: &str = "nerdr.startet";
@@ -129,7 +129,7 @@ impl Terminal {
 
     /// `samtale` er oppslaget i registeret på `pid`. `endret` kommer fra
     /// kjernen, så den er den samme etter en omstart av nerdr.
-    pub fn claude(&self, samtale: Option<&Samtale>) -> Claude {
+    pub fn claude(&self, samtale: Option<&Registrert>) -> Claude {
         let fra_kjernen = self.status.as_ref().map_or(0, |s| s.changed);
         Claude {
             tilstand: tilstand(self.status.as_ref()),
@@ -263,7 +263,7 @@ mod tester {
     fn claude_får_tilstand_fra_status_og_resten_fra_registeret() {
         let mut k = kjerne_terminal(&[]);
         k.status = Some(status(State::Blocked, Some("claude-code")));
-        let samtale = Samtale { id: "abc".into(), endret: Some(7) };
+        let samtale = Registrert { id: "abc".into(), endret: Some(7) };
         let c = fra_kjernen_uten(&k).claude(Some(&samtale));
         assert_eq!(
             c,
@@ -278,7 +278,7 @@ mod tester {
         let mut s = status(State::Done, Some("claude-code"));
         s.changed = 1_700_000_000_000;
         k.status = Some(s);
-        let samtale = Samtale { id: "abc".into(), endret: Some(7) };
+        let samtale = Registrert { id: "abc".into(), endret: Some(7) };
         assert_eq!(fra_kjernen_uten(&k).claude(Some(&samtale)).endret, 1_700_000_000_000);
     }
 
