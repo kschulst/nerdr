@@ -4,7 +4,7 @@ use nerdr_kjerne::merke::Merke;
 use ratatui::crossterm::event::KeyCode;
 
 use crate::grupper::glyf;
-use crate::ny;
+use nerdr_kjerne::ny;
 use crate::taster::{PREFIKS_VARIABEL, Prefiks};
 
 pub const OM: &str = "Claude-sesjonene dine i nerdr-core. Den du velger i agentlista, vises til høyre, \

@@ -8,7 +8,7 @@ use std::ops::Range;
 use crate::{App, hjelp};
 use crate::grupper::glyf;
 use crate::handlinger::Handlinger;
-use crate::ny::Velger;
+use nerdr_kjerne::ny::Velger;
 use crate::popup::{Navnefelt, Popup};
 use crate::utseende::{self, Akse, Utseende};
 use super::*;

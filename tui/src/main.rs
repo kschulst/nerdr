@@ -8,7 +8,6 @@ mod historikk;
 mod kommandoer;
 mod kopimodus;
 mod markering;
-mod ny;
 mod omverden;
 mod palett;
 mod popup;
@@ -16,7 +15,6 @@ mod taster;
 #[cfg(test)]
 mod tester;
 mod tegn;
-mod tekst;
 mod innstillinger;
 mod utseende;
 

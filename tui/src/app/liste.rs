@@ -3,7 +3,8 @@
 use super::App;
 use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::Terminal;
-use crate::{Fokus, grupper, tekst};
+use crate::{Fokus, grupper};
+use nerdr_kjerne::tekst;
 use nerdr_kjerne::agent::Agent;
 use crate::grupper::{Del, Plassering, Rad};
 use crate::utseende::Orden;

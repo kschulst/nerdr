@@ -7,7 +7,8 @@ use super::Prøve;
 use crate::handlinger::Handlinger;
 use crate::popup::Popup;
 use crate::utseende::Akse;
-use crate::{Hendelse, Ja, Spørsmål, ny};
+use crate::{Hendelse, Ja, Spørsmål};
+use nerdr_kjerne::ny;
 
 fn handlinger(p: &Prøve) -> Popup {
     Popup::Handlinger(Handlinger::ny(&p.app.prefiks.navn(), &p.app.utseende))

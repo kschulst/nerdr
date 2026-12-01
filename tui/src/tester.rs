@@ -196,7 +196,7 @@ impl Prøve {
     /// `events.started` for en ferdig terminal. Finnes ikke sesjonen, kommer
     /// `events.session` først, med navnet til mappa, som i kjernen.
     pub fn start_terminal(&mut self, t: kjernen::Terminal) {
-        let navn = crate::tekst::mappenavn(std::path::Path::new(&t.cwd));
+        let navn = nerdr_kjerne::tekst::mappenavn(std::path::Path::new(&t.cwd));
         self.start_i_sesjon(t, &navn);
     }
 

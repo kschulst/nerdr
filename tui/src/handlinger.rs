@@ -3,7 +3,7 @@
 
 use ratatui::crossterm::event::KeyCode;
 
-use crate::ny;
+use nerdr_kjerne::ny;
 use crate::popup::Søkefelt;
 use crate::utseende::{Akse, Utseende};
 

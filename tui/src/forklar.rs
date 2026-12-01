@@ -6,7 +6,7 @@
 
 use crate::grupper::glyf;
 use crate::hjelp::MERKER;
-use crate::ny;
+use nerdr_kjerne::ny;
 use crate::taster::{PREFIKS_VARIABEL, Prefiks};
 
 enum Tast {

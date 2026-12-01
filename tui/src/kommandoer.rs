@@ -22,8 +22,8 @@ use nerdr_kjerne::{git, konfigkatalog, ms, nå_ms, samtaler, start};
 use serde_json::{Value, json};
 
 use crate::grupper::{self, Plassering, Rad, glyf};
-use crate::ny;
-use crate::tekst::{mappenavn, varighet};
+use nerdr_kjerne::ny;
+use nerdr_kjerne::tekst::{mappenavn, varighet};
 
 const VERSJON: u32 = 1;
 

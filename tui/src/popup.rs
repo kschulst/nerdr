@@ -5,7 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::Spørsmål;
 use crate::handlinger::Handlinger;
-use crate::ny::Velger;
+use nerdr_kjerne::ny::Velger;
 use crate::utseende::Akse;
 
 pub enum Popup {
