@@ -258,7 +258,8 @@ impl App {
         (innhold.width > 0 && innhold.height > 0).then_some((innhold.width, innhold.height))
     }
 
-    /// Terminalene som hører til samme sesjon som `t`, også `t`.
+    /// Terminalene i samme sesjon som `t`, med `t` selv. De stoppede er utelatt, så
+    /// de verken vises som faner eller stoppes en gang til.
     fn sesjonens_terminaler(&self, t: &Terminal) -> Vec<&Terminal> {
         self.terminaler.iter().filter(|x| x.sesjon == t.sesjon && !self.stoppet.contains(&x.id)).collect()
     }

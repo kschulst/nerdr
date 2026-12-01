@@ -330,7 +330,9 @@ impl App {
         self.repoer_lest = Instant::now();
     }
 
-    /// Stopper det `rydd::ryddes` peker ut. Sier om noe ble stoppet.
+    /// Kalles også på tid, for en sesjon med bare skall ryddes først når den har
+    /// stått slik i `BARE_SKALL_LENGE`, og kjernen sier ikke fra da. Sier om noe
+    /// ble stoppet.
     pub(crate) fn rydd(&mut self) -> bool {
         let ider = rydd::ryddes(&self.terminaler, &self.stoppet, &mut self.bare_skall_siden, Instant::now());
         for id in &ider {
