@@ -287,6 +287,7 @@ fn tilstand(t: Tilstand) -> &'static str {
         Tilstand::Spør => "venter",
         Tilstand::Jobber => "jobber",
         Tilstand::Klar => "klar",
+        Tilstand::Feil => "feil",
     }
 }
 

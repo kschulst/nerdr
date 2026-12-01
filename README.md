@@ -65,7 +65,7 @@ inni og branchen under. Uten oppgave er navnet på sesjonen tittelen. Et worktre
 
 | | |
 | --- | --- |
-| **aktive** | `●` spør om noe, `◆` er ferdig og venter på deg, `◐` jobber, `◌` starter |
+| **aktive** | `●` spør om noe, `✕` har stoppet på en feil, `◆` er ferdig og venter på deg, `◐` jobber, `◌` starter |
 | **ledige** | `○` er ferdig, og du har gått ut av den uten å sette den i gang igjen |
 
 Den du er inne i, er aldri ledig. Kortet til den som vises, har en svak
@@ -216,10 +216,10 @@ med et `versjon`-felt.
 | `nerdr ny … --navn <navn> -- <prompt>` | Med et navn på sesjonen og i agentlista, og den første meldingen |
 | `nerdr forklar` | Hvordan nerdr brukes, skrevet for en agent som skal forklare det eller gjøre noe for deg. `nerdr --help` viser til den. |
 
-I JSON fra `liste` er `tilstand` det Claude melder selv (`venter`, `jobber`
-eller `klar`), eller `null` når nerdr ikke kjenner statusen. `merke` er det agentlista viser (`spør`, `ulest`, `jobber`, `sett` eller
+I JSON fra `liste` er `tilstand` det Claude melder selv (`venter`, `jobber`,
+`klar` eller `feil`), eller `null` når nerdr ikke kjenner statusen. `merke` er det agentlista viser (`spør`, `feil`, `ulest`, `jobber`, `sett` eller
 `starter`, for en Claude nerdr nettopp har startet og som ikke har meldt noen status), og `gruppe` er `venter`
-for `spør` og `ulest`, `jobber` for `jobber` og `starter`, og `ferdig` for `sett`.
+for `spør`, `feil` og `ulest`, `jobber` for `jobber` og `starter`, og `ferdig` for `sett`.
 `sett` er da du sist var inne i Claude-en i nerdr, i millisekunder som
 `endret`, eller `null` når nerdr ikke har sett den. `terminal` er id-en i
 kjernen, som `t3`, og den du gir til `nerdr-core read`, `send` og `wait`. `pane`

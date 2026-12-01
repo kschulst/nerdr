@@ -41,6 +41,7 @@ pub fn navn(sti: &str) -> &str {
 pub fn glyf(merke: Merke) -> &'static str {
     match merke {
         Merke::Spør => "●",
+        Merke::Feil => "✕",
         Merke::Ulest => "◆",
         Merke::Jobber => "◐",
         Merke::Sett => "○",

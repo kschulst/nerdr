@@ -82,7 +82,8 @@ fn tilstand(status: Option<&kjernen::Status>) -> Option<Tilstand> {
     match status?.state {
         State::Blocked => Some(Tilstand::Spør),
         State::Working => Some(Tilstand::Jobber),
-        State::Idle | State::Done | State::Error => Some(Tilstand::Klar),
+        State::Idle | State::Done => Some(Tilstand::Klar),
+        State::Error => Some(Tilstand::Feil),
         State::Other => None,
     }
 }
@@ -199,9 +200,10 @@ mod tester {
         let t = |s| tilstand(Some(&status(s, None)));
         assert_eq!(t(State::Blocked), Some(Tilstand::Spør));
         assert_eq!(t(State::Working), Some(Tilstand::Jobber));
-        for klar in [State::Idle, State::Done, State::Error] {
+        for klar in [State::Idle, State::Done] {
             assert_eq!(t(klar), Some(Tilstand::Klar));
         }
+        assert_eq!(t(State::Error), Some(Tilstand::Feil));
         assert_eq!(t(State::Other), None);
         assert_eq!(tilstand(None), None);
     }

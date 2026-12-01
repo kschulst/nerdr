@@ -13,6 +13,10 @@ pub(super) const AKSENT: Style = Style::new().fg(ORANSJE);
 
 pub(super) const AKSENT_STERK: Style = AKSENT.add_modifier(Modifier::BOLD);
 
+pub(super) const RØD_RGB: Rgb = (214, 92, 92);
+
+pub(super) const RØD: Color = Color::Rgb(RØD_RGB.0, RØD_RGB.1, RØD_RGB.2);
+
 pub(super) const GRØNN: Color = Color::Indexed(108);
 
 /// Fargen 108 i 256-paletten, til å blande toner av.

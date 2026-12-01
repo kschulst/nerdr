@@ -6,6 +6,8 @@ use crate::register::{Claude, Tilstand};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Merke {
     Spør,
+    /// Står fast til noen sender noe, også etter at du har sett den.
+    Feil,
     /// Ferdig med noe du ikke har sett.
     Ulest,
     Jobber,
@@ -27,6 +29,7 @@ impl Merke {
     pub fn fra(claude: &Claude, sett: u64) -> Merke {
         match claude.tilstand {
             Some(Tilstand::Spør) => Merke::Spør,
+            Some(Tilstand::Feil) => Merke::Feil,
             Some(Tilstand::Jobber) => Merke::Jobber,
             Some(Tilstand::Klar) if claude.endret > sett => Merke::Ulest,
             // Uten tilstand vet vi ikke om den venter på deg, så den skal ikke
@@ -37,7 +40,7 @@ impl Merke {
 
     pub fn gruppe(self) -> Gruppe {
         match self {
-            Merke::Spør | Merke::Ulest => Gruppe::Venter,
+            Merke::Spør | Merke::Feil | Merke::Ulest => Gruppe::Venter,
             Merke::Jobber | Merke::Starter => Gruppe::Jobber,
             Merke::Sett => Gruppe::Ferdig,
         }
@@ -47,6 +50,7 @@ impl Merke {
     pub fn navn(self) -> &'static str {
         match self {
             Merke::Spør => "spør",
+            Merke::Feil => "feil",
             Merke::Ulest => "ulest",
             Merke::Jobber => "jobber",
             Merke::Sett => "sett",
@@ -81,5 +85,7 @@ mod tester {
         assert_eq!(Merke::fra(&claude(Some(Tilstand::Spør), 10), 20), Merke::Spør);
         assert_eq!(Merke::fra(&claude(None, 20), 10), Merke::Sett);
         assert_eq!(Merke::Ulest.gruppe(), Gruppe::Venter);
+        assert_eq!(Merke::fra(&claude(Some(Tilstand::Feil), 10), 20), Merke::Feil);
+        assert_eq!(Merke::Feil.gruppe(), Gruppe::Venter);
     }
 }

@@ -15,6 +15,8 @@ pub enum Tilstand {
     Spør,
     Jobber,
     Klar,
+    /// Stoppet på en feil, som en API-feil, og står til noen sender noe.
+    Feil,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -130,6 +130,7 @@ struct Look {
     bright: Hsla,
     quiet: Hsla,
     ask: Hsla,
+    failed: Hsla,
     done: Hsla,
     busy: Hsla,
 }
@@ -149,6 +150,7 @@ impl Look {
             bright: hsla(theme.foreground),
             quiet: hsla(mix(theme.foreground, theme.background, 0.65)),
             ask: hsla(theme.accent),
+            failed: hsla(theme.ansi[1]),
             done: hsla(theme.ansi[2]),
             busy: hsla(theme.ansi[4]),
         }
@@ -158,6 +160,7 @@ impl Look {
     fn accent(&self, m: Option<Merke>) -> Option<Hsla> {
         match m? {
             Merke::Spør => Some(self.ask),
+            Merke::Feil => Some(self.failed),
             Merke::Ulest => Some(self.done),
             Merke::Jobber => Some(self.busy),
             Merke::Starter => Some(Hsla { a: 0.5, ..self.busy }),

@@ -6,7 +6,7 @@ use nerdr_kjerne::merke::{Gruppe, Merke};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Style};
 
-use super::{GRØNN, GRØNN_RGB, ORANSJE, ORANSJE_RGB, STERK, SVAK, VANLIG, bryt, kutt, kutt_foran, tekstbredde, tonet};
+use super::{GRØNN, GRØNN_RGB, ORANSJE, ORANSJE_RGB, RØD, RØD_RGB, STERK, SVAK, VANLIG, bryt, kutt, kutt_foran, tekstbredde, tonet};
 use crate::palett::Rgb;
 use crate::grupper::{self, Overskrift, glyf};
 use crate::utseende::{Kortdesign, Utseende};
@@ -122,6 +122,9 @@ pub fn kort(u: Utseende, i: &Info, bredde: u16, valgt: bool, stripe: bool) -> Ve
 
 /// Fargen til tilstanden, og den samme i RGB til tonene. De ledige har ingen.
 fn rgb(merke: Merke) -> Option<(Color, Rgb)> {
+    if merke == Merke::Feil {
+        return Some((RØD, RØD_RGB));
+    }
     match merke.gruppe() {
         Gruppe::Venter => Some((ORANSJE, ORANSJE_RGB)),
         Gruppe::Jobber => Some((GRØNN, GRØNN_RGB)),
