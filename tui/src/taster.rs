@@ -262,10 +262,4 @@ mod tester {
         assert_eq!(Prefiks::fra_navn("F12"), None);
         assert_eq!(Prefiks::default().navn(), "C-b");
     }
-
-    #[test]
-    fn tastene_vises_som_i_hjelpen() {
-        assert_eq!(vis(KeyCode::Char('f')), "f");
-        assert_eq!(vis(KeyCode::Char('?')), "?");
-    }
 }

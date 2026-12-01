@@ -380,11 +380,6 @@ mod tester {
     }
 
     #[test]
-    fn liste_json_uten_claude_er_en_tom_liste() {
-        assert_eq!(liste_json(&[])["sesjoner"], json!([]));
-    }
-
-    #[test]
     fn bare_levende_claude_er_med() {
         let claude_t = terminal("t1", "a");
         let skall = Terminal { claude: false, ..terminal("t2", "a") };

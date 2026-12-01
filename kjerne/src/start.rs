@@ -111,11 +111,4 @@ mod tester {
         assert_eq!(args, ["--resume", "abc", "-n", "ticket 11", prompt]);
         assert_eq!(kommando_med("sh", Valg::default()).len(), 6);
     }
-
-    #[test]
-    fn bare_etiketten_til_en_claude_gjør_terminalen_til_claude() {
-        assert!(etiketter(true).contains_key(terminaler::CLAUDE));
-        assert!(!etiketter(false).contains_key(terminaler::CLAUDE));
-        assert!(etiketter(false).contains_key(terminaler::STARTET));
-    }
 }

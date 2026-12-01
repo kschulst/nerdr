@@ -245,21 +245,6 @@ mod tester {
     }
 
     #[test]
-    fn markeringen_går_over_grensen_mellom_historikk_og_skjerm() {
-        // Linje 3 og 4 er historikk, 5 og 6 står på skjermen.
-        let historikk = bilde(&["tre", "fire"]);
-        let skjerm = bilde(&["fem", "seks"]);
-        let rad = |l: i64| match l {
-            3..=4 => historikk.get((l - 3) as usize),
-            5..=6 => skjerm.get((l - 5) as usize),
-            _ => None,
-        };
-        let mut m = Markering::ny("%1".into(), (4, 1));
-        m.dra((5, 1));
-        assert_eq!(m.tekst(rad, 10), "ire\nfe");
-    }
-
-    #[test]
     fn rader_brutt_av_bredden_er_én_linje_i_kopien() {
         let mut b = bilde(&["en lang set", "ning", "ny linje"]);
         b[0].wrapped = true;

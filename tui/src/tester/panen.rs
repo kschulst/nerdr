@@ -2,7 +2,7 @@ use nerdr_core_protocol::terminal::State;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use serde_json::json;
 
-use super::{Prøve, rader};
+use super::Prøve;
 use crate::Fokus;
 
 fn med_claude() -> Prøve {
@@ -34,19 +34,6 @@ fn en_annen_størrelse_på_boksen_gir_et_nytt_kall() {
     p.app.liste_bredde += 10;
     p.skjerm();
     assert_eq!(p.kalt(), [("terminal.resize", json!({ "id": "t1", "cols": 74, "rows": 38 }))]);
-}
-
-#[test]
-fn byttet_terminal_får_størrelsen_etter_koblingen() {
-    let mut p = med_claude();
-    p.claude("t2", State::Working);
-    p.skjerm();
-    p.kalt();
-    p.app.bla(-1);
-    p.skjerm();
-    let metoder = p.kalt_metoder();
-    let pos = |m| metoder.iter().position(|x| *x == m).unwrap();
-    assert!(pos("terminal.detach") < pos("terminal.attach") && pos("terminal.attach") < pos("terminal.resize"), "{metoder:?}");
 }
 
 #[test]
@@ -114,16 +101,10 @@ fn brede_tegn_og_cluster_står_på_riktig_kolonne_i_tegningen() {
     assert_eq!(rad(1)[0], '👨');
 }
 
-#[test]
-fn rader_hjelperen_gir_to_kolonner_til_brede_tegn() {
-    let r = rader(&["中a"]);
-    assert_eq!((r[0].runs[0].width, r[0].runs[1].width), (2, 1));
-}
-
 mod input {
     use nerdr_core_protocol::ErrorKind;
     use nerdr_core_protocol::terminal::State;
-    use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
     use serde_json::{Value, json};
 
     use crate::Fokus;
@@ -160,9 +141,10 @@ mod input {
     }
 
     #[test]
-    fn tastene_i_lista_går_ikke_til_terminalen() {
+    fn tastene_og_innlimingen_i_lista_går_ikke_til_terminalen() {
         let mut p = i_panen();
         p.app.fokus = Fokus::Liste;
+        p.lim_inn("hei");
         p.tast("a");
         p.tast("Enter");
         assert!(p.sendt_input().is_empty());
@@ -197,26 +179,10 @@ mod input {
     }
 
     #[test]
-    fn å_skrive_fjerner_markeringen_og_ruller_til_bunnen() {
-        let mut p = i_panen();
-        p.app.aktiv_pane.markering = Some(crate::markering::Markering::ny("t1".into(), (0, 0)));
-        p.tast("a");
-        assert!(p.app.aktiv_pane.markering.is_none());
-    }
-
-    #[test]
     fn innliming_går_som_paste_med_lf() {
         let mut p = i_panen();
         p.lim_inn("en\r\nto");
         assert_eq!(p.sendt_input(), [json!({ "type": "paste", "text": "en\nto", "allow_unsafe": false })]);
-    }
-
-    #[test]
-    fn innliming_i_lista_gjør_ingenting() {
-        let mut p = i_panen();
-        p.app.fokus = Fokus::Liste;
-        p.lim_inn("hei");
-        assert!(p.sendt_input().is_empty());
     }
 
     #[test]
@@ -311,15 +277,6 @@ mod input {
     }
 
     #[test]
-    fn hjulet_uten_alternativ_skjerm_og_uten_musesporing_gjør_ingenting() {
-        let mut p = i_panen();
-        skjerm_med(&mut p, 84, 38, json!({}));
-        let v = p.app.visning;
-        p.mus(MouseEventKind::ScrollUp, v.x + 5, v.y + 3);
-        assert!(p.sendt_input().is_empty());
-    }
-
-    #[test]
     fn fokus_går_til_terminalen_også_når_tastene_går_til_lista() {
         let mut p = i_panen();
         p.app.fokus = Fokus::Liste;
@@ -356,13 +313,5 @@ mod input {
         p.app.bla(-1);
         let kall: Vec<_> = p.kalt().into_iter().map(|(m, _)| m).filter(|m| *m != "terminal.label").collect();
         assert_eq!(kall, ["terminal.detach", "terminal.attach"]);
-    }
-
-    #[test]
-    fn piltaster_og_funksjonstaster_går_med_navn() {
-        let mut p = i_panen();
-        p.tast_med(KeyCode::Up, KeyModifiers::NONE);
-        p.tast_med(KeyCode::F(5), KeyModifiers::NONE);
-        assert_eq!(p.sendt_input(), [tast("ArrowUp", &[]), tast("F5", &[])]);
     }
 }

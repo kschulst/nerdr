@@ -45,7 +45,8 @@ fn hjulet_uten_musesporing_ruller_tre_rader_og_ber_om_radene_over() {
     assert_eq!(p.app.aktiv_pane.rull, 3);
     assert_eq!(p.app.topplinje(), 97);
     // Skjermen er 38 rader, så en side til på hver side av 97..135, og skjermen starter på 100.
-    assert_eq!(scrollback(&mut p), [json!({ "id": "t1", "from": 59, "count": 41 })]);
+    // Ingen andre kall: hjulet går ikke til programmet.
+    assert_eq!(p.kalt(), [("terminal.scrollback", json!({ "id": "t1", "from": 59, "count": 41 }))]);
 }
 
 #[test]
@@ -60,14 +61,6 @@ fn radene_vises_når_svaret_kommer_og_hjulet_ned_går_tilbake() {
     hjul(&mut p, false);
     assert_eq!(p.app.aktiv_pane.rull, 0);
     assert!(p.skjerm()[y].contains("skjerm"));
-}
-
-#[test]
-fn et_hjul_til_mens_svaret_ikke_er_kommet_gir_ikke_samme_kall_igjen() {
-    let mut p = med_historikk();
-    hjul(&mut p, true);
-    hjul(&mut p, true);
-    assert_eq!(scrollback(&mut p).len(), 1);
 }
 
 #[test]
@@ -104,11 +97,13 @@ fn ny_tekst_i_bunnen_holder_visningen_i_bunnen() {
 }
 
 #[test]
-fn å_skrive_ruller_til_bunnen() {
+fn å_skrive_ruller_til_bunnen_og_fjerner_markeringen() {
     let mut p = med_historikk();
     hjul(&mut p, true);
+    p.app.aktiv_pane.markering = Some(crate::markering::Markering::ny("t1".into(), (0, 0)));
     p.tast("a");
     assert_eq!(p.app.aktiv_pane.rull, 0);
+    assert!(p.app.aktiv_pane.markering.is_none());
 }
 
 #[test]

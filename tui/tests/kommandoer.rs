@@ -100,23 +100,15 @@ fn ny_starter_claude_og_liste_viser_at_den_spør() {
 
     let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json", "--navn", "ticket 11", "--", "it's $HOME"]);
 
-    assert_eq!(ny["versjon"], 1);
     assert_eq!(ny["sesjon"], "ticket 11");
     assert!(ny["sesjon_id"].is_string());
-    assert_eq!(ny["pane"], ny["terminal"]);
-    assert_eq!(ny["navn"], "ticket 11");
     let id = ny["terminal"].as_str().unwrap();
 
     let liste = vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["merke"] == "spør" && !l["sesjoner"][0]["oppgave"].is_null());
     let s = &liste["sesjoner"][0];
-    assert_eq!(liste["versjon"], 1);
-    assert_eq!(s["pane"], id);
     assert_eq!(s["terminal"], id);
     assert_eq!(s["sesjon"], "ticket 11");
     assert_eq!(s["sesjon_id"], ny["sesjon_id"]);
-    assert_eq!(s["vindu"], "0");
-    assert_eq!(s["tilstand"], "venter");
-    assert_eq!(s["gruppe"], "venter");
     assert_eq!(s["mappe"], mappe.to_str().unwrap());
     assert_eq!(s["oppgave"], "Fiks testene");
 

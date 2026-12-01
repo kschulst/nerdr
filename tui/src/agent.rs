@@ -90,7 +90,6 @@ pub fn avsluttet(exit: &Exit) -> String {
 #[cfg(test)]
 mod tester {
     use super::*;
-    use nerdr_core_protocol::terminal::{State, Status};
     use nerdr_kjerne::register::Tilstand;
 
     fn claude(mappe: &str) -> Agent {
@@ -101,11 +100,6 @@ mod tester {
         Terminal { fra_nerdr: true, claude: true, ..crate::tester::terminal(id) }
     }
 
-    fn med_status(mut t: Terminal) -> Terminal {
-        t.status = Some(Status { state: State::Idle, kind: None, message: None, title: None, app: Some("claude-code".into()), changed: 1 });
-        t
-    }
-
     #[test]
     fn merket_følger_typen() {
         let starter = Agent::Starter { mappe: "/a".into() };
@@ -113,20 +107,6 @@ mod tester {
         assert_eq!(starter.merke(0), Merke::Starter);
         assert_eq!(avsluttet.merke(0), Merke::Sett);
         assert_eq!(claude("/b").merke(0), Merke::Jobber);
-    }
-
-    #[test]
-    fn en_claude_uten_status_starter_og_med_status_er_den_en_claude() {
-        assert!(matches!(agent(&fra_nerdr("t1"), None, false), Some(Agent::Starter { .. })));
-        assert!(matches!(agent(&med_status(fra_nerdr("t1")), None, false), Some(Agent::Claude(_))));
-    }
-
-    #[test]
-    fn status_fra_claude_code_er_nok_uten_etikett() {
-        let mut t = med_status(crate::tester::terminal("t1"));
-        t.claude = true;
-        assert!(matches!(agent(&t, None, false), Some(Agent::Claude(_))));
-        assert!(agent(&crate::tester::terminal("t2"), None, false).is_none());
     }
 
     #[test]

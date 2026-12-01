@@ -117,16 +117,12 @@ mod tester {
     }
 
     #[test]
-    fn det_som_vises_og_er_hentet_gir_ingen_bestilling() {
-        let mut h = Historikk::default();
-        h.ta_imot(svar(40, 0, 100, 40));
-        assert_eq!(h.bestill(50..60, 100, 10), None);
-    }
-
-    #[test]
-    fn det_som_mangler_bestilles_med_en_side_på_hver_side() {
-        let mut h = Historikk::default();
-        assert_eq!(h.bestill(50..60, 100, 10), Some((40, 30)));
+    fn det_som_mangler_bestilles_med_en_side_på_hver_side_og_resten_gir_ingen_bestilling() {
+        let mut hentet = Historikk::default();
+        hentet.ta_imot(svar(40, 0, 100, 40));
+        assert_eq!(hentet.bestill(50..60, 100, 10), None, "vist og hentet");
+        assert_eq!(Historikk::default().bestill(50..60, 100, 10), Some((40, 30)));
+        assert_eq!(Historikk::default().bestill(100..138, 100, 38), None, "bare skjerm");
     }
 
     #[test]
@@ -148,12 +144,6 @@ mod tester {
         let mut h = Historikk::default();
         let (_, antall) = h.bestill(2000..2400, 9000, 400).unwrap();
         assert_eq!(antall, MAX_SCROLLBACK_ROWS);
-    }
-
-    #[test]
-    fn en_visning_som_bare_er_skjerm_trenger_ingenting() {
-        let mut h = Historikk::default();
-        assert_eq!(h.bestill(100..138, 100, 38), None);
     }
 
     #[test]

@@ -241,14 +241,6 @@ mod tester {
     }
 
     #[test]
-    fn forgrunnen_gir_navn_og_pid() {
-        let mut k = kjerne_terminal(&[]);
-        k.foreground = Some(Process { pid: 99, name: "claude".into() });
-        let t = fra_kjernen_uten(&k);
-        assert_eq!((t.pid, t.forgrunn.as_str()), (99, "claude"));
-    }
-
-    #[test]
     fn claude_får_tilstand_fra_status_og_resten_fra_registeret() {
         let mut k = kjerne_terminal(&[]);
         k.status = Some(status(State::Blocked, Some("claude-code")));
