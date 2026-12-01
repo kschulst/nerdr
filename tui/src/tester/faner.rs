@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::{Prøve, kjerne_terminal, sesjon_id, stoppes};
-use crate::agent::Agent;
+use nerdr_kjerne::agent::Agent;
 use crate::{Fokus, tester};
 
 /// En skallterminal i sesjonen, som `c` lager den.

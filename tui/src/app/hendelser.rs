@@ -12,10 +12,10 @@ use nerdr_kjerne::terminaler::{self, SETT};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::time::Instant;
-use crate::agent::{self, Agent};
+use nerdr_kjerne::agent::{self, Agent};
 use crate::historikk::Historikk;
 use crate::popup::Popup;
-use crate::{Fokus, Ja, Spørsmål, Svar, nå_ms, rydd};
+use crate::{Fokus, Ja, Spørsmål, Svar, nå_ms};
 
 fn les<T: DeserializeOwned>(verdi: Value) -> Option<T> {
     serde_json::from_value(verdi).ok()
@@ -334,7 +334,7 @@ impl App {
     /// stått slik i `BARE_SKALL_LENGE`, og kjernen sier ikke fra da. Sier om noe
     /// ble stoppet.
     pub(crate) fn rydd(&mut self) -> bool {
-        let ider = rydd::ryddes(&self.terminaler, &self.stoppet, &mut self.bare_skall_siden, Instant::now());
+        let ider = nerdr_kjerne::rydd::ryddes(&self.terminaler, &self.stoppet, &mut self.bare_skall_siden, Instant::now());
         for id in &ider {
             self.stopp(id);
         }

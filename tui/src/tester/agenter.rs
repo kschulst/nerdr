@@ -3,7 +3,7 @@ use nerdr_kjerne::merke::Merke;
 use serde_json::json;
 
 use super::{Prøve, status};
-use crate::agent::Agent;
+use nerdr_kjerne::agent::Agent;
 
 /// `t1` er en Claude nerdr nettopp har startet, uten status.
 fn starter() -> Prøve {

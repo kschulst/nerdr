@@ -400,7 +400,7 @@ mod tester {
 
         let o = &oppføringer(&alle, Path::new(UKJENT_REGISTER))[0];
 
-        let agent = crate::agent::agent(&t, None, false).unwrap();
+        let agent = nerdr_kjerne::agent::agent(&t, None, false).unwrap();
         assert_eq!(o.merke, Merke::Starter);
         assert_eq!(o.merke, agent.merke(t.sett.unwrap_or(u64::MAX)));
         let json = liste_json(std::slice::from_ref(o));

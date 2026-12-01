@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::{Prøve, kjerne_terminal, nerdr_claude, sesjon_id};
 use crate::Fokus;
-use crate::agent::Agent;
+use nerdr_kjerne::agent::Agent;
 use crate::popup::Popup;
 
 /// En Claude i sesjonen «a», og et skall i samme sesjon.

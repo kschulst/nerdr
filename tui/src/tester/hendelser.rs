@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::{Prøve, nerdr_claude, sesjon_id, status};
 use crate::Fokus;
-use crate::agent::Agent;
+use nerdr_kjerne::agent::Agent;
 
 fn valgt_sesjon(p: &Prøve) -> Option<&str> {
     let id = p.app.valgt.as_ref()?;

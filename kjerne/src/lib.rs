@@ -6,11 +6,13 @@ use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+pub mod agent;
 pub mod git;
 pub mod kobling;
 pub mod merke;
 pub mod ny;
 pub mod register;
+pub mod rydd;
 pub mod samtaler;
 pub mod start;
 pub mod tekst;

@@ -3,9 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use nerdr_core_protocol::terminal::Exit;
-use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::register::{Claude, Samtale};
-use nerdr_kjerne::terminaler::Terminal;
+
+use crate::merke::Merke;
+use crate::register::{Claude, Samtale};
+use crate::terminaler::Terminal;
 
 pub enum Agent {
     Claude(Claude),
@@ -82,14 +83,14 @@ pub fn avsluttet(exit: &Exit) -> String {
 #[cfg(test)]
 mod tester {
     use super::*;
-    use nerdr_kjerne::register::Tilstand;
+    use crate::register::Tilstand;
 
     fn claude() -> Agent {
         Agent::Claude(Claude { tilstand: Some(Tilstand::Jobber), endret: 5, samtale: None })
     }
 
     fn fra_nerdr(id: &str) -> Terminal {
-        Terminal { fra_nerdr: true, claude: true, ..crate::tester::terminal(id) }
+        Terminal { fra_nerdr: true, claude: true, ..crate::terminaler::prøve(id) }
     }
 
     #[test]
@@ -102,7 +103,7 @@ mod tester {
     #[test]
     fn et_program_i_en_sesjon_uten_claude_får_kort() {
         let med_program = |id: &str, sesjon: &str, program: &str| {
-            let mut t = Terminal { sesjon: sesjon.into(), fra_nerdr: true, ..crate::tester::terminal(id) };
+            let mut t = Terminal { sesjon: sesjon.into(), fra_nerdr: true, ..crate::terminaler::prøve(id) };
             t.forgrunn = program.into();
             t
         };
@@ -114,7 +115,7 @@ mod tester {
 
         let mut med_kort = HashMap::new();
         med_kort.insert("t1".to_string(), Agent::Starter);
-        let claude = Terminal { sesjon: "a".into(), ..crate::tester::terminal("t1") };
+        let claude = Terminal { sesjon: "a".into(), ..crate::terminaler::prøve("t1") };
         assert!(rest(&[claude, skall, vim.clone()], &med_kort, &HashSet::new()).is_empty(), "sesjonen har et kort");
         assert!(rest(std::slice::from_ref(&vim), &ingen, &HashSet::from(["t3".to_string()])).is_empty(), "stoppet");
         let utenfra = Terminal { fra_nerdr: false, ..vim };

@@ -9,7 +9,7 @@ use ratatui::crossterm::cursor::SetCursorStyle;
 use serde_json::json;
 use std::time::Instant;
 use crate::{AktivPane, Fokus, Ja, Spørsmål, Svar, bokser, historikk, nå_ms, tegn};
-use crate::agent::Agent;
+use nerdr_kjerne::agent::Agent;
 use crate::bokser::Boks;
 use crate::popup::Popup;
 

@@ -141,6 +141,28 @@ impl Terminal {
     }
 }
 
+/// En Claude nerdr nettopp har startet, uten status, i en sesjon for seg.
+#[cfg(test)]
+pub(crate) fn prøve(id: &str) -> Terminal {
+    Terminal {
+        id: id.into(),
+        sesjon: format!("s{}", id.trim_start_matches('t')),
+        sesjonsnavn: String::new(),
+        tittel: String::new(),
+        forgrunn: String::new(),
+        mappe: PathBuf::from(format!("/finnes/ikke/{id}")),
+        bredde: 80,
+        høyde: 24,
+        sett: None,
+        fra_nerdr: false,
+        claude: false,
+        avsluttet: None,
+        status: None,
+        startet: 0,
+        pid: 0,
+    }
+}
+
 #[cfg(test)]
 mod tester {
     use super::*;

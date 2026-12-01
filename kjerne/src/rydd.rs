@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use nerdr_kjerne::terminaler::Terminal;
+use crate::terminaler::Terminal;
 
 /// Så lenge må sesjonen ha vært uten annet enn skall, så et program som akkurat
 /// er avsluttet i en fane, ikke tar sesjonen med seg.
@@ -50,7 +50,7 @@ mod tester {
     use nerdr_core_protocol::terminal::Exit;
 
     fn t(id: &str, sesjon: &str, forgrunn: &str) -> Terminal {
-        Terminal { sesjon: sesjon.into(), fra_nerdr: true, forgrunn: forgrunn.into(), ..crate::tester::terminal(id) }
+        Terminal { sesjon: sesjon.into(), fra_nerdr: true, forgrunn: forgrunn.into(), ..crate::terminaler::prøve(id) }
     }
 
     fn claude(id: &str, sesjon: &str) -> Terminal {

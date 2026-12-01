@@ -1,4 +1,3 @@
-mod agent;
 mod app;
 mod bokser;
 mod forklar;
@@ -12,7 +11,6 @@ mod markering;
 mod ny;
 mod omverden;
 mod palett;
-mod rydd;
 mod popup;
 mod taster;
 #[cfg(test)]

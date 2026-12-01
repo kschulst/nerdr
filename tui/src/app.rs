@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use crate::{AktivPane, innstillinger, Fokus, Hendelse, Svar, bokser, tegn};
-use crate::agent::Agent;
+use nerdr_kjerne::agent::Agent;
 use crate::grupper::Plassering;
 use crate::omverden::Omverden;
 use crate::popup::Popup;

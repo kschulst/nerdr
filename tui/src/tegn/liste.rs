@@ -8,7 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use std::ops::Range;
 use crate::{App, Fokus, hjelp};
-use crate::agent::{self, Agent};
+use nerdr_kjerne::agent::{self, Agent};
 use crate::grupper::{Overskrift, Rad};
 use crate::tekst::varighet;
 use crate::utseende::{Akse, Orden, Kortdesign};
