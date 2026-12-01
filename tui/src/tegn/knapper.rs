@@ -33,7 +33,7 @@ pub(super) fn tegn_hint(buf: &mut Buffer, område: Rect, app: &App) {
     let Some(hint) = hint(app) else { return };
     let f = listeflate(app);
     let ramme = (app.utseende.paner == Rammer::Vindu) as u16;
-    let bredde = if stripe(app) { område.width.saturating_sub(f.x + ramme) } else { liste_bredde(app) - 1 };
+    let bredde = if stripe(app) { område.width.saturating_sub(f.x + ramme) } else { kortbredde(app) };
     let b = bredde as usize;
     buf.set_stringn(f.x, f.bottom().saturating_sub(1), format!("{hint:<b$}"), b, VANLIG);
 }
@@ -74,7 +74,7 @@ pub(super) const NY_BREDDE: u16 = 14;
 
 /// Der sorteringen og hjelp står, høyrestilt.
 pub(super) fn høyre_kolonne(app: &App) -> u16 {
-    sortering(app).map_or(liste_bredde(app) - 1, |(x, _)| x.start)
+    sortering(app).map_or(kortbredde(app), |(x, _)| x.start)
 }
 
 /// Knappene i agentlista, med kolonnene og raden de står på.
@@ -82,7 +82,7 @@ pub(super) fn knapper(app: &App) -> Vec<(Knapp, Range<u16>, u16)> {
     if stripe(app) {
         return vec![(Knapp::Ny, 0..3, NY_RAD)];
     }
-    let (midt, slutt) = (høyre_kolonne(app), liste_bredde(app) - 1);
+    let (midt, slutt) = (høyre_kolonne(app), kortbredde(app));
     let mut ut = vec![(Knapp::Ny, 0..midt, NY_RAD)];
     if midt < slutt {
         ut.push((Knapp::Hjelp, midt..slutt, 0));

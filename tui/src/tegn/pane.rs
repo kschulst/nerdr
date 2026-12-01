@@ -147,7 +147,7 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
         _ => None,
     };
     if let (Some(hvor), Some(boks)) = (merkelapp, aktiv_boks(app, bokser)) {
-        let bredde = hvor.chars().count() as u16;
+        let bredde = tekstbredde(&hvor);
         // På toppen av rammen, eller øverst i panen når den ikke har ramme.
         let (høyre, y) = match boks.ramme {
             Some(r) => (r.right().saturating_sub(2), r.y),

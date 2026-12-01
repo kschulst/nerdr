@@ -15,7 +15,7 @@ use crate::utseende::{Akse, Orden, Kortdesign};
 use super::*;
 
 pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option<&Mål>) {
-    let bredde = liste_bredde(app) - 1;
+    let bredde = kortbredde(app);
 
     let mut overskrifter = Vec::new();
     let (rader, utsnitt) = liste(app);
@@ -88,23 +88,22 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
         }
         let Some(&(_, navn, tast)) = KNAPPER.iter().find(|k| k.0 == knapp) else { continue };
         buf.set_style(Rect::new(x.start, y, x.end - x.start, 1), stil);
+        if knapp == Knapp::Ny {
+            buf.set_string(1, y, "+", pluss.patch(stil));
+        }
         if y > TOPPEN {
             let tast = crate::taster::vis(KeyCode::Char(tast));
             let tast = format!("{} {tast}", app.prefiks.navn());
-            let tast_x = x.end.saturating_sub(tast.chars().count() as u16 + 1);
-            if knapp == Knapp::Ny {
-                buf.set_string(1, y, "+", pluss.patch(stil));
-            }
+            let tast_x = x.end.saturating_sub(tekstbredde(&tast) + 1);
             buf.set_stringn(3, y, navn, tast_x.saturating_sub(4) as usize, tekststil.patch(stil));
             buf.set_string(tast_x, y, tast, SVAK.patch(stil));
             continue;
         }
         if knapp == Knapp::Ny {
-            buf.set_string(1, y, "+", pluss.patch(stil));
             buf.set_stringn(3, y, navn, x.end.saturating_sub(4) as usize, tekststil.patch(stil));
             continue;
         }
-        let fra = x.end.saturating_sub(navn.chars().count() as u16 + 1);
+        let fra = x.end.saturating_sub(tekstbredde(navn) + 1);
         buf.set_string(fra, y, navn, tekststil.patch(stil));
         if knapp == Knapp::Hjelp {
             buf.set_string(fra, y, "?", SVAK.patch(stil));
@@ -159,8 +158,8 @@ pub(super) fn sortering(app: &App) -> Option<(Range<u16>, String)> {
     let sorteringer = Akse::Orden.verdier();
     let bredde = sorteringer.iter().map(|s| s.meny.chars().count()).max().unwrap_or(0);
     let tekst = format!(" {:>bredde$} ", sorteringer[app.utseende.indeks(Akse::Orden)].meny);
-    let slutt = liste_bredde(app) - 1;
-    let start = slutt.checked_sub(tekst.chars().count() as u16).filter(|&x| x >= NY_BREDDE)?;
+    let slutt = kortbredde(app);
+    let start = slutt.checked_sub(tekstbredde(&tekst)).filter(|&x| x >= NY_BREDDE)?;
     Some((start..slutt, tekst))
 }
 
@@ -200,7 +199,7 @@ pub(super) fn kort_for_pane(app: &App, pane: &Terminal, merke: Merke) -> Vec<kor
         sted_over: app.utseende.orden == Orden::Mappe,
         undermappe: app.undermappe(pane),
     };
-    kort::kort(app.utseende, &info, liste_bredde(app) - 1, er_valgt(app, pane), stripe(app))
+    kort::kort(app.utseende, &info, kortbredde(app), er_valgt(app, pane), stripe(app))
 }
 
 /// Kortet med første linje på rad `topp`, som kan være over skjermen når
@@ -217,7 +216,7 @@ pub(super) fn tegn_kort(buf: &mut Buffer, topp: i32, vis: &Range<u16>, bredde: u
     }
 }
 
-/// En rad i lista, med kortet når raden er en pane.
+/// En rad i lista med plassen den har, og kortet når den tegnes som et.
 pub(super) struct Plassert<'a> {
     pub(super) y: u16,
     pub(super) høyde: u16,
@@ -228,7 +227,7 @@ pub(super) struct Plassert<'a> {
 /// Radene i lista, etter hverandre fra toppen.
 pub(super) fn plasser(app: &App) -> Vec<Plassert<'_>> {
     let mut y = 0;
-    let bredde = liste_bredde(app) - 1;
+    let bredde = kortbredde(app);
     let på_rad = på_egen_rad(app);
     kort::ordne(app.rader())
         .into_iter()
@@ -346,7 +345,7 @@ pub fn utsnitt(app: &App) -> (Utsnitt, Option<Range<u16>>) {
 /// Kolonnen der `×` står på kortet under musen: midt der tiden står, som
 /// oftest er tre tegn, som `<1m`.
 pub(super) fn lukk_x(app: &App) -> Option<u16> {
-    let bredde = liste_bredde(app) - 1;
+    let bredde = kortbredde(app);
     match app.utseende.kortdesign {
         _ if stripe(app) => None,
         Kortdesign::Minimal => bredde.checked_sub(3),

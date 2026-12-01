@@ -70,6 +70,15 @@ fn liste_bredde(app: &App) -> u16 {
     listeflate(app).width
 }
 
+/// Agentlista uten skillelinja.
+fn kortbredde(app: &App) -> u16 {
+    liste_bredde(app) - 1
+}
+
+fn tekstbredde(tekst: &str) -> u16 {
+    tekst.chars().count() as u16
+}
+
 fn stripe(app: &App) -> bool {
     liste_bredde(app) <= STRIPE
 }

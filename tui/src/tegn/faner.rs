@@ -63,7 +63,7 @@ pub(super) fn ikon(app: &App, p: &Terminal, nummer: usize) -> Ikon {
         Some(m) => (glyf(m).to_string(), kort::glyfstil(m)),
         None => (nummer.to_string(), SVAK),
     };
-    let bredde = tegn.chars().count() as u16 + 1 + merke.is_some() as u16;
+    let bredde = tekstbredde(&tegn) + 1 + merke.is_some() as u16;
     Ikon { tegn, stil, bredde }
 }
 
@@ -90,12 +90,12 @@ pub(super) fn sesjonsnavn(app: &App) -> Option<(u16, String)> {
 }
 
 pub(super) fn faner(app: &App) -> Vec<Fane> {
-    let mut x = sesjonsnavn(app).map_or(fanerom(app).start, |(x, navn)| x + navn.chars().count() as u16 + 1);
+    let mut x = sesjonsnavn(app).map_or(fanerom(app).start, |(x, navn)| x + tekstbredde(&navn) + 1);
     let mut ut = Vec::new();
     for (nummer, p) in app.faner().into_iter().enumerate() {
         let navn = kutt(p.fanenavn(), 20);
         let ikon = ikon(app, p, nummer);
-        let til = x + 1 + ikon.bredde + navn.chars().count() as u16 + FANELUFT;
+        let til = x + 1 + ikon.bredde + tekstbredde(&navn) + FANELUFT;
         let vist = app.vist.as_ref() == Some(&p.id);
         ut.push(Fane { fra: x, til, navn, id: p.id.clone(), vist, ikon });
         x = til;

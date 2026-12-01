@@ -6,7 +6,7 @@ use nerdr_kjerne::merke::{Gruppe, Merke};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Style};
 
-use super::{GRØNN, GRØNN_RGB, ORANSJE, ORANSJE_RGB, STERK, SVAK, VANLIG, bryt, kutt, kutt_foran, tonet};
+use super::{GRØNN, GRØNN_RGB, ORANSJE, ORANSJE_RGB, STERK, SVAK, VANLIG, bryt, kutt, kutt_foran, tekstbredde, tonet};
 use crate::palett::Rgb;
 use crate::grupper::{self, Overskrift, Rad, glyf};
 use crate::utseende::{Kortdesign, Utseende};
@@ -54,10 +54,6 @@ fn bit(x: u16, tekst: impl Into<String>, stil: Style) -> Bit {
     Bit { x, tekst: tekst.into(), stil }
 }
 
-fn bredde(tekst: &str) -> u16 {
-    tekst.chars().count() as u16
-}
-
 fn peker(valgt: bool) -> Bit {
     bit(0, if valgt { "▎" } else { " " }, VANLIG)
 }
@@ -98,7 +94,7 @@ pub fn prosjektrad(navn: &str, merker: &[Merke], bredde: u16, brettet: bool, val
     let navn_x = ETTER_PIL + 1;
     let plass = start.saturating_sub(navn_x + 1) as usize;
     let navn = kutt(grupper::navn(navn), plass);
-    let etter_navn = navn_x + self::bredde(&navn) + 1;
+    let etter_navn = navn_x + tekstbredde(&navn) + 1;
     let til = if merker.is_empty() { bredde } else { start };
     let foran = if valgt { peker(true) } else { bit(0, "─", SVAK) };
     let mut l = vec![foran, bit(pil_x, pil, SVAK), bit(navn_x, navn, STERK)];
@@ -175,7 +171,7 @@ fn linje(i: &Info, slutt: u16, valgt: bool) -> Vec<Kortlinje> {
     // På én linje vises mest av tittelen når den kuttes midt i et ord.
     let mut ut = vec![peker(valgt), bit(INNRYKK, glyf(i.merke), glyfstil(i.merke)), bit(ETTER_GLYF, kutt(tittel_på(i), plass), VANLIG)];
     if let Some(tid) = tid {
-        ut.push(bit(slutt.saturating_sub(bredde(tid)), tid, glyfstil(i.merke)));
+        ut.push(bit(slutt.saturating_sub(tekstbredde(tid)), tid, glyfstil(i.merke)));
     }
     vec![ut]
 }
@@ -231,7 +227,7 @@ fn boks(u: Utseende, i: &Info, b: u16, valgt: bool) -> Vec<Kortlinje> {
 fn kantlinje(b: u16, (v, h): (&str, &str), venstre: Vec<(String, Style)>, høyre: Vec<(String, Style)>, ramme: Style) -> Kortlinje {
     let mut l = vec![bit(0, format!("{v}─"), ramme)];
     let mut x = 2;
-    let høyre_bredde = if høyre.is_empty() { 0 } else { høyre.iter().map(|(t, _)| bredde(t)).sum::<u16>() + 2 };
+    let høyre_bredde = if høyre.is_empty() { 0 } else { høyre.iter().map(|(t, _)| tekstbredde(t)).sum::<u16>() + 2 };
     let slutt = b.saturating_sub(2 + høyre_bredde);
     let med_luft = |l: &mut Kortlinje, x: &mut u16, biter: Vec<(String, Style)>, plass: Option<u16>| {
         l.push(bit(*x, " ", ramme));
@@ -241,7 +237,7 @@ fn kantlinje(b: u16, (v, h): (&str, &str), venstre: Vec<(String, Style)>, høyre
                 Some(slutt) => kutt(&t, slutt.saturating_sub(*x + 1) as usize),
                 None => t,
             };
-            let w = bredde(&t);
+            let w = tekstbredde(&t);
             l.push(bit(*x, t, s));
             *x += w;
         }

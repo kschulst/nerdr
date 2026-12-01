@@ -232,7 +232,7 @@ pub(super) fn valgmeny(område: Rect, u: &Utseende) -> Option<Valgmeny> {
                 .verdier()
                 .iter()
                 .map(|verdi| {
-                    let r = vx..vx + verdi.meny.chars().count() as u16;
+                    let r = vx..vx + tekstbredde(verdi.meny);
                     vx = r.end + 2;
                     r
                 })
@@ -353,7 +353,7 @@ fn menypiler(buf: &mut Buffer, boks: Rect, fra: usize, rader: usize, antall: usi
 
 /// Teksten med høyrekanten to tegn inn fra rammen.
 fn høyrestilt(buf: &mut Buffer, boks: Rect, y: u16, tekst: &str, stil: Style) {
-    buf.set_string(boks.right() - 2 - tekst.chars().count() as u16, y, tekst, stil);
+    buf.set_string(boks.right() - 2 - tekstbredde(tekst), y, tekst, stil);
 }
 
 /// Rammen med søkefeltet og streken under det, for handlingene og velgeren.
