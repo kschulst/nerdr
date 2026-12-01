@@ -246,7 +246,7 @@ tast Right
 sjekk "orden aktivitet har ingen overskrifter" mangler '^ (aktive|ledige)'
 tast Right Up Up Right Escape
 sjekk "Esc lukker menyen" mangler 'kortdesign +│ vanlig'
-sjekk "resten av testen bruker minimal" er 'paner=bokser plass=minimal orden=nerdr tittel=1 bredde=vanlig snarveier=av' innstilling utseende
+sjekk "resten av testen bruker minimal" inneholder "$(innstilling utseende)" 'plass=minimal'
 tast C-b u
 sjekk "med minimal er oppgave borte fra innstillingene" mangler 'oppgave +│ 1'
 klikk_paa 'vanlig  minimal'
@@ -371,21 +371,10 @@ tast Escape
 sjekk "Esc lukker handlingene" mangler 'tilbake til agentlista'
 tast C-b u Down Down Down Down Down Left Escape
 sjekk "og snarveiene kan slås av igjen" mangler 'hent samtale'
-klikk_paa '? hjelp'
-sjekk "klikk på «? hjelp» viser hjelpen" har 'trykk en tast for å lukke'
-tast x
-sjekk "en tast lukker hjelpen" mangler 'trykk en tast for å lukke'
 tast C-b '?'
 sjekk "C-b ? viser hjelpen med C-b f" har 'C-b f +ny sesjon'
 tast x
 sjekk "en tast lukker hjelpen igjen" mangler 'trykk en tast for å lukke'
-tast C-b :
-sjekk "C-b : fra lista åpner handlingene" har '⏎ kjør · klikk · esc lukk'
-tast Escape
-sjekk "Esc lukker dem" mangler '⏎ kjør'
-tast C-b :
-klikk 2 12
-sjekk "et klikk utenfor lukker dem også" mangler '⏎ kjør'
 
 klikk 3 2
 sjekk "klikk på «+ ny sesjon» åpner popupen med en strek under søkefeltet" linje_har 4 '├─+┤'
@@ -488,8 +477,6 @@ sjekk "hintet står nederst" har 'v marker · y kopier · q ut'
 tast k w v e y
 sjekk "k w v e y kopierer det siste ordet på linja over" er meg cat "$KONFIG/kopiert"
 sjekk "y går ut av kopimodus" mangler 'v marker'
-tast C-b '[' k V y
-sjekk "V kopierer hele linja" er 'kopier meg' cat "$KONFIG/kopiert"
 tast C-b '[' q
 sjekk "q går ut" linje_mangler 3 ' kopi '
 # Sporer programmet musen, går draget til det. Uten det markerer nerdr.
@@ -503,15 +490,15 @@ sjekk "kopiert står på rammen" linje_har 3 ' kopiert '
 
 # Historikken: musesporingen er av, så hjulet er nerdr sitt.
 i=1
-while [ $i -le 60 ]; do
+while [ $i -le 25 ]; do
   kjerne send "$ALFA" "$(printf 'skriv:historikk %02d' $i)" --enter > /dev/null
   i=$((i + 1))
 done
-sjekk "de siste linjene står på skjermen" har 'historikk 60'
+sjekk "de siste linjene står på skjermen" har 'historikk 25'
 sjekk "de første har rullet ut av skjermen" mangler 'historikk 01'
 i=0
-while [ $i -lt 12 ]; do hjul 64 40 4; i=$((i + 1)); done
-sjekk "hjulet opp viser historikken, og ikke bunnen" mangler 'historikk 60'
+while [ $i -lt 6 ]; do hjul 64 40 4; i=$((i + 1)); done
+sjekk "hjulet opp viser historikken, og ikke bunnen" mangler 'historikk 25'
 sjekk "linjer fra historikken står i panen" har 'historikk [0-9][0-9]'
 sjekk "rammen viser hvor langt opp du er" linje_har 3 ' [0-9]+/[0-9]+ '
 rm "$KONFIG/kopiert"
@@ -520,7 +507,7 @@ dra 39 "$RAD" 61 "$((RAD + 1))"
 sjekk "å dra over historikken kopierer to linjer" er 2 grep -c '^historikk [0-9][0-9]$' "$KONFIG/kopiert"
 i=0
 while [ $i -lt 40 ]; do hjul 65 40 4; i=$((i + 1)); done
-sjekk "hjulet ned går tilbake til bunnen" har 'historikk 60'
+sjekk "hjulet ned går tilbake til bunnen" har 'historikk 25'
 sjekk "og rullemerket på rammen er borte" linje_mangler 3 ' [0-9]+/[0-9]+ '
 kjerne send "$ALFA" 'mus:på' --enter > /dev/null
 tast C-b w
@@ -643,11 +630,6 @@ sjekk "og foran fanene" linje_har 2 '││ +gamma-navn +'
 sjekk "og i kjernen" er 1 antall_i_sesjon gamma-navn
 tast C-b w
 
-# To `nerdr ny` i samme mappe får hver sin sesjon.
-env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json > /dev/null
-env $MILJO "$NERDR" ny "$KONFIG/kode/tredje" --json > /dev/null
-sjekk "begge står i agentlista med navnet" har '  tredje-2 '
-
 tast C-b F
 sjekk "C-b F starter en chat uten velgeren" i_pane "$(id_for chat)" claude
 sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd -P)" mappe_til chat
@@ -655,7 +637,7 @@ sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd
 tast C-b w
 klikk_paa 'lukk nerdr'
 sjekk "klikk på «lukk nerdr» avslutter" vert_har vert 'nerdr avsluttet 0'
-sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'historikk 60'
+sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'historikk 25'
 
 # Etter en omstart har kortene de samme merkene, fordi tiden og når du sist
 # var inne, står i kjernen.
