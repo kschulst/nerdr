@@ -185,59 +185,48 @@ impl Vt {
             let r = ghostty_terminal_new(ptr::null(), &mut term, cols, rows);
             assert_eq!(r, GHOSTTY_SUCCESS, "ghostty_terminal_new");
             let userdata = &mut *effects as *mut Effects as *const std::ffi::c_void;
-            let write: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, *const u8, usize) =
-                write_pty;
-            let size: extern "C" fn(
-                GhosttyTerminal,
-                *mut std::ffi::c_void,
-                *mut GhosttySizeReportSize,
-            ) -> bool = report_size;
-            let scheme: extern "C" fn(
-                GhosttyTerminal,
-                *mut std::ffi::c_void,
-                *mut GhosttyColorScheme,
-            ) -> bool = report_scheme;
-            let hold: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void, bool) = render_hold;
-            let bell_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) = bell;
-            let title_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) =
-                title_changed;
-            let pwd_callback: extern "C" fn(GhosttyTerminal, *mut std::ffi::c_void) = pwd_changed;
-            let status_callback: extern "C" fn(
-                GhosttyTerminal,
-                *mut std::ffi::c_void,
-                *const GhosttyTerminalProgramStatus,
-            ) = program_status;
+            // Typed through the bindgen aliases, so a signature that drifts from the C header
+            // fails to compile.
+            macro_rules! callback {
+                ($f:expr, $ty:ty) => {{
+                    let f: $ty = Some($f);
+                    f.map_or(ptr::null(), |f| f as *const std::ffi::c_void)
+                }};
+            }
             let limit = SCROLLBACK_MAX_BYTES;
             for (option, value) in [
                 (GHOSTTY_TERMINAL_OPT_USERDATA, userdata),
                 (
                     GHOSTTY_TERMINAL_OPT_WRITE_PTY,
-                    write as *const std::ffi::c_void,
+                    callback!(write_pty, GhosttyTerminalWritePtyFn),
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_BELL,
-                    bell_callback as *const std::ffi::c_void,
+                    callback!(bell, GhosttyTerminalBellFn),
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_TITLE_CHANGED,
-                    title_callback as *const std::ffi::c_void,
+                    callback!(title_changed, GhosttyTerminalTitleChangedFn),
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
-                    pwd_callback as *const std::ffi::c_void,
+                    callback!(pwd_changed, GhosttyTerminalPwdChangedFn),
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
-                    status_callback as *const std::ffi::c_void,
+                    callback!(program_status, GhosttyTerminalProgramStatusFn),
                 ),
-                (GHOSTTY_TERMINAL_OPT_SIZE, size as *const std::ffi::c_void),
+                (
+                    GHOSTTY_TERMINAL_OPT_SIZE,
+                    callback!(report_size, GhosttyTerminalSizeFn),
+                ),
                 (
                     GHOSTTY_TERMINAL_OPT_COLOR_SCHEME,
-                    scheme as *const std::ffi::c_void,
+                    callback!(report_scheme, GhosttyTerminalColorSchemeFn),
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_RENDER_HOLD,
-                    hold as *const std::ffi::c_void,
+                    callback!(render_hold, GhosttyTerminalRenderHoldFn),
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
