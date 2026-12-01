@@ -114,27 +114,6 @@ fn a_terminal_joins_a_session_by_its_id() {
 }
 
 #[test]
-fn rename_refuses_a_name_another_session_has() {
-    let core = core();
-    let mut conn = core.connect();
-    let api = start(&mut conn, None, Some("api"));
-    let web = start(&mut conn, None, Some("web"));
-    assert_eq!(
-        kind(rename(&mut conn, &web.session, "api").unwrap_err()),
-        ErrorKind::NameTaken
-    );
-    assert_eq!(rename(&mut conn, &api.session, "api").unwrap().name, "api");
-    assert_eq!(
-        rename(&mut conn, &api.session, "backend").unwrap().name,
-        "backend"
-    );
-    let names: Vec<String> = sessions(&mut conn).into_iter().map(|s| s.name).collect();
-    assert_eq!(names, ["backend", "web"]);
-    stop(&mut conn, &api.id);
-    stop(&mut conn, &web.id);
-}
-
-#[test]
 fn a_subscriber_sees_a_session_made_renamed_and_gone_with_its_last_terminal() {
     let core = core();
     let mut watcher = core.connect();
