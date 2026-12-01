@@ -111,27 +111,24 @@ impl Innhold {
     }
 
     fn ord_slutt(&self, fra: Punkt, store: bool) -> Punkt {
-        let Some(mut p) = self.neste(fra) else { return fra };
-        while self.klasse(p, store) == Klasse::Mellomrom {
-            let Some(neste) = self.neste(p) else { return p };
-            p = neste;
-        }
-        let klasse = self.klasse(p, store);
-        while let Some(neste) = self.neste(p).filter(|n| n.0 == p.0 && self.klasse(*n, store) == klasse) {
-            p = neste;
-        }
-        p
+        self.ord_kant(fra, store, Self::neste)
     }
 
     fn ord_bak(&self, fra: Punkt, store: bool) -> Punkt {
-        let Some(mut p) = self.forrige(fra) else { return fra };
+        self.ord_kant(fra, store, Self::forrige)
+    }
+
+    /// Ordkanten i retningen `skritt` går: forbi mellomrommene og så ut til
+    /// kanten av ordet på samme linje.
+    fn ord_kant(&self, fra: Punkt, store: bool, skritt: fn(&Self, Punkt) -> Option<Punkt>) -> Punkt {
+        let Some(mut p) = skritt(self, fra) else { return fra };
         while self.klasse(p, store) == Klasse::Mellomrom {
-            let Some(forrige) = self.forrige(p) else { return p };
-            p = forrige;
+            let Some(neste) = skritt(self, p) else { return p };
+            p = neste;
         }
         let klasse = self.klasse(p, store);
-        while let Some(forrige) = self.forrige(p).filter(|f| f.0 == p.0 && self.klasse(*f, store) == klasse) {
-            p = forrige;
+        while let Some(neste) = skritt(self, p).filter(|n| n.0 == p.0 && self.klasse(*n, store) == klasse) {
+            p = neste;
         }
         p
     }
