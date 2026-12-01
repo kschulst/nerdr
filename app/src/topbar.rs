@@ -1,5 +1,5 @@
-//! The bar along the top of the window: the traffic lights, the buttons for the list and
-//! a new session, the name, and the title of the terminal you are in.
+//! The bar along the top of the window: the traffic lights, the buttons for the list, a
+//! new session and the layout of the cards, the name, and the title of the terminal you are in.
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
@@ -26,6 +26,8 @@ impl AssetSource for Icons {
             "list-shown.svg" => include_bytes!("../icons/list-shown.svg"),
             "list-hidden.svg" => include_bytes!("../icons/list-hidden.svg"),
             "new.svg" => include_bytes!("../icons/new.svg"),
+            "list-full.svg" => include_bytes!("../icons/list-full.svg"),
+            "list-compact.svg" => include_bytes!("../icons/list-compact.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -86,6 +88,14 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
             cx.notify();
         }),
     );
+    let layout = look.button("layout", if view.compact { "list-compact.svg" } else { "list-full.svg" }).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|view, _: &MouseDownEvent, _, cx| {
+            view.toggle_compact();
+            cx.stop_propagation();
+            cx.notify();
+        }),
+    );
     div()
         .relative()
         .flex()
@@ -100,6 +110,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         .text_size(px(12.5))
         .child(toggle)
         .child(new)
+        .child(layout)
         .child(logo(theme))
         .when(over_list, |d| d.w(px(view.list_width)))
         .when(!over_list, |d| {

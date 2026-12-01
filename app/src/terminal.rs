@@ -63,6 +63,8 @@ pub struct TerminalView {
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub list_width: f32,
     pub list_hidden: bool,
+    /// Done cards as plain rows, and no branch on the active ones.
+    pub compact: bool,
     /// The edge of the list is being dragged.
     pub resizing: bool,
     /// The link under the mouse while Cmd is held.
@@ -108,6 +110,7 @@ impl TerminalView {
             picker: None,
             list_width: agents::WIDTH,
             list_hidden: false,
+            compact: compact_saved(),
             resizing: false,
             link: None,
             _picker_reader: None,
@@ -249,6 +252,14 @@ impl TerminalView {
         self.focus.focus(window);
     }
 
+    pub fn toggle_compact(&mut self) {
+        self.compact = !self.compact;
+        if let Some(file) = settings_file() {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+            let _ = std::fs::write(file, if self.compact { "list=compact\n" } else { "list=full\n" });
+        }
+    }
+
     pub fn close(&mut self, id: &str) {
         self.core.call::<TerminalStop>(IdParams { id: id.to_string() }, None);
     }
@@ -258,6 +269,14 @@ impl Focusable for TerminalView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
+}
+
+fn settings_file() -> Option<std::path::PathBuf> {
+    Some(nerdr_kjerne::datamappe()?.join("app-innstillinger"))
+}
+
+fn compact_saved() -> bool {
+    settings_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.lines().any(|l| l.trim() == "list=compact"))
 }
 
 pub fn font_size() -> f32 {

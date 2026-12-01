@@ -144,7 +144,7 @@ impl Look {
             panel: hsla(panel),
             surface: hsla(mix(theme.background, theme.foreground, 0.025)),
             surface_hovered: hsla(mix(theme.background, theme.foreground, 0.05)),
-            selected: hsla(mix(theme.background, theme.foreground, 0.07)),
+            selected: hsla(mix(theme.background, theme.foreground, 0.11)),
             hovered: hsla(mix(panel, theme.foreground, 0.04)),
             hovered_more: hsla(mix(theme.background, theme.foreground, 0.16)),
             bright: hsla(theme.foreground),
@@ -216,16 +216,21 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
     let look = Look::new(view);
     let now = nerdr_kjerne::nå_ms();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
-    let mut shown: Option<bool> = None;
+    let mut group: Option<(bool, Div)> = None;
     for c in &view.terminals {
-        if shown != Some(c.listed_idle) {
+        if group.as_ref().map(|(idle, _)| *idle) != Some(c.listed_idle) {
             let count = view.terminals.iter().filter(|o| o.listed_idle == c.listed_idle).count();
-            list = list.child(heading(if c.listed_idle { "Done" } else { "Active" }, count, &look, shown.is_some()));
-            shown = Some(c.listed_idle);
+            let first = group.is_none();
+            if let Some((_, g)) = group.take() {
+                list = list.child(g);
+            }
+            list = list.child(heading(if c.listed_idle { "Done" } else { "Active" }, count, &look, !first));
+            // Rows without a surface need less room between them than cards with a shadow.
+            group = Some((c.listed_idle, div().flex().flex_col().gap(px(if view.compact && c.listed_idle { 2.0 } else { 6.0 }))));
         }
         let id = c.id.clone();
         let current = view.current() == Some(c.id.as_str());
-        let item = card_view(c, current, &look, now, cx).on_mouse_down(
+        let item = card_view(c, current, view.compact, &look, now, cx).on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, _: &MouseDownEvent, window, cx| {
                 view.switch_to(id.clone(), window);
@@ -233,7 +238,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
                 cx.notify();
             }),
         );
-        list = list.child(item);
+        group = group.map(|(idle, g)| (idle, g.child(item)));
+    }
+    if let Some((_, g)) = group {
+        list = list.child(g);
     }
     div()
         .flex()
@@ -279,12 +287,12 @@ fn heading(text: &'static str, count: usize, l: &Look, gap: bool) -> Div {
 }
 
 /// Closes at once, as a tab does. Over the time, which it hides on hover.
-fn close_button(id: &str, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+fn close_button(id: &str, top: f32, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let id = id.to_string();
     div()
         .id(SharedString::from(format!("close-{id}")))
         .absolute()
-        .top(px(7.0))
+        .top(px(top))
         .right(px(6.0))
         .flex()
         .items_center()
@@ -310,46 +318,63 @@ fn close_button(id: &str, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<
 const CARD: &str = "card";
 
 /// Every card floats on a surface of its own, so the list does not blend into the rest of
-/// the window. Only the dot says that a card is done.
-fn card_view(c: &Card, current: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+/// the window. In `compact` the done ones are rows without one.
+fn card_view(c: &Card, current: bool, compact: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let time = div().flex_none().text_color(l.dim).group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now));
     let card = div()
         .id(SharedString::from(c.id.clone()))
         .group(CARD)
         .relative()
-        .flex()
-        .flex_col()
         .px(px(11.0))
+        .bg(if current { l.selected } else { l.surface })
+        .when(!current, |d| d.hover(|s| s.bg(l.surface_hovered)));
+    if compact && c.listed_idle {
+        return card
+            .when(!current, |d| d.bg(gpui::transparent_black()))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .py(px(7.5))
+            .rounded(px(10.0))
+            .line_height(px(20.0))
+            .child(status_dot(c, l))
+            .child(line(c.title.clone()).flex_1().font_weight(FontWeight::MEDIUM))
+            .child(time.text_size(px(11.0)))
+            .child(close_button(&c.id, 9.0, l, cx));
+    }
+    let project = match c.merke {
+        Some(Merke::Starter) => None,
+        m => l.accent(m),
+    };
+    card.flex()
+        .flex_col()
         .py(px(8.0))
         .rounded(px(12.0))
-        .bg(if current { l.selected } else { l.surface })
-        .when(!current, |d| d.hover(|s| s.bg(l.surface_hovered)))
         .shadow(vec![BoxShadow {
             color: Hsla { h: 0.0, s: 0.0, l: 0.0, a: 0.35 },
             offset: point(px(0.0), px(3.0)),
             blur_radius: px(10.0),
             spread_radius: px(0.0),
-        }]);
-    let project = match c.merke {
-        Some(Merke::Starter) => None,
-        m => l.accent(m),
-    };
-    card.child(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .text_size(px(11.5))
-            .line_height(px(17.0))
-            .child(status_dot(c, l))
-            .child(line(c.project.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
-            .child(div().flex_none().text_color(l.dim).group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now))),
-    )
-    .child(own_row(line(c.title.clone()).font_weight(FontWeight::MEDIUM).line_height(px(20.0))))
-    .child(own_row(
-        line(c.branch.clone().map(|b| format!("⎇ {b}")).unwrap_or_default())
-            .text_color(l.dim)
-            .text_size(px(11.5))
-            .line_height(px(17.0)),
-    ))
-    .child(close_button(&c.id, l, cx))
+        }])
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .text_size(px(11.5))
+                .line_height(px(17.0))
+                .child(status_dot(c, l))
+                .child(line(c.project.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
+                .child(time),
+        )
+        .child(own_row(line(c.title.clone()).font_weight(FontWeight::MEDIUM).line_height(px(20.0))))
+        .when(!compact, |d| {
+            d.child(own_row(
+                line(c.branch.clone().map(|b| format!("⎇ {b}")).unwrap_or_default())
+                    .text_color(l.dim)
+                    .text_size(px(11.5))
+                    .line_height(px(17.0)),
+            ))
+        })
+        .child(close_button(&c.id, 7.0, l, cx))
 }
