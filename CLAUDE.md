@@ -11,12 +11,16 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
   `docs/design.md`. Første bygg trenger Zig og `core/scripts/fetch-ghostty.sh`.
 - `kjerne/` vet ikke hvordan noe vises: tilkoblingen til nerdr-core
   (`kobling`), terminalene slik nerdr ser dem (`terminaler`), registeret
-  (`register`), hva som venter på deg (`merke`), tidligere samtaler
-  (`samtaler`), repoet og branchen (`git`) og å starte en Claude (`start`).
+  (`register`), hvilke terminaler som får kort (`agent`), hva som venter på
+  deg (`merke`), hva som ryddes bort (`rydd`), tidligere samtaler
+  (`samtaler`), repoet og branchen (`git`), velgeren for ny sesjon (`ny`) og
+  å starte en Claude (`start`). Både TUI-en og appen bruker den.
 - `tui/` er binæren. `main.rs` har argumentene, hendelsene og svartypene,
   `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
   etter hva som utløser dem. `tegn.rs` er tegningen, delt etter flate i
   `tegn/`. Resten er én fil per tema, og `//!` øverst sier hva den har.
+- `app/` er nerdr-app, GUI-klienten i GPUI. Den er på engelsk, også teksten i
+  vinduet, og `app/README.md` sier hvordan den bygges og testes.
 
 ## Begreper
 
@@ -47,8 +51,8 @@ bruker `NERDR_CORE_SESSION` og en kort temp-mappe, aldri `default`.
 
 ## Konvensjoner
 
-- Norsk overalt: navn, kommentarer, tekst i appen og commit-meldinger, med æ, ø
-  og å.
+- Norsk i `kjerne/` og `tui/`: navn, kommentarer og tekst i TUI-en, med æ, ø og
+  å. `core/` og `app/` er på engelsk. Commit-meldinger er norske overalt.
 - Kommentarer forklarer hvorfor, ikke hva.
 - Få avhengigheter, ingen nettverkskall og ingen automatisk oppdatering.
 - JSON fra kommandoene har `versjon`. Felt legges til, men endres ikke.
