@@ -43,30 +43,30 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
                     overskrifter.push(y);
                 }
             }
-            Rad::Brettet(_, paner) => {
+            Rad::Brettet(_, terminaler) => {
                 let Some(kort) = kort else { continue };
                 let bakgrunn = match () {
-                    _ if app.fokus == Fokus::Liste && paner.iter().any(|(p, _)| app.peker.as_ref() == Some(&p.id)) => {
+                    _ if app.fokus == Fokus::Liste && terminaler.iter().any(|(p, _)| app.peker.as_ref() == Some(&p.id)) => {
                         Some(pekt())
                     }
-                    _ if paner.iter().any(|(p, _)| er_valgt(app, p)) => Some(inne()),
+                    _ if terminaler.iter().any(|(p, _)| er_valgt(app, p)) => Some(inne()),
                     _ => None,
                 };
                 tegn_kort(buf, utsnitt.skjerm(*y), &vis, bredde, kort, bakgrunn);
             }
-            Rad::Pane(pane, _) => {
+            Rad::Kort(terminal, _) => {
                 let Some(kort) = kort else { continue };
                 // Inne i en pane viser kortet til den valgte hvor du er.
-                let pekt = app.fokus == Fokus::Liste && app.peker.as_ref() == Some(&pane.id);
+                let pekt = app.fokus == Fokus::Liste && app.peker.as_ref() == Some(&terminal.id);
                 let bakgrunn = match () {
                     _ if pekt => Some(self::pekt()),
-                    _ if er_valgt(app, pane) => Some(inne()),
-                    _ if matches!(mus, Some(Mål::Kort(id) | Mål::Lukk(id)) if *id == pane.id) => Some(musestil()),
+                    _ if er_valgt(app, terminal) => Some(inne()),
+                    _ if matches!(mus, Some(Mål::Kort(id) | Mål::Lukk(id)) if *id == terminal.id) => Some(musestil()),
                     _ => None,
                 };
                 tegn_kort(buf, utsnitt.skjerm(*y), &vis, bredde, kort, bakgrunn);
                 if let (Some(x), Some(y)) = (lukk_x(app), på_skjermen(*y))
-                    && matches!(mus, Some(Mål::Kort(id) | Mål::Lukk(id)) if *id == pane.id)
+                    && matches!(mus, Some(Mål::Kort(id) | Mål::Lukk(id)) if *id == terminal.id)
                 {
                     tegn_lukk(buf, app, x, y, matches!(mus, Some(Mål::Lukk(_))));
                 }
@@ -128,13 +128,13 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
     // Overskriftene treffer skillestreken. Når lista ruller, står pilen i den
     // øverste raden, på høyde med fanene.
     if utsnitt.ruller {
-        let kort = |p: &&Plassert| matches!(p.rad, Rad::Pane(..) | Rad::Brettet(..));
+        let kort = |p: &&Plassert| matches!(p.rad, Rad::Kort(..) | Rad::Brettet(..));
         let mut over = rader.iter().filter(kort).filter(|p| p.y + p.høyde <= utsnitt.rull).peekable();
         let under = rader.iter().filter(kort).any(|p| p.y >= utsnitt.rull + utsnitt.rom);
         if over.peek().is_some() {
             let venter = over.any(|p| match &p.rad {
-                Rad::Pane(_, m) => m.gruppe() == Gruppe::Venter,
-                Rad::Brettet(_, paner) => paner.iter().any(|(_, m)| m.gruppe() == Gruppe::Venter),
+                Rad::Kort(_, m) => m.gruppe() == Gruppe::Venter,
+                Rad::Brettet(_, terminaler) => terminaler.iter().any(|(_, m)| m.gruppe() == Gruppe::Venter),
                 _ => false,
             });
             let stil = if venter { AKSENT } else { SVAK };
@@ -178,34 +178,34 @@ pub(super) fn på_egen_rad(app: &App) -> bool {
     app.utseende.orden == Orden::Mappe && !stripe(app)
 }
 
-pub(super) fn er_valgt(app: &App, pane: &Terminal) -> bool {
-    app.valgt.as_ref() == Some(&pane.id)
+pub(super) fn er_valgt(app: &App, terminal: &Terminal) -> bool {
+    app.valgt.as_ref() == Some(&terminal.id)
 }
 
 /// En Claude i lista: oppgaven som tittel, med hvor lenge den har ventet,
 /// jobbet eller vært ferdig, og repoet og branchen. Uten oppgave er sesjonen
 /// tittelen.
-pub(super) fn kort_for_pane(app: &App, pane: &Terminal, merke: Merke) -> Vec<kort::Kortlinje> {
-    let repo = app.repoer.get(&pane.id);
+pub(super) fn kort_for(app: &App, terminal: &Terminal, merke: Merke) -> Vec<kort::Kortlinje> {
+    let repo = app.repoer.get(&terminal.id);
     // En som starter, er ikke i registeret ennå, og har ingen tid.
-    let agent = app.agenter.get(&pane.id);
+    let agent = app.agenter.get(&terminal.id);
     let tid = agent.and_then(Agent::endret).map(|endret| varighet(crate::nå_ms().saturating_sub(endret)));
     let info = kort::Info {
         merke,
         oppgave: match agent {
-            Some(Agent::Avsluttet) => pane.avsluttet.as_ref().map(agent::avsluttet),
-            Some(Agent::Rest) => Some(format!("{} kjører", pane.fanenavn())),
+            Some(Agent::Avsluttet) => terminal.avsluttet.as_ref().map(agent::avsluttet),
+            Some(Agent::Rest) => Some(format!("{} kjører", terminal.fanenavn())),
             _ => None,
         }
-        .or_else(|| pane.oppgave().map(str::to_string)),
-        navn: pane.sesjonsnavn.clone(),
-        sted: app.sted(pane),
+        .or_else(|| terminal.oppgave().map(str::to_string)),
+        navn: terminal.sesjonsnavn.clone(),
+        sted: app.sted(terminal),
         branch: repo.and_then(|r| r.branch.clone()),
         tid,
         sted_over: app.utseende.orden == Orden::Mappe,
-        undermappe: app.undermappe(pane),
+        undermappe: app.undermappe(terminal),
     };
-    kort::kort(app.utseende, &info, kortbredde(app), er_valgt(app, pane), stripe(app))
+    kort::kort(app.utseende, &info, kortbredde(app), er_valgt(app, terminal), stripe(app))
 }
 
 /// Kortet med første linje på rad `topp`, som kan være over skjermen når
@@ -235,16 +235,16 @@ pub(super) fn plasser(app: &App) -> Vec<Plassert<'_>> {
     let mut y = 0;
     let bredde = kortbredde(app);
     let på_rad = på_egen_rad(app);
-    kort::ordne(app.rader())
+    app.rader()
         .into_iter()
         .map(|rad| {
             let overskrift = matches!(rad, Rad::Overskrift(Overskrift::Del(_)));
             let kort = match &rad {
-                Rad::Pane(pane, merke) => Some(kort_for_pane(app, pane, *merke)),
+                Rad::Kort(terminal, merke) => Some(kort_for(app, terminal, *merke)),
                 Rad::Overskrift(Overskrift::Mappe(navn)) if på_rad => Some(vec![kort::prosjektrad(navn, &[], bredde, false, false)]),
-                Rad::Brettet(navn, paner) => {
-                    let merker: Vec<Merke> = paner.iter().map(|(_, m)| *m).collect();
-                    let valgt = paner.iter().any(|(p, _)| er_valgt(app, p));
+                Rad::Brettet(navn, terminaler) => {
+                    let merker: Vec<Merke> = terminaler.iter().map(|(_, m)| *m).collect();
+                    let valgt = terminaler.iter().any(|(p, _)| er_valgt(app, p));
                     Some(vec![match på_rad {
                         true => kort::prosjektrad(navn, &merker, bredde, true, valgt),
                         false => kort::brettet_stripe(&merker, valgt),
@@ -332,8 +332,8 @@ pub fn utsnitt(app: &App) -> (Utsnitt, Option<Range<u16>>) {
     let (rader, utsnitt) = liste(app);
     let i = app.markert().and_then(|id| {
         rader.iter().position(|p| match &p.rad {
-            Rad::Pane(pane, _) => pane.id == id,
-            Rad::Brettet(_, paner) => paner.iter().any(|(pane, _)| pane.id == id),
+            Rad::Kort(terminal, _) => terminal.id == id,
+            Rad::Brettet(_, terminaler) => terminaler.iter().any(|(terminal, _)| terminal.id == id),
             _ => false,
         })
     });

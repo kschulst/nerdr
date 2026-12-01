@@ -215,7 +215,7 @@ fn rader<'a>(kort: &'a [Terminal], oppføringer: &[Oppføring]) -> Vec<Rad<'a>> 
 
 fn oppføring<'a>(oppføringer: &'a [Oppføring], rad: &Rad) -> Option<&'a Oppføring<'a>> {
     match rad {
-        Rad::Pane(t, _) => oppføringer.iter().find(|o| o.terminal.id == t.id),
+        Rad::Kort(t, _) => oppføringer.iter().find(|o| o.terminal.id == t.id),
         _ => None,
     }
 }

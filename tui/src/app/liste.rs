@@ -31,24 +31,24 @@ impl App {
 
     /// Claude-en `steg` kort fra `fra` i lista, stoppet ved endene.
     pub(crate) fn nabo(&self, fra: Option<&str>, steg: isize) -> Option<Terminal> {
-        let paner = self.i_rekkefølge();
-        if paner.is_empty() {
+        let terminaler = self.i_rekkefølge();
+        if terminaler.is_empty() {
             return None;
         }
-        let nå = fra.and_then(|id| paner.iter().position(|p| p.id == id)).unwrap_or(0);
-        let ny = (nå as isize + steg).clamp(0, paner.len() as isize - 1) as usize;
-        (ny != nå).then(|| paner[ny].clone())
+        let nå = fra.and_then(|id| terminaler.iter().position(|p| p.id == id)).unwrap_or(0);
+        let ny = (nå as isize + steg).clamp(0, terminaler.len() as isize - 1) as usize;
+        (ny != nå).then(|| terminaler[ny].clone())
     }
 
     /// Første kort i en annen sesjon enn `fra`, `steg` retning nedover lista, stoppet
     /// ved endene. Sesjoner med flere kort hoppes over i ett steg.
     pub(crate) fn sesjonsnabo(&self, fra: Option<&str>, steg: isize) -> Option<Terminal> {
-        let paner = self.i_rekkefølge();
-        let nå = fra.and_then(|id| paner.iter().position(|p| p.id == id)).unwrap_or(0);
-        let sesjon = &paner.get(nå)?.sesjon;
+        let terminaler = self.i_rekkefølge();
+        let nå = fra.and_then(|id| terminaler.iter().position(|p| p.id == id)).unwrap_or(0);
+        let sesjon = &terminaler.get(nå)?.sesjon;
         let mut rekkefølge: Box<dyn Iterator<Item = &Terminal>> = match steg >= 0 {
-            true => Box::new(paner.iter().skip(nå + 1)),
-            false => Box::new(paner.iter().take(nå).rev()),
+            true => Box::new(terminaler.iter().skip(nå + 1)),
+            false => Box::new(terminaler.iter().take(nå).rev()),
         };
         rekkefølge.find(|p| &p.sesjon != sesjon).cloned()
     }
@@ -66,28 +66,28 @@ impl App {
     /// terminal i sesjonen vises.
     pub(crate) fn gå_inn(&mut self) {
         let pekt = self.peker.as_ref().and_then(|id| self.agent_terminaler.iter().find(|p| &p.id == id)).cloned();
-        if let Some(pane) = pekt {
-            let vises = self.vist.as_ref() == Some(&pane.id);
+        if let Some(terminal) = pekt {
+            let vises = self.vist.as_ref() == Some(&terminal.id);
             if !vises {
-                self.velg(pane);
+                self.velg(terminal);
             }
         }
         self.bytt_fokus(Fokus::Pane);
     }
 
-    pub(crate) fn merke(&self, pane: &Terminal) -> Option<Merke> {
-        let agent = self.agenter.get(&pane.id)?;
-        Some(agent.merke(self.sett.get(&pane.id).copied().unwrap_or(0)))
+    pub(crate) fn merke(&self, terminal: &Terminal) -> Option<Merke> {
+        let agent = self.agenter.get(&terminal.id)?;
+        Some(agent.merke(self.sett.get(&terminal.id).copied().unwrap_or(0)))
     }
 
-    pub(crate) fn plass(&self, pane: &Terminal) -> Option<Plassering> {
-        let merke = self.merke(pane)?;
+    pub(crate) fn plass(&self, terminal: &Terminal) -> Option<Plassering> {
+        let merke = self.merke(terminal)?;
         let del = Del::fra(merke);
         // Som tiden på kortet, så de ledige ikke flytter seg når du har vært inne i en.
-        let siden = self.agenter.get(&pane.id).and_then(Agent::endret);
+        let siden = self.agenter.get(&terminal.id).and_then(Agent::endret);
         let låst = self.låst.iter().map(|(id, plass)| (id, plass));
         let forlatt = self.forlatt.iter().map(|(id, plass, _)| (id, plass));
-        Some(match låst.chain(forlatt).find(|(id, _)| **id == pane.id) {
+        Some(match låst.chain(forlatt).find(|(id, _)| **id == terminal.id) {
             // Den du er inne i, blir ikke ledig før du er ute og registeret
             // er lest. En ny Claude regnes som sett fra den dukker opp i
             // registeret. Settes en ledig i gang, havner den øverst blant de
@@ -101,31 +101,31 @@ impl App {
     }
 
     pub(crate) fn rader(&self) -> Vec<Rad<'_>> {
-        let paner = &self.agent_terminaler;
+        let terminaler = &self.agent_terminaler;
         match self.utseende.orden {
-            Orden::Nerdr => grupper::rader(paner, |p| self.plass(p)),
+            Orden::Nerdr => grupper::rader(terminaler, |p| self.plass(p)),
             Orden::Mappe => {
-                grupper::etter_mappe(paner, &self.brettet, |p| Some((self.plass(p)?.merke, self.prosjekt(p))))
+                grupper::etter_mappe(terminaler, &self.brettet, |p| Some((self.plass(p)?.merke, self.prosjekt(p))))
             }
-            Orden::Aktivitet => grupper::etter_aktivitet(paner, |p| self.plass(p)),
+            Orden::Aktivitet => grupper::etter_aktivitet(terminaler, |p| self.plass(p)),
         }
     }
 
     /// Repoet panen jobber i, eller mappa når den ikke er i et repo.
-    pub(crate) fn sted(&self, pane: &Terminal) -> String {
-        tekst::sted(pane, self.repoer.get(&pane.id))
+    pub(crate) fn sted(&self, terminal: &Terminal) -> String {
+        tekst::sted(terminal, self.repoer.get(&terminal.id))
     }
 
     /// Stien til repoet panen jobber i, så et worktree hører til repoet det
     /// er laget fra, og to repoer med samme navn er to prosjekter.
-    pub(crate) fn prosjekt(&self, pane: &Terminal) -> String {
-        tekst::med_tilde(self.repoer.get(&pane.id).map_or(&pane.mappe, |repo| &repo.rot))
+    pub(crate) fn prosjekt(&self, terminal: &Terminal) -> String {
+        tekst::med_tilde(self.repoer.get(&terminal.id).map_or(&terminal.mappe, |repo| &repo.rot))
     }
 
     /// Hvor panen jobber, når det ikke er i mappa til prosjektet: stien inne
     /// i repoet, eller hele stien til et worktree.
-    pub(crate) fn undermappe(&self, pane: &Terminal) -> Option<String> {
-        let (repo, mappe) = (self.repoer.get(&pane.id)?, &pane.mappe);
+    pub(crate) fn undermappe(&self, terminal: &Terminal) -> Option<String> {
+        let (repo, mappe) = (self.repoer.get(&terminal.id)?, &terminal.mappe);
         if *mappe == repo.rot {
             return None;
         }
@@ -137,11 +137,11 @@ impl App {
         rader
             .into_iter()
             .filter_map(|r| match r {
-                Rad::Pane(p, _) => Some(p.clone()),
+                Rad::Kort(p, _) => Some(p.clone()),
                 // Pekeren står for prosjektet, så du kan flytte deg forbi det.
-                Rad::Brettet(_, paner) => {
-                    let valgt = paner.iter().find(|(p, _)| self.peker.as_ref() == Some(&p.id));
-                    valgt.or(paner.first()).map(|(p, _)| (*p).clone())
+                Rad::Brettet(_, terminaler) => {
+                    let valgt = terminaler.iter().find(|(p, _)| self.peker.as_ref() == Some(&p.id));
+                    valgt.or(terminaler.first()).map(|(p, _)| (*p).clone())
                 }
                 _ => None,
             })

@@ -8,7 +8,7 @@ use ratatui::style::{Color, Style};
 
 use super::{GRØNN, GRØNN_RGB, ORANSJE, ORANSJE_RGB, STERK, SVAK, VANLIG, bryt, kutt, kutt_foran, tekstbredde, tonet};
 use crate::palett::Rgb;
-use crate::grupper::{self, Overskrift, Rad, glyf};
+use crate::grupper::{self, Overskrift, glyf};
 use crate::utseende::{Kortdesign, Utseende};
 use std::ops::Range;
 
@@ -56,11 +56,6 @@ fn bit(x: u16, tekst: impl Into<String>, stil: Style) -> Bit {
 
 fn peker(valgt: bool) -> Bit {
     bit(0, if valgt { "▎" } else { " " }, VANLIG)
-}
-
-/// Med aktivitet er streken under toppen av lista skillet.
-pub fn ordne(rader: Vec<Rad<'_>>) -> Vec<Rad<'_>> {
-    rader.into_iter().filter(|r| *r != Rad::Overskrift(Overskrift::Alle)).collect()
 }
 
 /// Den første overskriften har streken under toppen av agentlista over seg,

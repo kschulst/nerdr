@@ -92,7 +92,7 @@ fn en_ny_ulest_havner_øverst_blant_de_aktive() {
     p.app.tikk();
     p.claude_ved("t1", State::Idle, nå + 9000);
     assert_eq!(p.app.rader().iter().filter_map(|r| match r {
-        crate::grupper::Rad::Pane(t, _) => Some(t.id.as_str()),
+        crate::grupper::Rad::Kort(t, _) => Some(t.id.as_str()),
         _ => None,
     }).next(), Some("t1"));
 }

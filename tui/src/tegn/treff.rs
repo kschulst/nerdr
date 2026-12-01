@@ -86,11 +86,11 @@ fn i_agentlista(app: &App, x: u16, y: u16) -> Option<Mål> {
     let på_kryss = lukk_x(app).is_some_and(|l| l.abs_diff(x) <= 1);
     for p in &rader {
         match &p.rad {
-            Rad::Pane(pane, _) if på_kryss && p.y == rad => return Some(Mål::Lukk(pane.id.clone())),
+            Rad::Kort(t, _) if på_kryss && p.y == rad => return Some(Mål::Lukk(t.id.clone())),
             Rad::Overskrift(Overskrift::Mappe(navn)) | Rad::Brettet(navn, _) if p.y == rad => {
                 return Some(Mål::Prosjekt(navn.clone()));
             }
-            Rad::Pane(pane, _) if (p.y..p.y + p.høyde).contains(&rad) => return Some(Mål::Kort(pane.id.clone())),
+            Rad::Kort(t, _) if (p.y..p.y + p.høyde).contains(&rad) => return Some(Mål::Kort(t.id.clone())),
             _ => {}
         }
     }
