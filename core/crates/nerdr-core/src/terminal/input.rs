@@ -1,3 +1,4 @@
+use super::ffi::{self, mode};
 use super::keys;
 use super::vt::{Vt, FOCUS_EVENT};
 use ghostty_sys::*;
@@ -78,18 +79,9 @@ fn check(what: &str, r: GhosttyResult) -> Result<(), InputError> {
 
 fn encode_with(
     what: &str,
-    mut call: impl FnMut(*mut u8, usize, &mut usize) -> GhosttyResult,
+    call: impl FnMut(*mut u8, usize, &mut usize) -> GhosttyResult,
 ) -> Result<Vec<u8>, InputError> {
-    let mut buf = vec![0u8; 128];
-    let mut written = 0usize;
-    let mut r = call(buf.as_mut_ptr(), buf.len(), &mut written);
-    if r == GHOSTTY_OUT_OF_SPACE {
-        buf = vec![0u8; written];
-        r = call(buf.as_mut_ptr(), buf.len(), &mut written);
-    }
-    check(what, r)?;
-    buf.truncate(written);
-    Ok(buf)
+    ffi::encode_with(call).map_err(|r| internal(what, r))
 }
 
 impl Vt {
@@ -281,19 +273,7 @@ impl Vt {
     }
 
     fn focus(&mut self, focused: bool) -> Result<(), InputError> {
-        let mut mode = GhosttyTerminalModeConfig {
-            mode: FOCUS_EVENT,
-            value: false,
-        };
-        let r = unsafe {
-            ghostty_terminal_get(
-                self.term,
-                GHOSTTY_TERMINAL_DATA_MODE,
-                &mut mode as *mut _ as *mut c_void,
-            )
-        };
-        check("mode query", r)?;
-        if !mode.value {
+        if !unsafe { mode(self.term, FOCUS_EVENT) } {
             return Ok(());
         }
         let event = if focused {

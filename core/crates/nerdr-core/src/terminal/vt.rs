@@ -1,4 +1,5 @@
 use super::display::Display;
+use super::ffi::{encode_with, mode, terminal_get};
 use super::foreground::path_from_pwd;
 use super::history::History;
 use super::input::Encoders;
@@ -66,12 +67,13 @@ extern "C" fn bell(_: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
 }
 
 fn string_data(term: GhosttyTerminal, data: GhosttyTerminalData) -> String {
-    let mut s = GhosttyString::default();
-    let r = unsafe { ghostty_terminal_get(term, data, &mut s as *mut _ as *mut std::ffi::c_void) };
-    if r != GHOSTTY_SUCCESS || s.ptr.is_null() {
-        return String::new();
+    match unsafe { terminal_get::<GhosttyString>(term, data) } {
+        Some(s) if !s.ptr.is_null() => {
+            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) })
+                .into_owned()
+        }
+        _ => String::new(),
     }
-    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).into_owned()
 }
 
 extern "C" fn title_changed(term: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
@@ -267,20 +269,7 @@ impl Vt {
     pub fn set_display(&mut self, display: &Display) -> &mut Vec<u8> {
         let before = self.effects.scheme;
         self.apply_display(display);
-        let reporting = {
-            let mut config = GhosttyTerminalModeConfig {
-                mode: REPORT_COLOR_SCHEME_MODE,
-                value: false,
-            };
-            let r = unsafe {
-                ghostty_terminal_get(
-                    self.term,
-                    GHOSTTY_TERMINAL_DATA_MODE,
-                    &mut config as *mut _ as *mut std::ffi::c_void,
-                )
-            };
-            r == GHOSTTY_SUCCESS && config.value
-        };
+        let reporting = unsafe { mode(self.term, REPORT_COLOR_SCHEME_MODE) };
         if let (true, Some(scheme)) = (reporting, self.effects.scheme) {
             if before != Some(scheme) {
                 let mut buf = [0u8; 16];
@@ -442,24 +431,11 @@ impl Vt {
                 );
                 assert_eq!(r, GHOSTTY_SUCCESS, "formatter selection");
             }
-            let mut needed = 0usize;
-            let r = ghostty_formatter_format_buf(formatter, ptr::null_mut(), 0, &mut needed);
-            let mut buf = vec![0u8; needed];
-            if r == GHOSTTY_OUT_OF_SPACE {
-                let mut written = 0usize;
-                let r = ghostty_formatter_format_buf(
-                    formatter,
-                    buf.as_mut_ptr(),
-                    buf.len(),
-                    &mut written,
-                );
-                assert_eq!(r, GHOSTTY_SUCCESS, "format");
-                buf.truncate(written);
-            } else {
-                assert_eq!(r, GHOSTTY_SUCCESS, "format size");
-                buf.clear();
-            }
+            let buf = encode_with(|buf, len, written| {
+                ghostty_formatter_format_buf(formatter, buf, len, written)
+            });
             ghostty_formatter_free(formatter);
+            let buf = buf.expect("format");
             String::from_utf8_lossy(&buf).into_owned()
         }
     }

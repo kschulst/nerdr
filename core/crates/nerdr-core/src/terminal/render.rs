@@ -1,3 +1,4 @@
+use super::ffi::{encode_with, mode, terminal_get};
 use super::vt::{Effects, Vt, FOCUS_EVENT};
 use crate::screen::{self, Cell, Frame, Wide};
 use ghostty_sys::*;
@@ -335,15 +336,10 @@ pub(super) unsafe fn has_hyperlink(raw: GhosttyCell) -> bool {
 
 /// The render state has no link text, only a reference into the terminal does.
 pub(super) unsafe fn hyperlink(at: &GhosttyGridRef) -> Option<String> {
-    let mut needed = 0usize;
-    ghostty_grid_ref_hyperlink_uri(at, ptr::null_mut(), 0, &mut needed);
-    if needed == 0 {
-        return None;
-    }
-    let mut uri = vec![0u8; needed];
-    let mut written = 0usize;
-    let r = ghostty_grid_ref_hyperlink_uri(at, uri.as_mut_ptr(), uri.len(), &mut written);
-    (r == GHOSTTY_SUCCESS).then(|| String::from_utf8_lossy(&uri[..written]).into_owned())
+    let uri =
+        encode_with(|buf, len, written| ghostty_grid_ref_hyperlink_uri(at, buf, len, written))
+            .ok()?;
+    (!uri.is_empty()).then(|| String::from_utf8_lossy(&uri).into_owned())
 }
 
 unsafe fn read_cursor(state: GhosttyRenderState) -> Cursor {
@@ -372,32 +368,11 @@ unsafe fn read_cursor(state: GhosttyRenderState) -> Cursor {
     }
 }
 
-unsafe fn mode(term: GhosttyTerminal, mode: GhosttyMode) -> bool {
-    let mut config = GhosttyTerminalModeConfig { mode, value: false };
-    let r = ghostty_terminal_get(
-        term,
-        GHOSTTY_TERMINAL_DATA_MODE,
-        &mut config as *mut _ as *mut c_void,
-    );
-    r == GHOSTTY_SUCCESS && config.value
-}
-
 unsafe fn read_modes(term: GhosttyTerminal) -> Modes {
-    let mut screen: u32 = 0;
-    ghostty_terminal_get(
-        term,
-        GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
-        &mut screen as *mut u32 as *mut c_void,
-    );
-    let mut mouse = false;
-    ghostty_terminal_get(
-        term,
-        GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING,
-        &mut mouse as *mut bool as *mut c_void,
-    );
+    let screen: u32 = terminal_get(term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN).unwrap_or(0);
     Modes {
         alternate_screen: screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE,
-        mouse,
+        mouse: terminal_get(term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING).unwrap_or(false),
         bracketed_paste: mode(term, BRACKETED_PASTE),
         focus: mode(term, FOCUS_EVENT),
         reverse_video: mode(term, REVERSE_VIDEO),
@@ -408,9 +383,7 @@ unsafe fn terminal_color(
     term: GhosttyTerminal,
     data: GhosttyTerminalData,
 ) -> Option<GhosttyColorRgb> {
-    let mut out = GhosttyColorRgb::default();
-    let r = ghostty_terminal_get(term, data, &mut out as *mut _ as *mut c_void);
-    (r == GHOSTTY_SUCCESS).then_some(out)
+    terminal_get(term, data)
 }
 
 fn same(a: GhosttyColorRgb, b: GhosttyColorRgb) -> bool {

@@ -1,3 +1,4 @@
+use super::ffi::terminal_get;
 use super::render::{cell_parts, has_hyperlink, hyperlink};
 use super::vt::Vt;
 use crate::screen::{self, Cell};
@@ -21,12 +22,8 @@ pub(super) struct History {
 
 /// The alternate screen has no history, and a history point there is an error.
 unsafe fn on_primary_screen(term: GhosttyTerminal) -> bool {
-    let mut screen: GhosttyTerminalScreen = 0;
-    ghostty_terminal_get(
-        term,
-        GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
-        &mut screen as *mut GhosttyTerminalScreen as *mut c_void,
-    );
+    let screen: GhosttyTerminalScreen =
+        terminal_get(term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN).unwrap_or_default();
     screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY
 }
 
@@ -65,13 +62,8 @@ impl History {
             if !on_primary_screen(term) {
                 return;
             }
-            let mut rows = 0usize;
-            let r = ghostty_terminal_get(
-                term,
-                GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS,
-                &mut rows as *mut usize as *mut c_void,
-            );
-            assert_eq!(r, GHOSTTY_SUCCESS, "scrollback rows");
+            let rows: usize =
+                terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS).expect("scrollback rows");
 
             let mut at = GhosttyPointCoordinate::default();
             let found = !self.renumber

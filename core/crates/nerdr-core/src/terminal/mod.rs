@@ -1,4 +1,5 @@
 pub mod display;
+mod ffi;
 mod foreground;
 mod history;
 mod input;
