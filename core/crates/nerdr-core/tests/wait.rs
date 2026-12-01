@@ -1,6 +1,6 @@
 mod common;
 
-use common::{core, start};
+use common::{core, kind, start};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{
     Empty, EventsSubscribe, TerminalGet, TerminalInput, TerminalWait,
@@ -36,13 +36,6 @@ fn wait(
         timeout_ms,
         since_input,
     })
-}
-
-fn kind(result: Result<Terminal, Error>) -> ErrorKind {
-    match result {
-        Err(Error::Rpc(e)) => e.data.kind,
-        other => panic!("expected an error, got {other:?}"),
-    }
 }
 
 fn state_of(t: &Terminal) -> Option<State> {
@@ -85,7 +78,7 @@ fn a_wait_that_runs_out_of_time_is_a_timeout() {
     let t = start(&mut conn, "read x");
     let started = Instant::now();
     let result = wait(&mut conn, &t.id, &[State::Idle], Some(200), false);
-    assert_eq!(kind(result), ErrorKind::Timeout);
+    assert_eq!(kind(result.unwrap_err()), ErrorKind::Timeout);
     assert!(started.elapsed() >= Duration::from_millis(200));
     line(&mut conn, &t.id);
 }
@@ -100,14 +93,17 @@ fn a_program_that_ends_while_waited_on_gives_exited_and_loses_its_working_status
     let waiting = std::thread::spawn(move || wait(&mut waiter, &id, &[State::Idle], None, false));
     wait(&mut driver, &t.id, &[State::Working], Some(5000), false).unwrap();
     line(&mut driver, &t.id);
-    assert_eq!(kind(waiting.join().unwrap()), ErrorKind::Exited);
+    assert_eq!(
+        kind(waiting.join().unwrap().unwrap_err()),
+        ErrorKind::Exited
+    );
     let after = driver
         .call::<TerminalGet>(&IdParams { id: t.id.clone() })
         .unwrap();
     assert!(after.exit.is_some());
     assert_eq!(after.status, None);
     assert_eq!(
-        kind(wait(&mut driver, &t.id, &[State::Idle], None, false)),
+        kind(wait(&mut driver, &t.id, &[State::Idle], None, false).unwrap_err()),
         ErrorKind::Exited
     );
 }
@@ -122,7 +118,10 @@ fn done_survives_the_exit_and_answers_a_wait_for_done() {
     let id = t.id.clone();
     let waiting = std::thread::spawn(move || wait(&mut waiter, &id, &[State::Error], None, false));
     line(&mut driver, &t.id);
-    assert_eq!(kind(waiting.join().unwrap()), ErrorKind::Exited);
+    assert_eq!(
+        kind(waiting.join().unwrap().unwrap_err()),
+        ErrorKind::Exited
+    );
     let again = wait(&mut driver, &t.id, &[State::Done], None, false).unwrap();
     assert_eq!(state_of(&again), Some(State::Done));
 }
@@ -207,10 +206,7 @@ fn an_input_the_program_never_got_does_not_change_what_since_input_waits_for() {
             allow_unsafe: false,
         }],
     });
-    assert_eq!(
-        kind(refused.map(|_| unreachable!())),
-        ErrorKind::UnsafePaste
-    );
+    assert_eq!(kind(refused.unwrap_err()), ErrorKind::UnsafePaste);
     conn.call::<TerminalInput>(&InputParams {
         id: t.id.clone(),
         events: vec![],

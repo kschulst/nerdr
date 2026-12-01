@@ -1,14 +1,14 @@
 mod common;
 
-use common::{core, core_with, Core};
-use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
+use common::{core, core_with, display, kind, Core, ASK_BACKGROUND};
+use nerdr_core_protocol::display::Rgb;
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent, Mod};
 use nerdr_core_protocol::methods::{
     DisplaySet, Empty, TerminalAttach, TerminalGet, TerminalInput, TerminalList, TerminalRead,
-    TerminalResize, TerminalStart, TerminalStop,
+    TerminalStart, TerminalStop,
 };
 use nerdr_core_protocol::terminal::{
-    AttachParams, IdParams, ReadParams, ResizeParams, Role, StartParams, Terminal,
+    AttachParams, IdParams, ReadParams, Role, StartParams, Terminal,
 };
 use nerdr_core_protocol::{Error, ErrorKind};
 use std::time::{Duration, Instant};
@@ -20,13 +20,6 @@ fn params(command: &[&str]) -> StartParams {
         cols: None,
         rows: None,
         ..Default::default()
-    }
-}
-
-fn kind(error: Error) -> ErrorKind {
-    match error {
-        Error::Rpc(e) => e.data.kind,
-        other => panic!("expected an RPC error, got {other}"),
     }
 }
 
@@ -50,18 +43,7 @@ impl Core {
     }
 
     fn wait_for_text(&mut self, id: &str, wanted: &str) -> String {
-        let end = Instant::now() + Duration::from_secs(5);
-        loop {
-            let text = self.read(id);
-            if text.contains(wanted) {
-                return text;
-            }
-            assert!(
-                Instant::now() < end,
-                "never saw {wanted:?}; screen was {text:?}"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        common::wait_for_text(&mut self.conn, id, wanted)
     }
 
     fn wait_for_exit(&mut self, id: &str) -> Terminal {
@@ -387,11 +369,7 @@ fn resize(c: &mut Core, id: &str, cols: u16, rows: u16) -> Result<Terminal, Erro
         id: id.into(),
         role: Role::Control,
     })?;
-    c.conn.call::<TerminalResize>(&ResizeParams {
-        id: id.into(),
-        cols,
-        rows,
-    })
+    common::resize(&mut c.conn, id, cols, rows)
 }
 
 #[test]
@@ -448,32 +426,16 @@ fn resize_refuses_bad_sizes_unknown_ids_and_exited_terminals() {
     c.stop(&done.id);
 }
 
-fn white_display() -> DisplaySetParams {
-    let white = Rgb {
-        r: 255,
-        g: 255,
-        b: 255,
-    };
-    DisplaySetParams {
-        colors: Colors {
-            foreground: Some(Rgb { r: 0, g: 0, b: 0 }),
-            background: Some(white),
-            ..Colors::default()
-        },
-        cell_px: None,
-    }
-}
-
 #[test]
 fn display_set_reaches_a_terminal_that_is_already_running() {
     let mut c = core();
     let flag = c.scratch.state().join("display-is-set");
     let script = format!(
-        r#"while [ ! -e {flag} ]; do sleep 0.05; done; stty raw -echo; printf '\033]11;?\007'; printf 'got=%s\n' "$(dd bs=1 count=24 2>/dev/null | od -An -c | tr -d ' \n')""#,
+        "while [ ! -e {flag} ]; do sleep 0.05; done; {ASK_BACKGROUND}",
         flag = flag.display()
     );
     let t = c.start(&["sh", "-c", &script]);
-    c.conn.call::<DisplaySet>(&white_display()).unwrap();
+    c.conn.call::<DisplaySet>(&display(255)).unwrap();
     std::fs::write(&flag, "").unwrap();
     c.wait_for_text(&t.id, "rgb:ffff/ffff/ffff");
     c.stop(&t.id);
@@ -482,12 +444,8 @@ fn display_set_reaches_a_terminal_that_is_already_running() {
 #[test]
 fn a_terminal_started_after_display_set_answers_from_the_start() {
     let mut c = core();
-    c.conn.call::<DisplaySet>(&white_display()).unwrap();
-    let t = c.start(&[
-        "sh",
-        "-c",
-        r#"stty raw -echo; printf '\033]11;?\007'; printf 'got=%s\n' "$(dd bs=1 count=24 2>/dev/null | od -An -c | tr -d ' \n')""#,
-    ]);
+    c.conn.call::<DisplaySet>(&display(255)).unwrap();
+    let t = c.start(&["sh", "-c", ASK_BACKGROUND]);
     c.wait_for_text(&t.id, "rgb:ffff/ffff/ffff");
     c.stop(&t.id);
 }
@@ -495,7 +453,7 @@ fn a_terminal_started_after_display_set_answers_from_the_start() {
 #[test]
 fn display_set_refuses_a_palette_of_more_than_256_colors() {
     let mut c = core();
-    let mut display = white_display();
+    let mut display = display(255);
     display.colors.palette = vec![Rgb { r: 0, g: 0, b: 0 }; 257];
     let error = c.conn.call::<DisplaySet>(&display).unwrap_err();
     assert_eq!(kind(error), ErrorKind::Invalid);

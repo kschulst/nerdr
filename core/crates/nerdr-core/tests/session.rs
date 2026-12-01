@@ -1,6 +1,6 @@
 mod common;
 
-use common::core;
+use common::{core, kind};
 use nerdr_core_protocol::methods::{
     Empty, EventsSubscribe, SessionList, SessionRename, TerminalStart, TerminalStop,
 };
@@ -38,13 +38,6 @@ fn rename(conn: &mut Connection, id: &str, name: &str) -> Result<Session, Error>
         id: id.into(),
         name: name.into(),
     })
-}
-
-fn kind(error: Error) -> ErrorKind {
-    match error {
-        Error::Rpc(e) => e.data.kind,
-        other => panic!("expected an RPC error, got {other}"),
-    }
 }
 
 #[test]

@@ -1,9 +1,10 @@
 #![allow(dead_code)]
 
-use nerdr_core_protocol::methods::{TerminalRead, TerminalStart};
-use nerdr_core_protocol::screen::Screen;
-use nerdr_core_protocol::terminal::{ReadParams, StartParams, Terminal};
-use nerdr_core_protocol::Connection;
+use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
+use nerdr_core_protocol::methods::{TerminalRead, TerminalResize, TerminalStart};
+use nerdr_core_protocol::screen::{Screen, ScreenParams};
+use nerdr_core_protocol::terminal::{ReadParams, ResizeParams, StartParams, Terminal};
+use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
@@ -164,3 +165,59 @@ pub fn screen_text(screen: &Screen) -> String {
         .collect();
     lines.join("\n").trim_end().to_string()
 }
+
+pub fn kind(error: Error) -> ErrorKind {
+    match error {
+        Error::Rpc(e) => e.data.kind,
+        other => panic!("expected an RPC error, got {other}"),
+    }
+}
+
+/// Long because only a failing test waits it out, and the slow-client test writes a megabyte.
+pub fn wait_for_text(conn: &mut Connection, id: &str, wanted: &str) -> String {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let text = read(conn, id);
+        if text.contains(wanted) {
+            return text;
+        }
+        assert!(
+            Instant::now() < end,
+            "never saw {wanted:?}; screen was {text:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub fn resize(conn: &mut Connection, id: &str, cols: u16, rows: u16) -> Result<Terminal, Error> {
+    conn.call::<TerminalResize>(&ResizeParams {
+        id: id.into(),
+        cols,
+        rows,
+    })
+}
+
+pub fn display(background: u8) -> DisplaySetParams {
+    let c = Rgb {
+        r: background,
+        g: background,
+        b: background,
+    };
+    DisplaySetParams {
+        colors: Colors {
+            foreground: Some(Rgb { r: 0, g: 0, b: 0 }),
+            background: Some(c),
+            ..Colors::default()
+        },
+        cell_px: None,
+    }
+}
+
+pub fn next_screen(conn: &mut Connection) -> ScreenParams {
+    let n = conn.notification().unwrap();
+    assert_eq!(n.method, "terminal.screen");
+    serde_json::from_value(n.params).unwrap()
+}
+
+/// Asks for the background color and prints the answer as `got=...`.
+pub const ASK_BACKGROUND: &str = r#"stty raw -echo; printf '\033]11;?\007'; printf 'got=%s\n' "$(dd bs=1 count=24 2>/dev/null | od -An -c | tr -d ' \n')""#;

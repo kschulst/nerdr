@@ -1,13 +1,13 @@
 mod common;
 
-use common::{core, read, screen_text, trimmed, BIN};
+use common::{core, next_screen, read, screen_text, trimmed, wait_for_text, BIN};
 use nerdr_core::screen::diff;
 use nerdr_core::terminal::display::Display;
 use nerdr_core::terminal::vt::Vt;
 use nerdr_core::view::paint;
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{TerminalAttach, TerminalInput, TerminalStart, TerminalStop};
-use nerdr_core_protocol::screen::{Row, Screen, ScreenParams};
+use nerdr_core_protocol::screen::{Row, Screen};
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, Role, StartParams};
 use nerdr_core_protocol::Connection;
 use std::io::Read;
@@ -41,14 +41,6 @@ fn unwrapped(screen: &Screen) -> Vec<Row> {
         .collect()
 }
 
-fn wait_for_text(conn: &mut Connection, id: &str, wanted: &str) {
-    let end = Instant::now() + Duration::from_secs(10);
-    while !read(conn, id).contains(wanted) {
-        assert!(Instant::now() < end, "never saw {wanted:?}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 fn host_screen(vt: &mut Vt) -> Screen {
     let frame = vt.frame(Instant::now());
     let mut screen = Screen::default();
@@ -70,12 +62,7 @@ fn shows_like_read(command: &[&str], wait_for: &str, release: bool) -> (Screen, 
         })
         .unwrap();
     let mut screen = Screen::default();
-    let apply = |viewer: &mut Connection, screen: &mut Screen| {
-        let n = viewer.notification().unwrap();
-        assert_eq!(n.method, "terminal.screen");
-        screen.apply(serde_json::from_value::<ScreenParams>(n.params).unwrap());
-    };
-    apply(&mut viewer, &mut screen);
+    screen.apply(next_screen(&mut viewer));
     if release {
         c.conn
             .call::<TerminalInput>(&InputParams {
@@ -92,7 +79,7 @@ fn shows_like_read(command: &[&str], wait_for: &str, release: bool) -> (Screen, 
         if screen_text(&screen) == now {
             break now;
         }
-        apply(&mut viewer, &mut screen);
+        screen.apply(next_screen(&mut viewer));
         notifications += 1;
     };
 

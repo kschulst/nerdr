@@ -1,20 +1,20 @@
 mod common;
 
-use common::{core, read, screen_text, start, trimmed};
-use nerdr_core_protocol::display::{Colors, DisplaySetParams, Rgb};
+use common::{
+    core, display, next_screen, read, resize, screen_text, start, trimmed, wait_for_text,
+    ASK_BACKGROUND,
+};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{
-    DisplaySet, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput, TerminalResize,
-    TerminalStart, TerminalStop,
+    DisplaySet, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput, TerminalStart,
+    TerminalStop,
 };
-use nerdr_core_protocol::screen::{Screen, ScreenParams};
-use nerdr_core_protocol::terminal::{
-    AttachParams, IdParams, ResizeParams, Role, StartParams, Terminal,
-};
+use nerdr_core_protocol::screen::Screen;
+use nerdr_core_protocol::terminal::{AttachParams, IdParams, Role, StartParams, Terminal};
 use nerdr_core_protocol::{Connection, Error, ErrorKind};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn attach(conn: &mut Connection, id: &str, role: Role) -> Terminal {
     conn.call::<TerminalAttach>(&AttachParams {
@@ -22,14 +22,6 @@ fn attach(conn: &mut Connection, id: &str, role: Role) -> Terminal {
         role,
     })
     .unwrap()
-}
-
-fn resize(conn: &mut Connection, id: &str, cols: u16, rows: u16) -> Result<Terminal, Error> {
-    conn.call::<TerminalResize>(&ResizeParams {
-        id: id.into(),
-        cols,
-        rows,
-    })
 }
 
 fn size(conn: &mut Connection, id: &str) -> (u16, u16) {
@@ -45,21 +37,6 @@ fn type_text(conn: &mut Connection, id: &str, text: &str) {
         events: vec![InputEvent::Text { text: text.into() }],
     })
     .unwrap();
-}
-
-fn next_screen(conn: &mut Connection) -> ScreenParams {
-    let n = conn.notification().unwrap();
-    assert_eq!(n.method, "terminal.screen");
-    serde_json::from_value(n.params).unwrap()
-}
-
-fn wait_for_text(conn: &mut Connection, id: &str, wanted: &str) {
-    // Long because only a failing test waits it out, and the slow-client test writes a megabyte.
-    let end = Instant::now() + Duration::from_secs(30);
-    while !read(conn, id).contains(wanted) {
-        assert!(Instant::now() < end, "never saw {wanted:?}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 #[test]
@@ -250,28 +227,12 @@ fn input_from_an_observer_is_accepted_and_does_not_move_the_lead() {
     c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
 }
 
-fn display(background: u8) -> DisplaySetParams {
-    let c = Rgb {
-        r: background,
-        g: background,
-        b: background,
-    };
-    DisplaySetParams {
-        colors: Colors {
-            foreground: Some(Rgb { r: 0, g: 0, b: 0 }),
-            background: Some(c),
-            ..Colors::default()
-        },
-        cell_px: None,
-    }
-}
-
 #[test]
 fn a_terminal_uses_the_display_of_its_leading_control_viewer() {
     let mut c = core();
     let flag = c.scratch.state().join("go");
     let script = format!(
-        r#"while [ ! -e {flag} ]; do sleep 0.05; done; stty raw -echo; printf '\033]11;?\007'; printf 'got=%s\n' "$(dd bs=1 count=24 2>/dev/null | od -An -c | tr -d ' \n')""#,
+        "while [ ! -e {flag} ]; do sleep 0.05; done; {ASK_BACKGROUND}",
         flag = flag.display()
     );
     let t = start(&mut c.conn, &script);
