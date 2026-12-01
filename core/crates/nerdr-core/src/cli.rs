@@ -48,34 +48,17 @@ pub enum Cmd {
         env: bool,
     },
     Sessions,
-    Rename {
-        id: String,
-        name: String,
-    },
-    Read {
-        id: String,
-        lines: Option<u32>,
-    },
+    Rename(RenameParams),
+    Read(ReadParams),
     Send {
         id: String,
         text: Option<String>,
         enter: bool,
     },
-    Stop {
-        id: String,
-    },
-    Label {
-        id: String,
-        set: BTreeMap<String, String>,
-        remove: Vec<String>,
-    },
+    Stop(IdParams),
+    Label(LabelParams),
     /// `since_input` is for a wait that follows a `send`.
-    Wait {
-        id: String,
-        status: Vec<State>,
-        timeout_ms: Option<u64>,
-        since_input: bool,
-    },
+    Wait(WaitParams),
     /// Hidden: prints every `events.*` notification as a JSON line, for trying the events by hand.
     Events,
     /// Hidden: a test client that draws a terminal on the one it runs in.
@@ -209,13 +192,13 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             Cmd::Sessions
         }
         "rename" => match <[String; 2]>::try_from(positional) {
-            Ok([id, name]) => Cmd::Rename { id, name },
+            Ok([id, name]) => Cmd::Rename(RenameParams { id, name }),
             Err(_) => return usage("rename takes a session id and a name"),
         },
-        "read" => Cmd::Read {
+        "read" => Cmd::Read(ReadParams {
             id: one_id(positional)?,
             lines,
-        },
+        }),
         "events" => {
             no_args(&positional)?;
             Cmd::Events
@@ -224,12 +207,12 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             let Some(status) = status else {
                 return usage("wait needs --status");
             };
-            Cmd::Wait {
+            Cmd::Wait(WaitParams {
                 id: one_id(positional)?,
                 status,
                 timeout_ms,
                 since_input,
-            }
+            })
         }
         "label" => {
             let mut p = positional.into_iter();
@@ -243,7 +226,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
                 };
                 set.insert(key.to_string(), value.to_string());
             }
-            Cmd::Label { id, set, remove }
+            Cmd::Label(LabelParams { id, set, remove })
         }
         "send" => {
             let mut p = positional.into_iter();
@@ -259,9 +242,9 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             }
             Cmd::Send { id, text, enter }
         }
-        "stop" => Cmd::Stop {
+        "stop" => Cmd::Stop(IdParams {
             id: one_id(positional)?,
-        },
+        }),
         "view" => Cmd::View {
             id: one_id(positional)?,
             control,
@@ -469,11 +452,9 @@ fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
             let list: SessionListResult = from_value(v)?;
             Ok(list.sessions.iter().map(session_line).collect())
         }),
-        Cmd::Rename { id, name } => (
-            SessionRename::NAME,
-            to_value(&RenameParams { id, name })?,
-            |v| Ok(session_line(&from_value(v)?)),
-        ),
+        Cmd::Rename(params) => (SessionRename::NAME, to_value(&params)?, |v| {
+            Ok(session_line(&from_value(v)?))
+        }),
         Cmd::Start {
             command,
             session,
@@ -498,17 +479,13 @@ fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
                 Ok(format!("{}\n", from_value::<Terminal>(v)?.id))
             })
         }
-        Cmd::Read { id, lines } => (
-            TerminalRead::NAME,
-            to_value(&ReadParams { id, lines })?,
-            |v| {
-                let mut text = from_value::<ReadResult>(v)?.text;
-                if !text.ends_with('\n') {
-                    text.push('\n');
-                }
-                Ok(text)
-            },
-        ),
+        Cmd::Read(params) => (TerminalRead::NAME, to_value(&params)?, |v| {
+            let mut text = from_value::<ReadResult>(v)?.text;
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+            Ok(text)
+        }),
         Cmd::Send { id, text, enter } => {
             let mut events = Vec::new();
             if let Some(text) = text {
@@ -532,36 +509,19 @@ fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
                 |_| Ok(String::new()),
             )
         }
-        Cmd::Label { id, set, remove } => (
-            TerminalLabel::NAME,
-            to_value(&LabelParams { id, set, remove })?,
-            |v| {
-                let t: Terminal = from_value(v)?;
-                Ok(t.labels.iter().map(|(k, v)| format!("{k}={v}\n")).collect())
-            },
-        ),
-        Cmd::Wait {
-            id,
-            status,
-            timeout_ms,
-            since_input,
-        } => {
-            let params = WaitParams {
-                id,
-                status,
-                timeout_ms,
-                since_input,
-            };
-            (TerminalWait::NAME, to_value(&params)?, |v| {
-                let t: Terminal = from_value(v)?;
-                let mut line = status_text(t.status.as_ref());
-                if let Some(message) = t.status.and_then(|s| s.message) {
-                    line.push_str(&format!(": {}", one_line(&message)));
-                }
-                Ok(format!("{line}\n"))
-            })
-        }
-        Cmd::Stop { id } => (TerminalStop::NAME, to_value(&IdParams { id })?, |v| {
+        Cmd::Label(params) => (TerminalLabel::NAME, to_value(&params)?, |v| {
+            let t: Terminal = from_value(v)?;
+            Ok(t.labels.iter().map(|(k, v)| format!("{k}={v}\n")).collect())
+        }),
+        Cmd::Wait(params) => (TerminalWait::NAME, to_value(&params)?, |v| {
+            let t: Terminal = from_value(v)?;
+            let mut line = status_text(t.status.as_ref());
+            if let Some(message) = t.status.and_then(|s| s.message) {
+                line.push_str(&format!(": {}", one_line(&message)));
+            }
+            Ok(format!("{line}\n"))
+        }),
+        Cmd::Stop(params) => (TerminalStop::NAME, to_value(&params)?, |v| {
             let t: Terminal = from_value(v)?;
             Ok(format!("{}: {}\n", t.id, state(t.exit.as_ref())))
         }),
@@ -620,10 +580,10 @@ mod tests {
             parsed("read t1 --lines 5"),
             Cli {
                 json: false,
-                cmd: Cmd::Read {
+                cmd: Cmd::Read(ReadParams {
                     id: "t1".into(),
                     lines: Some(5)
-                }
+                })
             }
         );
         assert_eq!(
@@ -662,7 +622,7 @@ mod tests {
     fn label_takes_pairs_and_removals_in_any_order() {
         let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let Cli {
-            cmd: Cmd::Label { id, set, remove },
+            cmd: Cmd::Label(LabelParams { id, set, remove }),
             ..
         } = parse(&words(&[
             "label", "t1", "a=1", "--remove", "b", "c=x=y", "--remove", "d",
@@ -778,10 +738,10 @@ mod tests {
     fn rename_takes_a_session_and_a_name() {
         assert_eq!(
             parsed("rename s1 web").cmd,
-            Cmd::Rename {
+            Cmd::Rename(RenameParams {
                 id: "s1".into(),
                 name: "web".into()
-            }
+            })
         );
         assert!(parse(&args("rename s1")).is_err());
         assert!(parse(&args("rename s1 a b")).is_err());
@@ -853,21 +813,21 @@ mod tests {
     fn wait_takes_states_a_timeout_in_seconds_and_since_input() {
         assert_eq!(
             parsed("wait t1 --status idle,done --timeout 1.5 --since-input").cmd,
-            Cmd::Wait {
+            Cmd::Wait(WaitParams {
                 id: "t1".into(),
                 status: vec![State::Idle, State::Done],
                 timeout_ms: Some(1500),
                 since_input: true,
-            }
+            })
         );
         assert_eq!(
             parsed("wait --status blocked t2").cmd,
-            Cmd::Wait {
+            Cmd::Wait(WaitParams {
                 id: "t2".into(),
                 status: vec![State::Blocked],
                 timeout_ms: None,
                 since_input: false,
-            }
+            })
         );
         for bad in [
             "wait t1",
