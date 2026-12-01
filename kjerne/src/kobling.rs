@@ -67,12 +67,27 @@ pub fn koble_til_med(
     binær: &Path,
     socket_i_miljø: bool,
 ) -> io::Result<(Kobling, Receiver<Melding>)> {
+    koble_eller_start(socket, binær, socket_i_miljø, true, koble)?
+        .ok_or_else(|| io::Error::other("kjernen startet ikke"))
+}
+
+/// `Ok(None)` når ingen kjerne lytter og `start` er av.
+fn koble_eller_start<T>(
+    socket: &Path,
+    binær: &Path,
+    socket_i_miljø: bool,
+    start: bool,
+    koble: impl Fn(&Path) -> io::Result<T>,
+) -> io::Result<Option<T>> {
     match koble(socket) {
         Err(e) if lytter_ikke(&e) => {}
-        annet => return annet,
+        annet => return annet.map(Some),
+    }
+    if !start {
+        return Ok(None);
     }
     start_kjernen(binær, socket_i_miljø.then_some(socket))?;
-    koble(socket)
+    koble(socket).map(Some)
 }
 
 fn lytter_ikke(e: &io::Error) -> bool {
@@ -117,15 +132,7 @@ fn start_kjernen(binær: &Path, socket: Option<&Path>) -> io::Result<()> {
 /// `start` er svaret `Ok(None)` når ingen kjerne lytter.
 pub fn forbindelse(start: bool) -> io::Result<Option<Connection>> {
     let socket = paths::socket_path().map_err(io::Error::other)?;
-    match koble_med_hello(&socket) {
-        Err(e) if lytter_ikke(&e) => {}
-        annet => return annet.map(|(_, c)| Some(c)),
-    }
-    if !start {
-        return Ok(None);
-    }
-    start_kjernen(&binær(), None)?;
-    koble_med_hello(&socket).map(|(_, c)| Some(c))
+    koble_eller_start(&socket, &binær(), false, start, |socket| koble_med_hello(socket).map(|(_, c)| c))
 }
 
 /// Lesetidsgrensen står igjen på strømmen, så et kall mot en kjerne som henger,
@@ -217,7 +224,7 @@ fn tolk(linje: &[u8]) -> Melding {
 /// Kjernens binær: `NERDR_CORE`, ellers ved siden av denne binæren, ellers i
 /// `PATH`. Finnes den ingen steder, returneres bare navnet, så feilen ved start
 /// sier hva som ble forsøkt.
-pub fn binær() -> PathBuf {
+fn binær() -> PathBuf {
     binær_fra(
         std::env::var_os("NERDR_CORE"),
         std::env::current_exe().ok().as_deref(),

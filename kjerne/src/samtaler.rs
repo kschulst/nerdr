@@ -79,7 +79,7 @@ pub fn finn(katalog: &Path, id: &str) -> Option<Samtale> {
 }
 
 fn samtale(sti: &Path, id: String, endret: SystemTime) -> Option<Samtale> {
-    let (mappe, tittel) = les(sti)?;
+    let (mappe, tittel) = tolk(&hale(sti)?)?;
     mappe.is_dir().then_some(Samtale { id, mappe, tittel, endret })
 }
 
@@ -105,10 +105,6 @@ pub fn mapper(katalog: &Path) -> Vec<PathBuf> {
     mapper.sort_by_key(|m| Reverse(m.0));
     let mut sett = HashSet::new();
     mapper.into_iter().map(|(_, m)| m).filter(|m| sett.insert(m.clone())).collect()
-}
-
-fn les(sti: &Path) -> Option<(PathBuf, String)> {
-    tolk(&hale(sti)?)
 }
 
 fn hale(sti: &Path) -> Option<String> {

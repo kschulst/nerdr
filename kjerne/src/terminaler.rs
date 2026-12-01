@@ -77,7 +77,7 @@ pub fn fra_kjernen(t: &kjernen::Terminal, sesjoner: &[Session]) -> Terminal {
 
 /// `None` for en status nerdr ikke kjenner, så kortet ikke blir tatt for å
 /// vente på deg.
-pub fn tilstand(status: Option<&kjernen::Status>) -> Option<Tilstand> {
+fn tilstand(status: Option<&kjernen::Status>) -> Option<Tilstand> {
     use kjernen::State;
     match status?.state {
         State::Blocked => Some(Tilstand::Spør),
