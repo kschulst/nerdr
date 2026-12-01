@@ -65,6 +65,17 @@ impl Metrics {
         Metrics { regular, bold, italic, bold_italic, size: font_px, cell: size(width, height) }
     }
 
+    /// Fractional column and row of a point relative to the top left of the screen.
+    fn cells_at(&self, rel: Point<Pixels>) -> (f32, f32) {
+        (f32::from(rel.x) / f32::from(self.cell.width), f32::from(rel.y) / f32::from(self.cell.height))
+    }
+
+    /// Whole columns and rows that fit in a size given in pixels.
+    fn cells_in(&self, width: f32, height: f32) -> (u16, u16) {
+        let fit = |px: f32, cell: Pixels| (px / f32::from(cell)).floor().clamp(1.0, 1000.0) as u16;
+        (fit(width, self.cell.width), fit(height, self.cell.height))
+    }
+
     fn font(&self, style: &Style) -> Font {
         match (style.bold, style.italic) {
             (false, false) => self.regular.clone(),
@@ -225,7 +236,7 @@ impl TerminalView {
 
     /// The folders under `NERDR_MAPPER` take seconds to read, so the picker opens at
     /// once and gets them as they are read.
-    fn open_picker(&mut self, resume: bool, cx: &mut Context<Self>) {
+    pub fn open_picker(&mut self, resume: bool, cx: &mut Context<Self>) {
         let velger = ny::Velger::ny(resume, &nerdr_kjerne::konfigkatalog().join("projects"), &HashSet::new());
         if resume {
             self._picker_reader = None;
@@ -315,9 +326,7 @@ impl TerminalView {
 
     /// The cell under `p`, when it is on the screen.
     fn cell_under(&self, p: Point<Pixels>) -> Option<(usize, usize)> {
-        let cell = self.metrics.cell;
-        let rel = p - self.origin;
-        let (x, y) = (f32::from(rel.x) / f32::from(cell.width), f32::from(rel.y) / f32::from(cell.height));
+        let (x, y) = self.metrics.cells_at(p - self.origin);
         let inside = x >= 0.0 && y >= 0.0 && x < f32::from(self.screen.cols) && y < self.screen.rows.len() as f32;
         inside.then_some((x as usize, y as usize))
     }
@@ -372,9 +381,7 @@ impl TerminalView {
         let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, INSET + topbar::TITLE_HEIGHT) };
         let w = f32::from(viewport.width) - self.shown_list_width() - left - INSET - 2.0 - 2.0 * PADDING_SIDE;
         let h = f32::from(viewport.height) - above - INSET - 2.0 - PADDING_TOP - PADDING_BOTTOM;
-        let cols = (w / f32::from(self.metrics.cell.width)).floor().clamp(1.0, 1000.0) as u16;
-        let rows = (h / f32::from(self.metrics.cell.height)).floor().clamp(1.0, 1000.0) as u16;
-        (cols, rows)
+        self.metrics.cells_in(w, h)
     }
 
     pub fn current(&self) -> Option<&str> {
@@ -404,10 +411,6 @@ impl TerminalView {
     pub fn toggle_list(&mut self, window: &mut Window) {
         self.list_hidden = !self.list_hidden;
         self.focus.focus(window);
-    }
-
-    pub fn new_session(&mut self, cx: &mut Context<Self>) {
-        self.open_picker(false, cx);
     }
 
     pub fn close(&mut self, id: &str) {
@@ -623,8 +626,7 @@ impl TerminalView {
     pub fn frame(&mut self, bounds: Bounds<Pixels>, window: &mut Window) -> Frame {
         self.origin = bounds.origin;
         let cell = self.metrics.cell;
-        let cols = (f32::from(bounds.size.width) / f32::from(cell.width)).floor().clamp(1.0, 1000.0) as u16;
-        let rows = (f32::from(bounds.size.height) / f32::from(cell.height)).floor().clamp(1.0, 1000.0) as u16;
+        let (cols, rows) = self.metrics.cells_in(f32::from(bounds.size.width), f32::from(bounds.size.height));
         if self.attached
             && self.sent_size != Some((cols, rows))
             && let Some(id) = self.id.clone()
@@ -727,10 +729,8 @@ impl TerminalView {
     }
 
     fn cell_at(&self, p: Point<Pixels>) -> (u16, u16) {
-        let cell = self.metrics.cell;
-        let rel = p - self.origin;
-        let col = (f32::from(rel.x) / f32::from(cell.width)).floor().max(0.0) as u16;
-        let row = (f32::from(rel.y) / f32::from(cell.height)).floor().max(0.0) as u16;
+        let (x, y) = self.metrics.cells_at(p - self.origin);
+        let (col, row) = (x.floor().max(0.0) as u16, y.floor().max(0.0) as u16);
         (col.min(self.screen.cols.saturating_sub(1)), row.min((self.screen.rows.len() as u16).saturating_sub(1)))
     }
 
@@ -802,7 +802,7 @@ impl TerminalView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                            view.new_session(cx);
+                            view.open_picker(false, cx);
                             cx.stop_propagation();
                             cx.notify();
                         }),

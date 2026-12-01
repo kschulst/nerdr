@@ -83,7 +83,7 @@ pub fn render(view: &TerminalView, side: bool, cx: &mut Context<TerminalView>) -
     let new = look.button("ny", "ny.svg").on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
-            view.new_session(cx);
+            view.open_picker(false, cx);
             cx.stop_propagation();
             cx.notify();
         }),

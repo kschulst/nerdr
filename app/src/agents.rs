@@ -49,12 +49,9 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The exited terminals, and cards for the running ones in the order the list shows
-/// them: the active ones first and the idle ones under, as in the TUI, with the one
-/// that changed last on top.
-///
-/// The one you are in keeps the place it had when you went in, as in the TUI, so it
-/// does not move while you work in it. `pinned` is that place.
+/// The exited terminals, and cards for the running ones: active first and idle under, the
+/// last changed on top, as in the TUI. The current one keeps its place (`pinned`) so it
+/// does not move while you work in it.
 pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(String, Place)>) -> (Vec<Terminal>, Vec<Card>) {
     let mut all: Vec<Terminal> = list.terminals.iter().map(|t| terminaler::fra_kjernen(t, &list.sessions)).collect();
     let session = |t: &Terminal| t.sesjon.trim_start_matches('s').parse::<u64>().unwrap_or(u64::MAX);

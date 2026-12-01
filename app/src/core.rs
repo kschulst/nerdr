@@ -8,7 +8,7 @@ use nerdr_kjerne::kobling::{self, Kobling, Melding};
 use serde_json::Value;
 
 /// What a reply is for. Replies to everything else are only checked for errors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub enum Pending {
     Start,
     Attach,
