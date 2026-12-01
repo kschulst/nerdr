@@ -2,8 +2,10 @@
 
 use gpui::{ClipboardItem, Context, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollWheelEvent, Window};
 use nerdr_core_protocol::input::{InputEvent, MouseAction, MouseEvent};
+use nerdr_kjerne::ny::{Felttast, Søketast};
 
 use crate::keys::{self, Action};
+use crate::picker;
 
 use super::TerminalView;
 
@@ -132,32 +134,33 @@ impl TerminalView {
     pub(super) fn picker_key(&mut self, k: &gpui::Keystroke, window: &mut Window) {
         let Some(p) = &mut self.picker else { return };
         let ctrl = k.modifiers.control;
+        let side = picker::ROWS as isize;
+        let tast = match (k.key.as_str(), ctrl) {
+            ("escape", _) | ("c", true) => Felttast::Lukk,
+            ("enter", _) => Felttast::Velg,
+            ("r", true) => Felttast::Bytt,
+            ("pageup", _) => Felttast::Side(-side),
+            ("pagedown", _) => Felttast::Side(side),
+            ("up", _) | ("k" | "p", true) => Felttast::Opp,
+            ("down", _) | ("j" | "n", true) => Felttast::Ned,
+            ("backspace", _) => Felttast::Slett,
+            ("u", true) => Felttast::Tøm,
+            (_, false) if !k.modifiers.platform && !k.modifiers.alt => match &k.key_char {
+                Some(text) => Felttast::Tekst(text),
+                None => return,
+            },
+            _ => return,
+        };
         let n = p.antall_treff();
-        match (k.key.as_str(), ctrl) {
-            ("escape", _) | ("c", true) => self.picker = None,
-            ("enter", _) => {
+        match p.felt.tast(tast, n) {
+            Søketast::Lukk => self.picker = None,
+            Søketast::Velg => {
                 let i = p.felt.valgt;
                 self.pick(i, window);
             }
-            ("up", _) | ("k" | "p", true) => p.felt.flytt(-1, n),
-            ("down", _) | ("j" | "n", true) => p.felt.flytt(1, n),
-            ("backspace", _) => {
-                p.felt.søk.pop();
-                p.felt.valgt = 0;
-                p.finn_treff();
-            }
-            ("u", true) => {
-                p.felt.søk.clear();
-                p.felt.valgt = 0;
-                p.finn_treff();
-            }
-            (_, false) if !k.modifiers.platform && !k.modifiers.alt => {
-                if let Some(text) = &k.key_char {
-                    p.felt.skriv(text);
-                    p.finn_treff();
-                }
-            }
-            _ => {}
+            Søketast::Bytt => p.bytt(),
+            Søketast::Endret => p.finn_treff(),
+            Søketast::Flyttet | Søketast::Ubrukt => {}
         }
     }
 

@@ -10,7 +10,7 @@ use crate::terminal::TerminalView;
 use crate::theme::{UI_FONT, hsla, mix};
 
 const WIDTH: f32 = 620.0;
-const ROWS: usize = 12;
+pub const ROWS: usize = 12;
 
 /// `tegn` are char indices into `text`; highlights take byte ranges.
 fn byte_ranges(text: &str, tegn: &[usize]) -> Vec<Range<usize>> {

@@ -147,7 +147,7 @@ impl TerminalView {
 
     /// The same label the TUI sets, so both agree on what you have seen.
     pub(super) fn mark_seen(&mut self, id: &str) {
-        let set = [(nerdr_kjerne::terminaler::SETT.to_string(), agents::now_ms().to_string())].into();
+        let set = [(nerdr_kjerne::terminaler::SETT.to_string(), nerdr_kjerne::nå_ms().to_string())].into();
         self.core.call::<TerminalLabel>(LabelParams { id: id.to_string(), set, remove: Vec::new() }, None);
     }
 

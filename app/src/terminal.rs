@@ -10,7 +10,7 @@ use nerdr_core_protocol::methods::{DisplaySet, EventsSubscribe, Empty, TerminalS
 use nerdr_core_protocol::screen::Screen;
 use nerdr_core_protocol::terminal::{IdParams, StartParams};
 use nerdr_kjerne::kobling::Melding;
-use nerdr_kjerne::{ny, start};
+use nerdr_kjerne::{ny, register, start};
 
 use crate::agents;
 use crate::core::{Core, Pending};
@@ -156,19 +156,17 @@ impl TerminalView {
     /// The folders under `NERDR_MAPPER` take seconds to read, so the picker opens at
     /// once and gets them as they are read.
     pub fn open_picker(&mut self, resume: bool, cx: &mut Context<Self>) {
-        let velger = ny::Velger::ny(resume, &nerdr_kjerne::konfigkatalog().join("projects"), &HashSet::new());
-        if resume {
-            self._picker_reader = None;
-            self.picker = Some(velger);
-            return;
-        }
-        let (roots, stop) = (velger.røtter(), velger.stopp());
+        let konfig = nerdr_kjerne::konfigkatalog();
+        let running: HashSet<String> = self
+            .terminals
+            .iter()
+            .filter_map(|c| register::samtale(&konfig.join("sessions"), c.claude_pid?))
+            .map(|r| r.id)
+            .collect();
+        let velger = ny::Velger::ny(resume, &konfig.join("projects"), &running);
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
-        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-        std::thread::spawn(move || {
-            ny::les_mapper(&roots, &home, &stop, |folders, done| {
-                let _ = tx.unbounded_send((folders, done));
-            });
+        velger.les_i_bakgrunnen(move |folders, done| {
+            let _ = tx.unbounded_send((folders, done));
         });
         self._picker_reader = Some(cx.spawn(async move |this, cx| {
             while let Some((folders, done)) = rx.next().await {
@@ -191,14 +189,7 @@ impl TerminalView {
         p.felt.valgt = i;
         let Some((folder, conversation)) = p.valgt().map(|k| (k.mappe.clone(), k.samtale.clone())) else { return };
         self.picker = None;
-        let params = StartParams {
-            command: start::kommando(start::Valg { samtale: conversation.as_deref(), ..start::Valg::default() }),
-            cwd: folder.display().to_string(),
-            labels: start::etiketter(true),
-            session_name: Some(start::sesjonsnavn(&folder)),
-            ..StartParams::default()
-        };
-        self.start(params, window);
+        self.start(start::claude(&folder, start::Valg { samtale: conversation.as_deref(), ..start::Valg::default() }), window);
     }
 
     /// `None` goes back to the size the app started with.

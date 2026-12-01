@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent,
@@ -29,6 +29,7 @@ pub struct Card {
     project: String,
     branch: Option<String>,
     pub folder: std::path::PathBuf,
+    pub claude_pid: Option<u32>,
     pub session: String,
 }
 
@@ -42,10 +43,6 @@ impl Card {
     pub fn place(&self) -> Place {
         Place { idle: self.idle, since: self.since }
     }
-}
-
-pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The exited terminals, and cards for the running ones: active first and idle under, the
@@ -86,7 +83,6 @@ fn card(t: &Terminal, current: bool) -> Card {
         m => m,
     });
     let repo = nerdr_kjerne::git::les(&t.mappe);
-    let folder = || t.mappe.file_name().map_or_else(|| t.mappe.display().to_string(), |n| n.to_string_lossy().into_owned());
     let status_title = t.status.as_ref().and_then(|s| s.title.clone()).filter(|s| !s.is_empty());
     Card {
         id: t.id.clone(),
@@ -95,9 +91,10 @@ fn card(t: &Terminal, current: bool) -> Card {
         idle: merke.is_none_or(|m| m == Merke::Sett),
         listed_idle: false,
         since: if claude.endret > 0 { claude.endret } else { t.startet },
-        project: repo.as_ref().map_or_else(folder, |r| r.navn.clone()),
+        project: nerdr_kjerne::tekst::sted(t, repo.as_ref()),
         branch: repo.and_then(|r| r.branch),
         folder: t.mappe.clone(),
+        claude_pid: t.claude.then_some(t.pid),
         session: t.sesjon.clone(),
     }
 }
@@ -214,7 +211,7 @@ fn own_row(line: Div) -> Div {
 
 pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view);
-    let now = now_ms();
+    let now = nerdr_kjerne::nå_ms();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
     let mut shown: Option<bool> = None;
     for c in &view.terminals {
