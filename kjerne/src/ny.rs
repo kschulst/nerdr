@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
-use std::{env, fs, mem};
+use std::{env, fs, mem, thread};
 
 use crate::samtaler;
 use crate::tekst::{mappenavn, med_tilde, varighet};
@@ -120,6 +120,15 @@ impl Velger {
 
     pub fn røtter(&self) -> Vec<PathBuf> {
         self.røtter.clone()
+    }
+
+    /// Leser mappene i en egen tråd, og `send` får dem som i `les_mapper`.
+    /// Lesingen stopper når velgeren lukkes. De leses på nytt hver gang
+    /// velgeren åpnes, så en mappe du nettopp har laget, er med.
+    pub fn les_i_bakgrunnen(&self, send: impl Fn(Vec<PathBuf>, bool) + Send + 'static) {
+        let (røtter, stopp) = (self.røtter(), self.stopp());
+        let hjem = PathBuf::from(env::var("HOME").unwrap_or_default());
+        thread::spawn(move || les_mapper(&røtter, &hjem, &stopp, send));
     }
 
     /// Settes når velgeren lukkes, så lesingen av mappene stopper.

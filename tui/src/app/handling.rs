@@ -7,7 +7,6 @@ use nerdr_core_protocol::terminal::StartParams;
 use nerdr_kjerne::start;
 use serde_json::json;
 use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
-use std::{env, thread};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use crate::{Fokus, Hendelse, Spørsmål, Svar};
@@ -148,12 +147,9 @@ impl App {
     pub(crate) fn åpne_velger(&mut self, fortsett: bool) {
         let kjører: HashSet<String> = self.agenter.values().filter_map(|a| a.claude()?.samtale.clone()).collect();
         let velger = ny::Velger::ny(fortsett, &self.konfig.join("projects"), &kjører);
-        let (røtter, stopp, tx) = (velger.røtter(), velger.stopp(), self.tx.clone());
-        let hjem = PathBuf::from(env::var("HOME").unwrap_or_default());
-        thread::spawn(move || {
-            ny::les_mapper(&røtter, &hjem, &stopp, |mapper, ferdig| {
-                let _ = tx.send(Hendelse::Mapper(stopp.clone(), mapper, ferdig));
-            });
+        let (stopp, tx) = (velger.stopp(), self.tx.clone());
+        velger.les_i_bakgrunnen(move |mapper, ferdig| {
+            let _ = tx.send(Hendelse::Mapper(stopp.clone(), mapper, ferdig));
         });
         self.popup = Some(Popup::Velger(velger));
     }
