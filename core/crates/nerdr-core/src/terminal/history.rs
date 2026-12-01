@@ -1,7 +1,7 @@
 use super::ffi::terminal_get;
 use super::render::{cell_parts, has_hyperlink, hyperlink};
 use super::vt::Vt;
-use crate::screen::{self, Cell};
+use crate::screen::{self};
 use crate::scrollback::{self, Span};
 use ghostty_sys::*;
 use nerdr_core_protocol::screen::{Row, ScrollbackResult};
@@ -150,14 +150,7 @@ unsafe fn read_row(term: GhosttyTerminal, cols: u16, y: u32) -> Row {
             );
         }
     }
-    screen::row(
-        spans.into_iter().map(|(a, b, wide, style)| Cell {
-            text: &text[a..b],
-            wide,
-            style,
-        }),
-        wrapped,
-    )
+    screen::row_from_spans(&text, spans, wrapped)
 }
 
 unsafe fn push_graphemes(at: &GhosttyGridRef, out: &mut String) {

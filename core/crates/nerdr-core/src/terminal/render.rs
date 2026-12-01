@@ -1,6 +1,6 @@
 use super::ffi::{encode_with, mode, terminal_get};
 use super::vt::{Effects, Vt, FOCUS_EVENT};
-use crate::screen::{self, Cell, Frame, Wide};
+use crate::screen::{self, Frame, Wide};
 use ghostty_sys::*;
 use nerdr_core_protocol::display::Rgb;
 use nerdr_core_protocol::screen::{
@@ -153,15 +153,7 @@ impl Renderer {
             spans.push((start, self.text.len(), wide, style));
             x += 1;
         }
-        let text = &self.text;
-        screen::row(
-            spans.into_iter().map(|(a, b, wide, style)| Cell {
-                text: &text[a..b],
-                wide,
-                style,
-            }),
-            wrapped,
-        )
+        screen::row_from_spans(&self.text, spans, wrapped)
     }
 
     unsafe fn read_cell(&mut self, term: GhosttyTerminal, x: u16, y: u16) -> (Wide, Style) {

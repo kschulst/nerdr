@@ -75,6 +75,18 @@ pub struct Cell<'a> {
     pub style: Style,
 }
 
+/// A row whose cells are ranges of one shared `text`, as the terminal readers collect them.
+pub fn row_from_spans(text: &str, spans: Vec<(usize, usize, Wide, Style)>, wrapped: bool) -> Row {
+    row(
+        spans.into_iter().map(|(a, b, wide, style)| Cell {
+            text: &text[a..b],
+            wide,
+            style,
+        }),
+        wrapped,
+    )
+}
+
 /// Merges cells into runs. A cell with several characters stays alone: the client cannot tell
 /// where a cluster ends, and the core can.
 pub fn row<'a>(cells: impl Iterator<Item = Cell<'a>>, wrapped: bool) -> Row {
