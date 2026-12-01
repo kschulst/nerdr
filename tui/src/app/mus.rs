@@ -315,11 +315,9 @@ impl App {
             self.aktiv_pane.markering = None;
             return true;
         }
-        let tekst = self.aktiv_pane.markering.as_ref().map(|m| m.tekst(|linje| self.rad(linje), i.width));
-        if let Some(tekst) = tekst
-            && self.ut.kopier(&tekst)
-        {
-            self.kopiert = Some(Instant::now());
+        if let Some(markering) = self.aktiv_pane.markering.take() {
+            self.kopier(&markering);
+            self.aktiv_pane.markering = Some(markering);
         }
         true
     }

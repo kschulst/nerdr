@@ -199,7 +199,7 @@ impl App {
         match modus.tast(k, &innhold) {
             Utfall::Rull(rull) => self.rull_til(rull),
             Utfall::Kopier(markering) => {
-                self.kopier(markering);
+                self.kopier(&markering);
                 self.avslutt_kopimodus();
             }
             Utfall::Ut => self.avslutt_kopimodus(),
@@ -208,7 +208,7 @@ impl App {
         true
     }
 
-    pub(crate) fn kopier(&mut self, markering: Markering) {
+    pub(crate) fn kopier(&mut self, markering: &Markering) {
         let Some(bredde) = self.aktiv().map(|t| t.bredde) else { return };
         let tekst = markering.tekst(|linje| self.rad(linje), bredde);
         if !tekst.is_empty() && self.ut.kopier(&tekst) {
