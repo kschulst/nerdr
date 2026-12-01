@@ -427,7 +427,7 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
     let treff = velger.treff();
     let x = boks.x + 2;
     let prompt = if velger.fortsett { "samtale › " } else { "mappe › " };
-    let søker = if velger.søker && !velger.fortsett { " …" } else { "" };
+    let søker = if velger.søker() { " …" } else { "" };
     let antall = match velger.søk().is_empty() && !velger.fortsett {
         true => format!("{}{søker}", velger.antall()),
         false => format!("{}/{}{søker}", treff.len(), velger.antall()),

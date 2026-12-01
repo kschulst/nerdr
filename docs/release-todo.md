@@ -8,9 +8,9 @@ før appen kan installeres hos andre.
   `Contents/MacOS/`, der `kjerne::kobling::binær()` finner kjernen ved siden av
   appen. Signeres ad hoc med `codesign -s - --deep` etter at bundelen er satt
   sammen, ellers starter den ikke på Apple Silicon.
-- **Miljøet i appen.** En app fra Dock eller Finder får en minimal `PATH` og står
-  i `/`. Dev-versjonen går gjennom et login-skall. Appen må selv hente miljøet
-  fra `$SHELL -l -i -c env` og bruke `$HOME` når den ikke får en mappe.
+- **Mappa appen står i.** En app fra Dock eller Finder står i `/`, og dev-versjonen
+  går til hjemmemappa før den starter appen. Appen må selv bruke `$HOME` når den
+  ikke får en mappe. Miljøet fra skallet henter den allerede (`shell_env.rs`).
 - **Versjonen til kjernen.** TUI-en og appen kan ha hver sin `nerdr-core` mot
   samme socket, og den som starter først, bestemmer versjonen. Det trengs en
   versjonssjekk ved tilkobling med en tydelig feil, eller én felles binær.

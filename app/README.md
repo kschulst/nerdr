@@ -10,11 +10,16 @@ scripts/app.sh t3       # koble til en terminal som finnes
 
 Scriptet bygger kjernen og appen og bruker en egen kjerne (`NERDR_CORE_SESSION=gui`),
 så du ikke treffer Claude-ene dine. Åpne den samme terminalen i TUI-en med
-`NERDR_CORE_SESSION=gui`. Lukker du vinduet, kjører terminalen videre i kjernen.
+`NERDR_CORE_SESSION=gui`. Lukker du vinduet, kjører terminalen videre i kjernen, og
+appen blir stående, så et klikk i Dock åpner et nytt vindu med en gang. Cmd+Q avslutter.
 
 `scripts/app-dev.sh` lager `~/Applications/nerdr dev.app`, som starter
 `target/release/nerdr-app` mot den vanlige kjernen. Det som gjenstår før appen kan
 releases, står i `docs/release-todo.md`. `app/ikon.png` er tegnet fra `app/ikon.svg`.
+
+Fra Dock leser appen miljøet fra `$SHELL -l -i` i bakgrunnen mens vinduet åpnes, og
+terminalene, velgeren og differen får det. `NERDR_FONT` og `NERDR_FONT_SIZE` trengs før
+det, så de leses bare fra miljøet appen startes med.
 
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 `cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`.
@@ -44,6 +49,7 @@ Bredden på lista endres ved å dra i kanten. Krysset på kortet stopper termina
   visning av kortene, og tittelen øverst i rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
+- `shell_env.rs`: miljøet fra login-skallet.
 - `terminal.rs`: `TerminalView`, som holder skjermen, lista og tilkoblingen. Resten av
   metodene ligger i `terminal/`:
   - `paint.rs`: fontmålene og det som skal tegnes, rad for rad med cache.

@@ -52,7 +52,7 @@ impl TerminalView {
                                 Some(t) => self.switch_to(t.id.clone(), window),
                                 None if new => {
                                     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
-                                    self.start_shell(cwd, None, window);
+                                    self.start_shell(cwd, None, window, cx);
                                 }
                                 // The empty area offers a new session.
                                 None => self.set_title("", window),

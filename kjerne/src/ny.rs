@@ -127,17 +127,26 @@ pub struct Treff<'a> {
     pub tegn: &'a [usize],
 }
 
+/// Det `les_i_bakgrunnen` har lest.
+pub enum Funn {
+    /// Mappene, og om de er de siste.
+    Mapper(Vec<PathBuf>, bool),
+    Samtaler(Vec<Kandidat>),
+}
+
 pub struct Velger {
     mapper: Vec<Kandidat>,
     lest: HashSet<PathBuf>,
     røtter: Vec<PathBuf>,
+    prosjekter: PathBuf,
+    kjører: HashSet<String>,
     samtaler: Vec<Kandidat>,
     pub felt: Søkefelt,
     /// Poengene, plassen i kandidatene og tegnene søket traff, best først.
     /// Det er mange tusen mapper, så treffene regnes bare ut når søket endres.
     treff: Vec<(i32, usize, Vec<usize>)>,
-    /// Mappene under røttene er ikke lest ferdig.
-    pub søker: bool,
+    søker_mapper: bool,
+    søker_samtaler: bool,
     /// Tidligere samtaler vises i stedet for mappene.
     pub fortsett: bool,
     stopp: Arc<AtomicBool>,
@@ -145,49 +154,66 @@ pub struct Velger {
 
 impl Velger {
     /// `prosjekter` er `~/.claude/projects`, og samtalene i `kjører` er i gang
-    /// og vises ikke. Mappene du har brukt Claude i, står først, så de vinner
-    /// når treffet ellers er like godt.
-    pub fn ny(fortsett: bool, prosjekter: &Path, kjører: &HashSet<String>) -> Velger {
+    /// og vises ikke. Ingenting leses før `les_i_bakgrunnen`, for uten
+    /// diskcache tar samtalene alene nesten et sekund.
+    /// `mapper` er som i `NERDR_MAPPER`.
+    pub fn ny(fortsett: bool, prosjekter: &Path, kjører: &HashSet<String>, mapper: &str) -> Velger {
         let hjem = PathBuf::from(env::var("HOME").unwrap_or_default());
-        let nå = SystemTime::now();
-        let samtaler = samtaler::siste(prosjekter, SAMTALER, kjører)
-            .into_iter()
-            .map(|s| {
-                Kandidat {
-                    vis: format!("{}  {}", mappenavn(&s.mappe), s.tittel),
-                    alder: Some(varighet(nå.duration_since(s.endret).unwrap_or_default().as_millis() as u64)),
-                    samtale: Some(s.id),
-                    mappe: s.mappe,
-                }
-            })
-            .collect();
-        let mut velger = Velger {
+        Velger {
             mapper: Vec::new(),
             lest: HashSet::new(),
-            røtter: røtter(&mapper(), &hjem),
-            samtaler,
+            røtter: røtter(mapper, &hjem),
+            prosjekter: prosjekter.to_path_buf(),
+            kjører: kjører.clone(),
+            samtaler: Vec::new(),
             felt: Søkefelt::default(),
             treff: Vec::new(),
-            søker: true,
+            søker_mapper: true,
+            søker_samtaler: true,
             fortsett,
             stopp: Arc::new(AtomicBool::new(false)),
-        };
-        velger.legg_til(samtaler::mapper(prosjekter).into_iter().filter(|m| !skjult(m)).collect(), false);
-        velger.finn_treff();
-        velger
+        }
     }
 
     pub fn røtter(&self) -> Vec<PathBuf> {
         self.røtter.clone()
     }
 
-    /// Leser mappene i en egen tråd, og `send` får dem som i `les_mapper`.
-    /// Lesingen stopper når velgeren lukkes. De leses på nytt hver gang
-    /// velgeren åpnes, så en mappe du nettopp har laget, er med.
-    pub fn les_i_bakgrunnen(&self, send: impl Fn(Vec<PathBuf>, bool) + Send + 'static) {
+    /// Leser i en egen tråd, og stopper når velgeren lukkes. Mappene du har
+    /// brukt Claude i, kommer først, så de vinner når treffet ellers er like
+    /// godt. Alt leses på nytt hver gang velgeren åpnes, så en mappe du
+    /// nettopp har laget, er med.
+    pub fn les_i_bakgrunnen(&self, send: impl Fn(Funn) + Send + 'static) {
         let (røtter, stopp) = (self.røtter(), self.stopp());
+        let (prosjekter, kjører) = (self.prosjekter.clone(), self.kjører.clone());
         let hjem = PathBuf::from(env::var("HOME").unwrap_or_default());
-        thread::spawn(move || les_mapper(&røtter, &hjem, &stopp, send));
+        thread::spawn(move || {
+            let brukt = samtaler::mapper(&prosjekter).into_iter().filter(|m| !skjult(m)).collect();
+            send(Funn::Mapper(brukt, false));
+            if stopp.load(Ordering::Relaxed) {
+                return;
+            }
+            send(Funn::Samtaler(les_samtaler(&prosjekter, &kjører)));
+            les_mapper(&røtter, &hjem, &stopp, |mapper, ferdig| send(Funn::Mapper(mapper, ferdig)));
+        });
+    }
+
+    pub fn ta_imot(&mut self, funn: Funn) {
+        match funn {
+            Funn::Mapper(mapper, ferdig) => self.legg_til(mapper, ferdig),
+            Funn::Samtaler(samtaler) => {
+                self.samtaler = samtaler;
+                self.søker_samtaler = false;
+                if self.fortsett {
+                    self.finn_treff();
+                }
+            }
+        }
+    }
+
+    /// Det som vises, er ikke lest ferdig.
+    pub fn søker(&self) -> bool {
+        if self.fortsett { self.søker_samtaler } else { self.søker_mapper }
     }
 
     /// Settes når velgeren lukkes, så lesingen av mappene stopper.
@@ -202,7 +228,7 @@ impl Velger {
 
     /// Mappene kommer etter at velgeren er åpnet, så den du har valgt, blir
     /// stående valgt.
-    pub fn legg_til(&mut self, mapper: Vec<PathBuf>, ferdig: bool) {
+    fn legg_til(&mut self, mapper: Vec<PathBuf>, ferdig: bool) {
         let valgt = self.valgt().map(|k| k.mappe.clone());
         let fra = self.mapper.len();
         for mappe in mapper {
@@ -210,7 +236,7 @@ impl Velger {
                 self.mapper.push(Kandidat { vis: med_tilde(&mappe), mappe, samtale: None, alder: None });
             }
         }
-        self.søker &= !ferdig;
+        self.søker_mapper &= !ferdig;
         if self.fortsett || self.felt.søk.is_empty() {
             return;
         }
@@ -276,9 +302,26 @@ impl Drop for Velger {
     }
 }
 
+fn les_samtaler(prosjekter: &Path, kjører: &HashSet<String>) -> Vec<Kandidat> {
+    let nå = SystemTime::now();
+    samtaler::siste(prosjekter, SAMTALER, kjører)
+        .into_iter()
+        .map(|s| Kandidat {
+            vis: format!("{}  {}", mappenavn(&s.mappe), s.tittel),
+            alder: Some(varighet(nå.duration_since(s.endret).unwrap_or_default().as_millis() as u64)),
+            samtale: Some(s.id),
+            mappe: s.mappe,
+        })
+        .collect()
+}
+
 /// Verdien av `NERDR_MAPPER`, eller standarden når den ikke er satt.
 pub fn mapper() -> String {
-    env::var(MAPPER_VARIABEL).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| STANDARD_MAPPER.into())
+    mapper_fra(env::var(MAPPER_VARIABEL).ok())
+}
+
+pub fn mapper_fra(verdi: Option<String>) -> String {
+    verdi.filter(|v| !v.trim().is_empty()).unwrap_or_else(|| STANDARD_MAPPER.into())
 }
 
 /// Stier som ikke er absolutte, regnes fra `hjem`, med eller uten `~/` foran.

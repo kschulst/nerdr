@@ -25,7 +25,7 @@ impl TerminalView {
         }
         // Typing goes to the search, not through the platform's text input.
         if self.picker.is_some() {
-            self.picker_key(k, window);
+            self.picker_key(k, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -119,7 +119,7 @@ impl TerminalView {
             "down" => Some(at.map_or(0, |i| i + 1)),
             "t" => {
                 if let Some(c) = at.map(|i| &self.terminals[i]) {
-                    self.start_shell(c.folder.display().to_string(), Some(c.session.clone()), window);
+                    self.start_shell(c.folder.display().to_string(), Some(c.session.clone()), window, cx);
                 }
                 None
             }
@@ -140,10 +140,14 @@ impl TerminalView {
 
     /// Left out of the README until the diff is part of the app.
     fn open_differ(&mut self, folder: &std::path::Path) {
-        let Some(name) = std::env::var_os("NERDR_DIFF").filter(|s| !s.is_empty()) else { return };
-        let Some(differ) = find_differ(&name, &std::env::var_os("PATH").unwrap_or_default()) else { return };
+        let env = crate::shell_env::vars();
+        let Some(name) = env.get("NERDR_DIFF").filter(|s| !s.is_empty()) else { return };
+        let path = env.get("PATH").map_or("", String::as_str);
+        let Some(differ) = find_differ(name.as_ref(), path.as_ref()) else { return };
         let child = std::process::Command::new(differ)
             .arg(folder)
+            .env_clear()
+            .envs(&env)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -153,11 +157,11 @@ impl TerminalView {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }
-            Err(e) => self.error = Some(format!("Could not start {}: {e}", name.to_string_lossy())),
+            Err(e) => self.error = Some(format!("Could not start {name}: {e}")),
         }
     }
 
-    pub(super) fn picker_key(&mut self, k: &gpui::Keystroke, window: &mut Window) {
+    pub(super) fn picker_key(&mut self, k: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &mut self.picker else { return };
         let ctrl = k.modifiers.control;
         let side = picker::ROWS as isize;
@@ -182,7 +186,7 @@ impl TerminalView {
             Søketast::Lukk => self.picker = None,
             Søketast::Velg => {
                 let i = p.felt.valgt;
-                self.pick(i, window);
+                self.pick(i, window, cx);
             }
             Søketast::Bytt => p.bytt(),
             Søketast::Endret => p.finn_treff(),

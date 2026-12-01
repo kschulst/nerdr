@@ -18,7 +18,6 @@ mod tegn;
 mod innstillinger;
 mod utseende;
 
-use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -42,8 +41,8 @@ use ratatui::crossterm::execute;
 enum Hendelse {
     Kjerne(Melding),
     Term(Event),
-    /// Mappene til mappevelgeren, lest i en egen tråd, og om de er de siste.
-    Mapper(Arc<AtomicBool>, Vec<PathBuf>, bool),
+    /// Det velgeren har lest i en egen tråd.
+    Velger(Arc<AtomicBool>, nerdr_kjerne::ny::Funn),
 }
 
 /// Hva svaret på et kall til kjernen gjelder, etter id-en kallet fikk.

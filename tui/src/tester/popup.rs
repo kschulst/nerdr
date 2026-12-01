@@ -15,7 +15,7 @@ fn handlinger(p: &Prøve) -> Popup {
 }
 
 fn velger() -> Popup {
-    Popup::Velger(ny::Velger::ny(false, Path::new("/finnes/ikke"), &HashSet::new()))
+    Popup::Velger(ny::Velger::ny(false, Path::new("/finnes/ikke"), &HashSet::new(), &ny::mapper()))
 }
 
 fn lukke() -> Popup {

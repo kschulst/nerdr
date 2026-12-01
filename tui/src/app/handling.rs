@@ -146,10 +146,10 @@ impl App {
     /// mappe du nettopp har laget, er med.
     pub(crate) fn åpne_velger(&mut self, fortsett: bool) {
         let kjører: HashSet<String> = self.agenter.values().filter_map(|a| a.claude()?.samtale.clone()).collect();
-        let velger = ny::Velger::ny(fortsett, &self.konfig.join("projects"), &kjører);
+        let velger = ny::Velger::ny(fortsett, &self.konfig.join("projects"), &kjører, &ny::mapper());
         let (stopp, tx) = (velger.stopp(), self.tx.clone());
-        velger.les_i_bakgrunnen(move |mapper, ferdig| {
-            let _ = tx.send(Hendelse::Mapper(stopp.clone(), mapper, ferdig));
+        velger.les_i_bakgrunnen(move |funn| {
+            let _ = tx.send(Hendelse::Velger(stopp.clone(), funn));
         });
         self.popup = Some(Popup::Velger(velger));
     }

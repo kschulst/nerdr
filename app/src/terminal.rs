@@ -15,6 +15,7 @@ use nerdr_kjerne::{ny, register, start};
 use crate::agents;
 use crate::core::{Core, Pending};
 use crate::links;
+use crate::shell_env;
 use crate::topbar;
 use crate::theme::{NERDR, Theme, mix};
 
@@ -144,20 +145,26 @@ impl TerminalView {
         view
     }
 
-    fn start(&mut self, params: StartParams, window: &Window) {
+    /// Right after the app starts, the shell's environment can take a second more.
+    fn start(&mut self, params: StartParams, window: &Window, cx: &mut Context<Self>) {
         let (cols, rows) = self.fits(window.viewport_size());
-        let params = StartParams { cols: Some(cols), rows: Some(rows), env: Some(start::miljø()), ..params };
-        self.core.call::<TerminalStart>(params, Some(Pending::Start));
+        let params = StartParams { cols: Some(cols), rows: Some(rows), ..params };
+        cx.spawn(async move |this, cx| {
+            let env = cx.background_executor().spawn(async { shell_env::vars() }).await;
+            let params = StartParams { env: Some(env), ..params };
+            let _ = this.update(cx, |view, _| view.core.call::<TerminalStart>(params, Some(Pending::Start)));
+        })
+        .detach();
     }
 
-    fn start_shell(&mut self, cwd: String, session: Option<String>, window: &Window) {
+    fn start_shell(&mut self, cwd: String, session: Option<String>, window: &Window, cx: &mut Context<Self>) {
         let params =
             StartParams { command: start::skallkommando(), cwd, labels: start::etiketter(false), session, ..StartParams::default() };
-        self.start(params, window);
+        self.start(params, window, cx);
     }
 
-    /// The folders under `NERDR_MAPPER` take seconds to read, so the picker opens at
-    /// once and gets them as they are read.
+    /// Reading the folders and conversations takes up to seconds, so the picker opens
+    /// at once and gets them as they are read.
     pub fn open_picker(&mut self, resume: bool, cx: &mut Context<Self>) {
         let konfig = nerdr_kjerne::konfigkatalog();
         let running: HashSet<String> = self
@@ -166,16 +173,17 @@ impl TerminalView {
             .filter_map(|c| register::samtale(&konfig.join("sessions"), c.claude_pid?))
             .map(|r| r.id)
             .collect();
-        let velger = ny::Velger::ny(resume, &konfig.join("projects"), &running);
+        let roots = ny::mapper_fra(shell_env::var(ny::MAPPER_VARIABEL));
+        let velger = ny::Velger::ny(resume, &konfig.join("projects"), &running, &roots);
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
-        velger.les_i_bakgrunnen(move |folders, done| {
-            let _ = tx.unbounded_send((folders, done));
+        velger.les_i_bakgrunnen(move |found| {
+            let _ = tx.unbounded_send(found);
         });
         self._picker_reader = Some(cx.spawn(async move |this, cx| {
-            while let Some((folders, done)) = rx.next().await {
+            while let Some(found) = rx.next().await {
                 let alive = this.update(cx, |view, cx| {
                     if let Some(p) = &mut view.picker {
-                        p.legg_til(folders, done);
+                        p.ta_imot(found);
                         cx.notify();
                     }
                 });
@@ -187,12 +195,12 @@ impl TerminalView {
         self.picker = Some(velger);
     }
 
-    pub fn pick(&mut self, i: usize, window: &mut Window) {
+    pub fn pick(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &mut self.picker else { return };
         p.felt.valgt = i;
         let Some((folder, conversation)) = p.valgt().map(|k| (k.mappe.clone(), k.samtale.clone())) else { return };
         self.picker = None;
-        self.start(start::claude(&folder, start::Valg { samtale: conversation.as_deref(), ..start::Valg::default() }), window);
+        self.start(start::claude(&folder, start::Valg { samtale: conversation.as_deref(), ..start::Valg::default() }), window, cx);
     }
 
     /// `None` goes back to the size the app started with.

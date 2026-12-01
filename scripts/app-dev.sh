@@ -36,11 +36,11 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# En app fra Dock får verken PATH eller funksjonene fra skalloppsettet, så den
-# startes gjennom et interaktivt login-skall, og i hjemmemappa i stedet for /.
+# Miljøet fra skalloppsettet leser appen selv, så vinduet ikke venter på det. Den
+# startes i hjemmemappa i stedet for /.
 cat > "$app/Contents/MacOS/nerdr" <<EOF
 #!/bin/sh
-exec env -u NERDR_CORE -u NERDR_CORE_SOCKET NERDR_CORE_SESSION=$kjerne "\${SHELL:-/bin/zsh}" -l -i -c 'cd ~ && exec "\$0" "\$@"' "$program" "\$@"
+cd ~ && exec env -u NERDR_CORE -u NERDR_CORE_SOCKET NERDR_CORE_SESSION=$kjerne "$program" "\$@"
 EOF
 chmod +x "$app/Contents/MacOS/nerdr"
 

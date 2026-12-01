@@ -77,7 +77,7 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                    view.pick(i, window);
+                    view.pick(i, window, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -85,8 +85,8 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
         list = list.child(row);
     }
 
-    let status: SharedString = if velger.søker && !velger.fortsett {
-        "looking for folders …".into()
+    let status: SharedString = if velger.søker() {
+        if velger.fortsett { "reading conversations …" } else { "looking for folders …" }.into()
     } else if query.is_empty() && !velger.fortsett {
         format!("Type to search {} folders", velger.antall()).into()
     } else if hits.is_empty() {

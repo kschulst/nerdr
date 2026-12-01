@@ -6,21 +6,30 @@ mod grid;
 mod keys;
 mod links;
 mod picker;
+mod shell_env;
 mod terminal;
 mod theme;
 mod topbar;
 
+use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    App, AppContext, Application, Bounds, Focusable, SharedString, TitlebarOptions, WindowBounds,
-    WindowOptions, point, px, size,
+    App, AppContext, Application, Bounds, Focusable, KeyBinding, Menu, MenuItem, SharedString, TitlebarOptions,
+    WindowBounds, WindowOptions, actions, point, px, size,
 };
+use nerdr_kjerne::kobling::Melding;
 
 use terminal::{Metrics, Target, TerminalView};
 
 const FONT: &str = "JetBrains Mono NL";
 const FALLBACK_FONT: &str = "Menlo";
 
+actions!(nerdr, [Quit]);
+
+type Link = (core::Core, UnboundedReceiver<Vec<Melding>>);
+
 fn main() {
+    warm_up_metal();
+    shell_env::read_in_background();
     let target = match std::env::args().nth(1) {
         None => Target::New,
         Some(a) if a == "-h" || a == "--help" => {
@@ -29,7 +38,7 @@ fn main() {
         }
         Some(id) => Target::Existing(id),
     };
-    let (core, messages) = match core::connect() {
+    let link = match core::connect() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("nerdr-app: {e}");
@@ -37,48 +46,90 @@ fn main() {
         }
     };
 
-    Application::new().with_assets(topbar::Icons).run(move |cx: &mut App| {
-        // `resolve_font` falls back without saying so, so the name is checked first.
-        let wanted = std::env::var("NERDR_FONT").unwrap_or_else(|_| FONT.into());
-        let family: SharedString = if cx.text_system().all_font_names().contains(&wanted) {
-            wanted.into()
-        } else {
-            eprintln!("nerdr-app: font {wanted:?} is not installed, using {FALLBACK_FONT}");
-            FALLBACK_FONT.into()
-        };
-        let bounds = Bounds::centered(None, size(px(1310.0), px(720.0)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("nerdr".into()),
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(12.0), px(12.0))),
-            }),
-            ..WindowOptions::default()
-        };
-        let mut setup = Some((core, messages, target));
-        let window = cx.open_window(options, move |window, cx| {
-            let (core, messages, target) = setup.take().expect("the window opens once");
-            let metrics = Metrics::new(family, terminal::font_size(), window);
-            cx.new(|cx| TerminalView::new(core, messages, target, metrics, window, cx))
-        });
-        let window = match window {
-            Ok(w) => w,
-            Err(e) => {
-                eprintln!("nerdr-app: could not open a window: {e}");
-                cx.quit();
-                return;
-            }
-        };
-        let _ = window.update(cx, |view, window, cx| {
-            window.focus(&view.focus_handle(cx));
-        });
-        cx.on_window_closed(|cx| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
+    let app = Application::new();
+    // The app stays when the window closes, so the Dock opens the next one at once.
+    app.on_reopen(|cx| {
+        if cx.windows().is_empty() {
+            open_window(cx, Target::New, None);
+        }
+    });
+    app.with_assets(topbar::Icons).run(move |cx: &mut App| {
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Quit nerdr", Quit)] }]);
+        if !open_window(cx, target, Some(link)) {
+            cx.quit();
+            return;
+        }
         cx.activate(true);
     });
 }
+
+fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
+    let link = match link.map_or_else(core::connect, Ok) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("nerdr-app: {e}");
+            return false;
+        }
+    };
+    let family = font_family(cx);
+    let bounds = Bounds::centered(None, size(px(1310.0), px(720.0)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("nerdr".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(12.0), px(12.0))),
+        }),
+        ..WindowOptions::default()
+    };
+    let mut setup = Some((link, target));
+    let window = cx.open_window(options, move |window, cx| {
+        let ((core, messages), target) = setup.take().expect("the window opens once");
+        let metrics = Metrics::new(family, terminal::font_size(), window);
+        cx.new(|cx| TerminalView::new(core, messages, target, metrics, window, cx))
+    });
+    let window = match window {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("nerdr-app: could not open a window: {e}");
+            return false;
+        }
+    };
+    let _ = window.update(cx, |view, window, cx| {
+        window.focus(&view.focus_handle(cx));
+    });
+    true
+}
+
+fn font_family(cx: &App) -> SharedString {
+    let wanted = std::env::var("NERDR_FONT").unwrap_or_else(|_| FONT.into());
+    // `resolve_font` falls back without saying so. Listing every font to look for the
+    // name takes tens of milliseconds at each start.
+    let text = cx.text_system();
+    let found = text.get_font_for_id(text.resolve_font(&gpui::font(wanted.clone())));
+    if found.is_some_and(|f| f.family.as_ref() == wanted) {
+        wanted.into()
+    } else {
+        eprintln!("nerdr-app: font {wanted:?} is not installed, using {FALLBACK_FONT}");
+        FALLBACK_FONT.into()
+    }
+}
+
+/// GPUI looks for the GPU when the window opens, on the main thread, and the first
+/// lookup in a process takes tens of milliseconds. Done here, it runs while GPUI starts.
+#[cfg(target_os = "macos")]
+fn warm_up_metal() {
+    #[link(name = "Metal", kind = "framework")]
+    unsafe extern "C" {
+        fn MTLCreateSystemDefaultDevice() -> *mut std::ffi::c_void;
+    }
+    // GPUI holds the same device for as long as the app runs, so it is not released.
+    let _ = std::thread::Builder::new().name("metal-warm-up".into()).spawn(|| unsafe {
+        MTLCreateSystemDefaultDevice();
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn warm_up_metal() {}

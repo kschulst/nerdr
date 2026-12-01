@@ -349,9 +349,9 @@ impl App {
                 Some(popup) => popup.lim_inn(&tekst),
                 None => self.lim_inn(&tekst),
             },
-            Hendelse::Mapper(fra, mapper, ferdig) => match &mut self.popup {
+            Hendelse::Velger(fra, funn) => match &mut self.popup {
                 Some(Popup::Velger(velger)) if velger.leser(&fra) => {
-                    velger.legg_til(mapper, ferdig);
+                    velger.ta_imot(funn);
                     true
                 }
                 _ => false,
