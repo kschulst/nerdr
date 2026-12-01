@@ -150,7 +150,7 @@ pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
         buf[(x, y)].set_symbol(tegn).set_style(stil);
     }
     if boks && v.width >= 2 {
-        buf.set_string(v.x, 0, format!("╭{}╮", "─".repeat(v.width as usize - 2)), ramme);
+        buf.set_string(v.x, 0, kant("╭", "─", "╮", v.width), ramme);
         buf.set_string(v.x, rad, "│", ramme);
         buf.set_string(v.right() - 1, rad, "│", ramme);
     }

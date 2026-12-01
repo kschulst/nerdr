@@ -138,7 +138,7 @@ pub(super) fn boks(buf: &mut Buffer, boks: Rect, tittel: &str, hint: &str) -> Re
             y if y == boks.bottom() - 1 => ("╰", "─", "╯"),
             _ => ("│", " ", "│"),
         };
-        buf.set_string(boks.x, y, format!("{v}{}{h}", fyll.repeat(bredde as usize - 2)), ramme);
+        buf.set_string(boks.x, y, kant(v, fyll, h, bredde), ramme);
     }
     // Teksten inni har ingen forgrunn selv, og ville ellers arvet den fra rammen.
     buf.set_style(boks.inner(Margin::new(1, 1)), Style::reset());
@@ -295,8 +295,7 @@ pub(super) fn menyboks(område: Rect, bredde: u16) -> Option<(Rect, usize)> {
 }
 
 pub(super) fn søkestrek(buf: &mut Buffer, boks: Rect) {
-    let strek = format!("├{}┤", "─".repeat(boks.width as usize - 2));
-    buf.set_string(boks.x, boks.y + 2, strek, AKSENT);
+    buf.set_string(boks.x, boks.y + 2, kant("├", "─", "┤", boks.width), AKSENT);
 }
 
 pub fn menyrader(app: &App) -> usize {

@@ -75,6 +75,11 @@ fn kortbredde(app: &App) -> u16 {
     liste_bredde(app) - 1
 }
 
+/// En vannrett kant `bredde` bred, med hjørnene `v` og `h` og `fyll` mellom.
+fn kant(v: &str, fyll: &str, h: &str, bredde: u16) -> String {
+    format!("{v}{}{h}", fyll.repeat(bredde as usize - 2))
+}
+
 fn tekstbredde(tekst: &str) -> u16 {
     tekst.chars().count() as u16
 }

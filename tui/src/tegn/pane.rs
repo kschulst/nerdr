@@ -20,9 +20,8 @@ pub(super) fn tegn_vinduet(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
         return;
     }
     let høyre = liste.right() - 1;
-    let strek = |b: u16| "─".repeat(b as usize - 2);
-    buf.set_string(0, 0, format!("╭{}╮", strek(liste.width)), SVAK);
-    buf.set_string(0, h - 1, format!("╰{}╯", strek(liste.width)), SVAK);
+    buf.set_string(0, 0, kant("╭", "─", "╮", liste.width), SVAK);
+    buf.set_string(0, h - 1, kant("╰", "─", "╯", liste.width), SVAK);
     for y in 1..h - 1 {
         // Strekene går gjennom luften og ut i begge kantene.
         match buf[(høyre, y)].symbol() {
@@ -36,8 +35,8 @@ pub(super) fn tegn_vinduet(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
         }
     }
     let skille = if matches!(mus, Some(Mål::Skille)) || app.drar_skille { VANLIG } else { SVAK };
-    buf.set_string(pane.x, 0, format!("╭{}╮", strek(pane.width)), SVAK);
-    buf.set_string(pane.x, h - 1, format!("╰{}╯", strek(pane.width)), SVAK);
+    buf.set_string(pane.x, 0, kant("╭", "─", "╮", pane.width), SVAK);
+    buf.set_string(pane.x, h - 1, kant("╰", "─", "╯", pane.width), SVAK);
     for y in 1..h - 1 {
         buf.set_string(pane.x, y, "│", skille);
         buf.set_string(pane.right() - 1, y, if y == FANERADER { "┤" } else { "│" }, SVAK);
