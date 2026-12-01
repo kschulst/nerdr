@@ -48,7 +48,7 @@ pub(super) fn spørsmål_boks(app: &App, område: Rect) -> Option<Rect> {
 
 /// Knappene på nederste rad inni popupen, med `true` for den som svarer ja,
 /// og tasten som gjør det samme.
-fn knapper(ja: &str) -> [(bool, String, &'static str); 2] {
+fn svarknapper(ja: &str) -> [(bool, String, &'static str); 2] {
     [(true, format!(" {ja}"), "y "), (false, " avbryt".into(), "n ")]
 }
 
@@ -56,7 +56,7 @@ pub(super) fn svar(app: &App) -> Vec<(bool, Range<u16>, u16)> {
     let (Some(boks), Some(spørsmål)) = (spørsmål_boks(app, app.skjerm), app.spørsmål()) else { return Vec::new() };
     let (mut x, y) = (boks.x + 2, boks.bottom() - 2);
     let mut ut = Vec::new();
-    for (ja, navn, tast) in knapper(spørsmål.ja) {
+    for (ja, navn, tast) in svarknapper(spørsmål.ja) {
         let bredde = (navn.chars().count() + 2 + tast.len()) as u16;
         ut.push((ja, x..x + bredde, y));
         x += bredde + 2;
@@ -74,12 +74,12 @@ pub(super) fn i_popupen(app: &App, x: u16, y: u16) -> bool {
 
 pub(super) fn tegn_spørsmål(buf: &mut Buffer, område: Rect, app: &App, spørsmål: &crate::Spørsmål, mus: Option<&Mål>) {
     let Some(plass) = spørsmål_boks(app, område) else { return };
-    let Some(ramme) = boks(buf, område, plass.width, plass.height, spørsmål.spørsmål, "") else { return };
+    let ramme = boks(buf, plass, spørsmål.spørsmål, "");
     let indre = (ramme.width - 4) as usize;
     for (i, linje) in spørsmål_tekst(spørsmål).into_iter().enumerate() {
         buf.set_stringn(ramme.x + 2, ramme.y + 1 + i as u16, linje, indre, VANLIG);
     }
-    for ((lukk, x, y), (_, navn, tast)) in svar(app).into_iter().zip(knapper(spørsmål.ja)) {
+    for ((lukk, x, y), (_, navn, tast)) in svar(app).into_iter().zip(svarknapper(spørsmål.ja)) {
         let bakgrunn = if mus == Some(&Mål::Svar(lukk)) { musestil() } else { markert() };
         let stil = if lukk { AKSENT_STERK } else { VANLIG };
         let etter = buf.set_stringn(x.start, y, format!("{navn}  "), x.len(), stil.patch(bakgrunn)).0;
@@ -87,15 +87,18 @@ pub(super) fn tegn_spørsmål(buf: &mut Buffer, område: Rect, app: &App, spørs
     }
 }
 
+fn navn_boks(område: Rect) -> Option<Rect> {
+    midt_på(område, LUKKE_BREDDE, NAVN_HØYDE)
+}
+
 pub(super) fn i_navnefeltet(app: &App, x: u16, y: u16) -> bool {
-    midt_på(app.skjerm, LUKKE_BREDDE, NAVN_HØYDE).is_some_and(|r| r.contains((x, y).into()))
+    navn_boks(app.skjerm).is_some_and(|r| r.contains((x, y).into()))
 }
 
 /// Feltet for nytt navn på sesjonen, med feilen under. Gir der markøren skal stå.
 pub(super) fn tegn_navn(buf: &mut Buffer, område: Rect, n: &Navnefelt) -> (u16, u16) {
-    let Some(boks) = boks(buf, område, LUKKE_BREDDE, NAVN_HØYDE, "nytt navn på sesjonen", "⏎ lagre · esc avbryt") else {
-        return (0, 0);
-    };
+    let Some(plass) = navn_boks(område) else { return (0, 0) };
+    let boks = boks(buf, plass, "nytt navn på sesjonen", "⏎ lagre · esc avbryt");
     let indre = (boks.width - 4) as usize;
     let (x, y) = (boks.x + 2, boks.y + 1);
     let etter = buf.set_stringn(x, y, "› ", indre, AKSENT).0;
@@ -117,9 +120,8 @@ pub(super) fn midt_på(område: Rect, bredde: u16, høyde: u16) -> Option<Rect> 
     Some(Rect::new((område.width - bredde) / 2, (område.height - høyde) / 3, bredde, høyde))
 }
 
-/// En boks med ramme midt på skjermen, med tittel øverst og hint nederst.
-pub(super) fn boks(buf: &mut Buffer, område: Rect, bredde: u16, høyde: u16, tittel: &str, hint: &str) -> Option<Rect> {
-    let boks = midt_på(område, bredde, høyde)?;
+/// En ramme på `boks`, med tittel øverst og hint nederst.
+pub(super) fn boks(buf: &mut Buffer, boks: Rect, tittel: &str, hint: &str) -> Rect {
     let bredde = boks.width;
     let ramme = AKSENT;
     buf.set_style(boks, Style::reset());
@@ -145,7 +147,7 @@ pub(super) fn boks(buf: &mut Buffer, område: Rect, bredde: u16, høyde: u16, ti
     if !hint.is_empty() {
         buf.set_stringn(boks.x + 2, boks.bottom() - 1, format!(" {hint} "), tekst, SVAK.fg(Color::Reset));
     }
-    Some(boks)
+    boks
 }
 
 pub(super) const HJELP_BREDDE: u16 = 52;
@@ -188,21 +190,14 @@ pub(super) fn tegn_hjelp(buf: &mut Buffer, område: Rect, prefiks: &str, rull: u
     let linjer = hjelp_linjer(prefiks);
     let Some((plass, maks)) = hjelp_boks(område, linjer.len()) else { return };
     let hint = if maks > 0 { "↑↓ rull · trykk en tast for å lukke" } else { "trykk en tast for å lukke" };
-    let Some(boks) = boks(buf, område, plass.width, plass.height, "nerdr", hint) else { return };
+    let boks = boks(buf, plass, "nerdr", hint);
     let rull = rull.min(maks);
     let x = boks.x + 2;
     let indre = (boks.width - 4) as usize;
     for ((tekst, stil), y) in linjer.iter().skip(rull as usize).zip(boks.y + 1..boks.bottom() - 1) {
         buf.set_stringn(x, y, tekst, indre, *stil);
     }
-    // Som pilene i lista, men i rammen, så de ikke tar en linje av teksten.
-    let pil = SVAK.fg(Color::Reset);
-    if rull > 0 {
-        buf.set_string(boks.right() - 5, boks.y, " ↑ ", pil);
-    }
-    if rull < maks {
-        buf.set_string(boks.right() - 5, boks.bottom() - 1, " ↓ ", pil);
-    }
+    piler(buf, boks, rull > 0, rull < maks);
 }
 
 /// Hvor overskriftene og valgene står i innstillingene.
@@ -264,18 +259,14 @@ pub(super) fn i_valgmenyen(app: &App, x: u16, y: u16) -> bool {
 /// ikke gjelder, er borte.
 pub(super) fn tegn_utseende(buf: &mut Buffer, område: Rect, u: &Utseende, valgt: Akse, mus: Option<&Mål>) {
     let Some(meny) = valgmeny(område, u) else { return };
-    let (b, h) = (meny.boks.width, meny.boks.height);
-    let Some(ramme) = boks(buf, område, b, h, "innstillinger", "↑↓ velg · ←→ endre · klikk · esc lukk") else { return };
+    let ramme = boks(buf, meny.boks, "innstillinger", "↑↓ velg · ←→ endre · klikk · esc lukk");
     let (x, bunn) = (ramme.x + 2, ramme.bottom() - 1);
     let indre = (ramme.width - 4) as usize;
     for (y, tittel) in meny.overskrifter.into_iter().filter(|(y, _)| *y < bunn) {
         buf.set_string(x, y, tittel, STERK);
     }
     for (akse, y, kolonner) in meny.rader.into_iter().filter(|r| r.1 < bunn) {
-        if akse == valgt {
-            buf.set_style(Rect::new(ramme.x + 1, y, ramme.width - 2, 1), markert());
-            buf.set_string(ramme.x + 1, y, "▎", VANLIG);
-        }
+        menyrad(buf, ramme, y, akse == valgt, false);
         buf.set_string(x, y, akse.i_menyen(), if akse == valgt { STERK } else { SVAK });
         buf.set_string(x + NØKKEL_BREDDE, y, "│", SVAK);
         for (i, (r, verdi)) in kolonner.into_iter().zip(akse.verdier()).enumerate() {
@@ -344,15 +335,45 @@ pub(super) fn i_menyboks(app: &App, x: u16, y: u16) -> bool {
     åpen_meny(app).is_some_and(|(boks, ..)| boks.contains((x, y).into()))
 }
 
-/// Pilene i rammen når det er flere treff over eller under.
-pub(super) fn menypiler(buf: &mut Buffer, boks: Rect, fra: usize, rader: usize, antall: usize) {
+/// Som pilene i lista, men i rammen, så de ikke tar en linje av teksten.
+fn piler(buf: &mut Buffer, boks: Rect, opp: bool, ned: bool) {
     let pil = SVAK.fg(Color::Reset);
-    if fra > 0 {
+    if opp {
         buf.set_string(boks.right() - 5, boks.y, " ↑ ", pil);
     }
-    if fra + rader < antall {
+    if ned {
         buf.set_string(boks.right() - 5, boks.bottom() - 1, " ↓ ", pil);
     }
+}
+
+/// Pilene i rammen når det er flere treff over eller under.
+fn menypiler(buf: &mut Buffer, boks: Rect, fra: usize, rader: usize, antall: usize) {
+    piler(buf, boks, fra > 0, fra + rader < antall);
+}
+
+/// Teksten med høyrekanten to tegn inn fra rammen.
+fn høyrestilt(buf: &mut Buffer, boks: Rect, y: u16, tekst: &str, stil: Style) {
+    buf.set_string(boks.right() - 2 - tekst.chars().count() as u16, y, tekst, stil);
+}
+
+/// Rammen med søkefeltet og streken under det, for handlingene og velgeren.
+/// Gir boksen og hvor mange treff den har plass til.
+fn søkemeny(buf: &mut Buffer, område: Rect, bredde: u16, tittel: &str, hint: &str) -> Option<(Rect, usize)> {
+    let (plass, rader) = menyboks(område, bredde)?;
+    let ramme = boks(buf, plass, tittel, hint);
+    søkestrek(buf, ramme);
+    Some((ramme, rader))
+}
+
+/// Søkefeltet øverst i menyen, med `antall` til høyre. Gir der markøren skal stå.
+fn søkefelt(buf: &mut Buffer, boks: Rect, prompt: &str, søk: &str, antall: &str) -> (u16, u16) {
+    let indre = (boks.width - 4) as usize;
+    let y = boks.y + 1;
+    let etter = buf.set_stringn(boks.x + 2, y, prompt, indre, AKSENT).0;
+    let søk = kutt(søk, indre.saturating_sub(prompt.chars().count() + 8));
+    let markør = buf.set_stringn(etter, y, søk, indre, VANLIG).0;
+    høyrestilt(buf, boks, y, antall, SVAK);
+    (markør, y)
 }
 
 /// Bakgrunnen til treff nummer `i`: markert når den er valgt, og en tone
@@ -370,18 +391,14 @@ pub(super) fn menyrad(buf: &mut Buffer, boks: Rect, y: u16, valgt: bool, pekt: b
 /// Handlingene midt på skjermen, med tasten til høyre. Gir der markøren
 /// skal stå i søkefeltet.
 pub(super) fn tegn_handlinger(buf: &mut Buffer, område: Rect, handlinger: &Handlinger, mus: Option<&Mål>) -> (u16, u16) {
-    let Some((plass, linjer)) = menyboks(område, HANDLINGER_BREDDE) else { return (0, 0) };
-    let Some(boks) = boks(buf, område, plass.width, plass.height, "handlinger", "⏎ kjør · klikk · esc lukk") else {
+    let Some((boks, linjer)) = søkemeny(buf, område, HANDLINGER_BREDDE, "handlinger", "⏎ kjør · klikk · esc lukk") else {
         return (0, 0);
     };
-    søkestrek(buf, boks);
     let indre = (boks.width - 4) as usize;
     let treff = handlinger.treff();
-    let (x, y) = (boks.x + 2, boks.y + 1);
-    let etter = buf.set_stringn(x, y, "› ", indre, AKSENT).0;
-    let markør = buf.set_stringn(etter, y, kutt(&handlinger.felt.søk, indre.saturating_sub(10)), indre, VANLIG).0;
+    let x = boks.x + 2;
     let antall = format!("{}/{}", treff.len(), handlinger.antall());
-    buf.set_string(boks.right() - 2 - antall.chars().count() as u16, y, antall, SVAK);
+    let markør = søkefelt(buf, boks, "› ", &handlinger.felt.søk, &antall);
 
     let fra = handlinger.felt.rull;
     for (i, (k, tegn)) in treff.iter().enumerate().skip(fra).take(linjer) {
@@ -389,7 +406,7 @@ pub(super) fn tegn_handlinger(buf: &mut Buffer, område: Rect, handlinger: &Hand
         let valgt = i == handlinger.felt.valgt;
         menyrad(buf, boks, y, valgt, mus == Some(&Mål::Rad(i)));
         let bredde = k.tast.chars().count();
-        buf.set_string(boks.right() - 2 - bredde as u16, y, &k.tast, SVAK);
+        høyrestilt(buf, boks, y, &k.tast, SVAK);
         let stil = if valgt { STERK } else { VANLIG };
         for (n, c) in kutt(&k.navn, indre.saturating_sub(bredde + 2)).chars().enumerate() {
             let stil = if tegn.contains(&n) { AKSENT } else { stil };
@@ -397,7 +414,7 @@ pub(super) fn tegn_handlinger(buf: &mut Buffer, område: Rect, handlinger: &Hand
         }
     }
     menypiler(buf, boks, fra, linjer, treff.len());
-    (markør, y)
+    markør
 }
 
 /// Mappevelgeren midt på skjermen. Gir der markøren skal stå i søkefeltet.
@@ -406,27 +423,17 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
         false => ("ny sesjon", "⏎ start · C-r hent samtale · esc avbryt"),
         true => ("hent samtale", "⏎ hent · C-r ny sesjon · esc avbryt"),
     };
-    let Some((plass, linjer)) = menyboks(område, VELGER_BREDDE) else { return (0, 0) };
-    let Some(boks) = boks(buf, område, plass.width, plass.height, tittel, hint) else {
-        return (0, 0);
-    };
-    søkestrek(buf, boks);
-    let bredde = boks.width;
-    let indre = (bredde - 4) as usize;
-
+    let Some((boks, linjer)) = søkemeny(buf, område, VELGER_BREDDE, tittel, hint) else { return (0, 0) };
+    let indre = (boks.width - 4) as usize;
     let treff = velger.treff();
     let x = boks.x + 2;
-    let y = boks.y + 1;
     let prompt = if velger.fortsett { "samtale › " } else { "mappe › " };
-    let søk = kutt(velger.søk(), indre.saturating_sub(prompt.chars().count() + 8));
-    let etter = buf.set_stringn(x, y, prompt, indre, AKSENT).0;
-    let markør = buf.set_stringn(etter, y, &søk, indre, VANLIG).0;
     let søker = if velger.søker && !velger.fortsett { " …" } else { "" };
-    let antall = match søk.is_empty() && !velger.fortsett {
+    let antall = match velger.søk().is_empty() && !velger.fortsett {
         true => format!("{}{søker}", velger.antall()),
         false => format!("{}/{}{søker}", treff.len(), velger.antall()),
     };
-    buf.set_string(boks.right() - 2 - antall.chars().count() as u16, y, antall, SVAK);
+    let markør = søkefelt(buf, boks, prompt, velger.søk(), &antall);
 
     let fra = velger.felt.rull;
     for (i, t) in treff.iter().enumerate().skip(fra).take(linjer) {
@@ -438,7 +445,7 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
         let mut plass = indre;
         if let Some(alder) = &k.alder {
             let bredde = alder.chars().count();
-            buf.set_string(boks.right() - 2 - bredde as u16, y, alder, SVAK);
+            høyrestilt(buf, boks, y, alder, SVAK);
             plass = plass.saturating_sub(bredde + 2);
         }
         // Mappenavnet foran tittelen til en samtale er grått.
@@ -464,5 +471,5 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
         }
     }
     menypiler(buf, boks, fra, linjer, treff.len());
-    (markør, y)
+    markør
 }
