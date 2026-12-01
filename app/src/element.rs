@@ -8,7 +8,7 @@ use gpui::{
 use nerdr_core_protocol::screen::CursorShape;
 
 use crate::glyphs::{Corner, Glyph};
-use crate::terminal::{Frame, TerminalView, snap};
+use crate::terminal::{Frame, TerminalView};
 
 pub struct TerminalElement {
     view: Entity<TerminalView>,
@@ -259,4 +259,8 @@ impl InputHandler for Ime {
     fn apple_press_and_hold_enabled(&mut self) -> bool {
         false
     }
+}
+
+fn snap(v: Pixels, scale: f32) -> Pixels {
+    px((f32::from(v) * scale).round() / scale)
 }

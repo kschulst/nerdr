@@ -44,8 +44,12 @@ Bredden på lista endres ved å dra i kanten. Krysset på kortet stopper termina
   rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
-- `terminal.rs`: `TerminalView`, som holder skjermen, sender input og bygger det som
-  skal tegnes, rad for rad med cache.
+- `terminal.rs`: `TerminalView`, som holder skjermen, lista og tilkoblingen. Resten av
+  metodene ligger i `terminal/`:
+  - `paint.rs`: fontmålene og det som skal tegnes, rad for rad med cache.
+  - `input.rs`: taster, utklipp og mus på vei til kjernen.
+  - `messages.rs`: meldingene fra kjernen og listen de oppdaterer.
+  - `render.rs`: visningen, også uten terminal.
 - `element.rs`: tegningen (bakgrunner, rammetegn, tekst, markør) og IME.
 - `grid.rs`: deler en rad i biter som formes hver for seg på riktig kolonne.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
