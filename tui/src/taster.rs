@@ -182,7 +182,7 @@ mod tester {
     }
 
     fn tast(key: &str, mods: &[&str]) -> Option<Value> {
-        Some(json!({ "type": "key", "key": key, "mods": mods, "action": "press", "text": null, "unshifted": null }))
+        Some(crate::tester::tast(key, mods))
     }
 
     #[test]

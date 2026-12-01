@@ -3,7 +3,7 @@ use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::{Process, State};
 use serde_json::json;
 
-use super::{Prøve, kjerne_terminal, sesjon_id};
+use super::{Prøve, kjerne_terminal, nerdr_claude, sesjon_id};
 use crate::Fokus;
 use crate::agent::Agent;
 use crate::popup::Popup;
@@ -131,9 +131,7 @@ fn nytt_navn_finnes_bak_kolon() {
 #[test]
 fn en_som_starter_viser_tittelen_og_starter_ikke_for_alltid() {
     let mut p = Prøve::ny();
-    let mut t = kjerne_terminal("t1");
-    t.labels.insert("nerdr.startet".into(), "1".into());
-    t.labels.insert("nerdr.claude".into(), "1".into());
+    let mut t = nerdr_claude("t1");
     t.title = "✳ Fiks testene".into();
     p.start_terminal(t);
     let skjerm = p.skjerm();

@@ -3,19 +3,11 @@ use std::collections::HashSet;
 use nerdr_core_protocol::terminal::{Process, State};
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 
-use super::{Prøve, kjerne_terminal, status, stoppes};
+use super::{Prøve, nerdr_claude, status, stoppes, to_claude};
 use crate::popup::Popup;
 use crate::utseende::Akse;
 use crate::Fokus;
 use crate::tegn::{self, Mål};
-
-/// `t1` er klar og `t2` jobber.
-fn to_claude() -> Prøve {
-    let mut p = Prøve::ny();
-    p.claude("t1", State::Idle);
-    p.claude("t2", State::Working);
-    p
-}
 
 fn valgt(p: &Prøve) -> Option<&str> {
     p.app.valgt.as_ref().map(|v| v.id.as_str())
@@ -23,7 +15,7 @@ fn valgt(p: &Prøve) -> Option<&str> {
 
 #[test]
 fn et_klikk_på_et_kort_går_inn_i_claude_en() {
-    let mut p = to_claude();
+    let mut p = to_claude(State::Idle, State::Working);
     // Navnet på sesjonen står også over fanene.
     let (x, y) = p.finn("│ t1");
     p.klikk(x, y);
@@ -37,7 +29,7 @@ fn et_klikk_på_et_kort_går_inn_i_claude_en() {
 
 #[test]
 fn et_klikk_på_kryssen_som_tegnes_under_musen_spør_om_å_lukke_den() {
-    let mut p = to_claude();
+    let mut p = to_claude(State::Idle, State::Working);
     let (x, y) = p.finn("t2");
     p.mus(MouseEventKind::Moved, x, y);
     // Kortet starter raden over navnet, og fanen har sin egen ×.
@@ -49,7 +41,7 @@ fn et_klikk_på_kryssen_som_tegnes_under_musen_spør_om_å_lukke_den() {
 
 #[test]
 fn ny_sesjon_åpner_velgeren() {
-    let mut p = to_claude();
+    let mut p = to_claude(State::Idle, State::Working);
     let (x, y) = p.finn("ny sesjon");
     p.klikk(x, y);
     assert!(matches!(p.app.popup, Some(Popup::Velger(_))));
@@ -57,7 +49,7 @@ fn ny_sesjon_åpner_velgeren() {
 
 #[test]
 fn sorteringen_bytter_orden() {
-    let mut p = to_claude();
+    let mut p = to_claude(State::Idle, State::Working);
     let før = p.app.utseende.indeks(Akse::Orden);
     let (x, y) = p.finn("prioritert");
     p.klikk(x, y);
@@ -66,7 +58,7 @@ fn sorteringen_bytter_orden() {
 
 #[test]
 fn fanen_viser_programmet_og_midtknappen_spør_om_å_lukke() {
-    let mut p = to_claude();
+    let mut p = to_claude(State::Idle, State::Working);
     p.tast("Enter");
     p.endre("t1", |t| t.foreground = Some(Process { pid: 5, name: "claude".into() }));
     p.varsel("events.foreground", serde_json::json!({ "id": "t1", "foreground": Process { pid: 5, name: "claude".into() } }));
@@ -77,7 +69,7 @@ fn fanen_viser_programmet_og_midtknappen_spør_om_å_lukke() {
 
 #[test]
 fn et_klikk_inni_en_popup_lar_den_stå_og_utenfor_lukker_den() {
-    let mut p = to_claude();
+    let mut p = to_claude(State::Idle, State::Working);
     p.app.popup = Some(Popup::Utseende(Akse::Kortdesign));
     let (x, y) = p.finn("innstillinger");
     p.klikk(x, y);
@@ -90,10 +82,8 @@ fn et_klikk_inni_en_popup_lar_den_stå_og_utenfor_lukker_den() {
 fn en_fane_som_ikke_får_plass_kan_ikke_treffes() {
     let mut p = Prøve::ny();
     for i in 1..=8 {
-        let mut t = kjerne_terminal(&format!("t{i}"));
+        let mut t = nerdr_claude(&format!("t{i}"));
         t.session = "s-samme".into();
-        t.labels.insert("nerdr.startet".into(), "1".into());
-        t.labels.insert("nerdr.claude".into(), "1".into());
         t.status = Some(status(State::Idle, 1));
         t.foreground = Some(Process { pid: 50 + i, name: format!("vindu-{i}-xxxxxxxxxxxxx") });
         p.start_terminal(t);
@@ -123,7 +113,7 @@ fn hjulet_ruller_lista_også_over_ny_sesjon() {
 
 #[test]
 fn et_klikk_på_pluss_starter_et_skall_i_sesjonen() {
-    let mut p = to_claude();
+    let mut p = to_claude(State::Idle, State::Working);
     p.tast("Enter");
     p.kalt();
     let (x, y) = p.finn(" + ");

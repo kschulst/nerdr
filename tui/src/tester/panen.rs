@@ -109,7 +109,7 @@ mod input {
 
     use crate::Fokus;
     use crate::popup::Popup;
-    use crate::tester::Prøve;
+    use crate::tester::{Prøve, tast};
 
     /// En Claude, og tastene går dit.
     fn i_panen() -> Prøve {
@@ -123,10 +123,6 @@ mod input {
 
     fn text(t: &str) -> Value {
         json!({ "type": "text", "text": t })
-    }
-
-    fn tast(key: &str, mods: &[&str]) -> Value {
-        json!({ "type": "key", "key": key, "mods": mods, "action": "press", "text": null, "unshifted": null })
     }
 
     fn skjerm_med(p: &mut Prøve, cols: u16, rows: u16, modes: Value) {

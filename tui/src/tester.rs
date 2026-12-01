@@ -92,6 +92,21 @@ pub fn kjerne_terminal(id: &str) -> kjernen::Terminal {
     }
 }
 
+/// En terminal nerdr har startet for en Claude, uten status.
+pub fn nerdr_claude(id: &str) -> kjernen::Terminal {
+    let mut t = kjerne_terminal(id);
+    t.labels = BTreeMap::from([(STARTET.into(), "1".into()), (CLAUDE.into(), "1".into())]);
+    t
+}
+
+/// To Claude-er i hver sin sesjon, `t1` og `t2`.
+pub fn to_claude(første: State, andre: State) -> Prøve {
+    let mut p = Prøve::ny();
+    p.claude("t1", første);
+    p.claude("t2", andre);
+    p
+}
+
 pub fn terminal(id: &str) -> Terminal {
     terminaler::fra_kjernen(&kjerne_terminal(id), &[])
 }
@@ -99,6 +114,11 @@ pub fn terminal(id: &str) -> Terminal {
 /// Id-en `Prøve::start` gir sesjonen med navnet.
 pub fn sesjon_id(navn: &str) -> String {
     format!("s-{navn}")
+}
+
+/// Tasten slik kjernen får den fra en tast som er trykket.
+pub fn tast(key: &str, mods: &[&str]) -> Value {
+    json!({ "type": "key", "key": key, "mods": mods, "action": "press", "text": null, "unshifted": null })
 }
 
 pub fn status(state: State, changed: u64) -> Status {
@@ -168,9 +188,8 @@ impl Prøve {
     /// `events.started` for en terminal nerdr har startet i sesjonen med
     /// navnet: uten status, med etikettene `nerdr.startet` og `nerdr.claude`.
     pub fn start(&mut self, id: &str, sesjon: &str) {
-        let mut t = kjerne_terminal(id);
+        let mut t = nerdr_claude(id);
         t.session = sesjon_id(sesjon);
-        t.labels = BTreeMap::from([(STARTET.into(), "1".into()), (CLAUDE.into(), "1".into())]);
         self.start_i_sesjon(t, sesjon);
     }
 

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use nerdr_core_protocol::terminal::{Process, State};
 use serde_json::json;
 
-use super::{Prøve, kjerne_terminal, sesjon_id, status};
+use super::{Prøve, nerdr_claude, sesjon_id, status};
 use crate::Fokus;
 use crate::agent::Agent;
 
@@ -36,10 +36,8 @@ fn started_før_svaret_på_start_gir_én_terminal_og_går_inn_i_den() {
 fn svaret_på_start_før_started_gir_også_én_terminal() {
     let mut p = Prøve::ny();
     p.app.start_claude(PathBuf::from("/finnes/ikke/api"), None);
-    let mut t = kjerne_terminal("t1");
+    let mut t = nerdr_claude("t1");
     t.session = sesjon_id("api");
-    t.labels.insert("nerdr.startet".into(), "1".into());
-    t.labels.insert("nerdr.claude".into(), "1".into());
     p.svar_på("terminal.start", json!(t));
     assert!(p.app.agenter.contains_key("t1"));
     p.start_terminal(t);
