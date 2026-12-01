@@ -128,7 +128,7 @@ pub fn run(
         if t.master.is_some() && !t.exited {
             t.poll_os(&mut notify);
             let wait = t.watcher.until_due(Instant::now());
-            timeout = poll_timeout(timeout, wait.as_millis() as i32 + 1);
+            timeout = poll_timeout(timeout, wait);
         }
         if t.watching {
             match t.ticker.due(Instant::now()) {
@@ -137,10 +137,10 @@ pub fn run(
                     t.ticker.made(Instant::now());
                     // An open hold touched the ticker again, and no output will wake the loop.
                     if let Tick::Wait(d) = t.ticker.due(Instant::now()) {
-                        timeout = poll_timeout(timeout, d.as_millis() as i32 + 1);
+                        timeout = poll_timeout(timeout, d);
                     }
                 }
-                Tick::Wait(d) => timeout = poll_timeout(timeout, d.as_millis() as i32 + 1),
+                Tick::Wait(d) => timeout = poll_timeout(timeout, d),
                 Tick::Idle => {}
             }
         }
@@ -270,7 +270,8 @@ impl Terminal {
 }
 
 /// Poll's timeout is -1 for none, so the smaller of two means the smaller non-negative one.
-fn poll_timeout(current: i32, wanted: i32) -> i32 {
+fn poll_timeout(current: i32, wanted: std::time::Duration) -> i32 {
+    let wanted = wanted.as_millis() as i32 + 1;
     if current < 0 {
         wanted
     } else {

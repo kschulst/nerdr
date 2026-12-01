@@ -796,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn an_exit_is_described_the_way_the_cli_does() {
+    fn an_exit_is_described_by_code_or_signal() {
         let exited = Exit {
             code: Some(0),
             signal: None,

@@ -67,13 +67,9 @@ extern "C" fn bell(_: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
 }
 
 fn string_data(term: GhosttyTerminal, data: GhosttyTerminalData) -> String {
-    match unsafe { terminal_get::<GhosttyString>(term, data) } {
-        Some(s) if !s.ptr.is_null() => {
-            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.ptr, s.len) })
-                .into_owned()
-        }
-        _ => String::new(),
-    }
+    unsafe { terminal_get::<GhosttyString>(term, data) }
+        .and_then(|s| text(&s))
+        .unwrap_or_default()
 }
 
 extern "C" fn title_changed(term: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
@@ -377,13 +373,10 @@ impl Vt {
     }
 
     pub fn text(&self, lines: Option<u32>) -> String {
-        let text = match lines {
-            None => self.format(Some(self.active_selection())),
-            Some(_) => self.format(None),
-        };
         match lines {
-            None => text,
+            None => self.format(Some(self.active_selection())),
             Some(n) => {
+                let text = self.format(None);
                 let all: Vec<&str> = text.lines().collect();
                 all[all.len().saturating_sub(n as usize)..].join("\n")
             }

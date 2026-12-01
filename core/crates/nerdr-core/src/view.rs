@@ -61,7 +61,7 @@ fn sgr(style: &Style) -> String {
     out
 }
 
-/// Returns the columns used. Stops at the first cell that does not fit in `limit`.
+/// Returns the column the run ends at, and whether a cell that did not fit in `limit` cut it short.
 fn paint_run(out: &mut String, run: &Run, from: usize, limit: usize) -> (usize, bool) {
     let width = run.width as usize;
     let mut text = String::new();
@@ -114,13 +114,13 @@ fn paint_row(out: &mut String, y: usize, row: &Row, columns: usize) {
     }
 }
 
-/// Escape sequences that draw `rows` of `screen` (all of it when `None`) on a host of
-/// `host` columns and rows, and leave the cursor where the program has it. A host with fewer
-/// rows than the screen shows the rows that end at the cursor; columns are clipped on the right.
 pub fn top_row(screen: &Screen, host: (u16, u16)) -> usize {
     (screen.cursor.y as usize + 1).saturating_sub(host.1 as usize)
 }
 
+/// Escape sequences that draw `rows` of `screen` (all of it when `None`) on a host of
+/// `host` columns and rows, and leave the cursor where the program has it. A host with fewer
+/// rows than the screen shows the rows that end at the cursor; columns are clipped on the right.
 pub fn paint(screen: &Screen, rows: Option<&[u16]>, host: (u16, u16)) -> String {
     let (columns, lines) = (host.0 as usize, host.1 as usize);
     let top = top_row(screen, host);
@@ -156,7 +156,7 @@ pub fn paint(screen: &Screen, rows: Option<&[u16]>, host: (u16, u16)) -> String 
     let shown = cursor.visible && (cursor.x as usize) < columns && cursor_line < lines;
     let shape = match (cursor.shape, cursor.blinking) {
         (CursorShape::Block, true) => 1,
-        (CursorShape::Block | CursorShape::BlockHollow, false) | (CursorShape::BlockHollow, _) => 2,
+        (CursorShape::Block, false) | (CursorShape::BlockHollow, _) => 2,
         (CursorShape::Underline, true) => 3,
         (CursorShape::Underline, false) => 4,
         (CursorShape::Bar, true) => 5,
