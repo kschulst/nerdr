@@ -157,7 +157,6 @@ fn start(rad: &[String], x: u16) -> u16 {
 }
 
 pub struct Kopimodus {
-    pub pane: String,
     pub markør: Punkt,
     pub markering: Option<Markering>,
     /// Kolonnen `j` og `k` går til når linja er lang nok, som i vi. Etter `$`
@@ -187,7 +186,7 @@ pub enum Utfall {
 
 impl Kopimodus {
     /// Markøren starter der panen har sin, eller på siste linje med tekst.
-    pub fn ny(pane: String, innhold: &Innhold, markør: Option<(u16, u16)>) -> Kopimodus {
+    pub fn ny(innhold: &Innhold, markør: Option<(u16, u16)>) -> Kopimodus {
         let markør = match markør {
             Some((x, y)) => (innhold.bunn_topp + i64::from(y), x),
             None => {
@@ -195,7 +194,7 @@ impl Kopimodus {
                 (linje.unwrap_or(innhold.bunn()), 0)
             }
         };
-        Kopimodus { pane, markør, markering: None, kolonne: markør.1, g: false }
+        Kopimodus { markør, markering: None, kolonne: markør.1, g: false }
     }
 
     pub fn tast(&mut self, k: KeyEvent, innhold: &Innhold) -> Utfall {
@@ -283,7 +282,7 @@ impl Kopimodus {
                 m.hele_linjer = hele_linjer;
                 Some(m)
             }
-            None => Some(Markering::fra_tastene(self.pane.clone(), self.markør, hele_linjer)),
+            None => Some(Markering::fra_tastene(self.markør, hele_linjer)),
         };
     }
 }
@@ -305,7 +304,7 @@ mod tester {
 
     fn kopiert(linjer: &[&str], markør: (u16, u16), taster: &str) -> String {
         let i = innhold(linjer);
-        let mut modus = Kopimodus::ny("%1".into(), &i, Some(markør));
+        let mut modus = Kopimodus::ny(&i, Some(markør));
         trykk(&mut modus, &i, taster);
         match modus.tast(KeyEvent::from(KeyCode::Char('y')), &i) {
             Utfall::Kopier(m) => {
@@ -318,20 +317,20 @@ mod tester {
 
     #[test]
     fn starter_på_siste_linje_med_tekst_uten_markør_fra_panen() {
-        let modus = Kopimodus::ny("%1".into(), &innhold(&["en", "to", "", ""]), None);
+        let modus = Kopimodus::ny(&innhold(&["en", "to", "", ""]), None);
         assert_eq!(modus.markør, (1, 0));
     }
 
     #[test]
     fn starter_der_markøren_til_panen_står_også_når_den_er_rullet() {
         let i = Innhold::ny(|_| None, 30, 0, 5, 20, 10);
-        assert_eq!(Kopimodus::ny("%1".into(), &i, Some((4, 2))).markør, (32, 4));
+        assert_eq!(Kopimodus::ny(&i, Some((4, 2))).markør, (32, 4));
     }
 
     #[test]
     fn ord_fram_bak_og_til_slutten() {
         let i = innhold(&["hei, verden", "neste"]);
-        let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 0)));
+        let mut m = Kopimodus::ny(&i, Some((0, 0)));
         let mut etter = |taster| {
             trykk(&mut m, &i, taster);
             m.markør
@@ -348,7 +347,7 @@ mod tester {
     #[test]
     fn j_og_k_holder_kolonnen_over_kortere_linjer() {
         let i = innhold(&["en lang linje", "kort", "enda en lang linje"]);
-        let mut m = Kopimodus::ny("%1".into(), &i, Some((10, 0)));
+        let mut m = Kopimodus::ny(&i, Some((10, 0)));
         let mut etter = |taster| {
             trykk(&mut m, &i, taster);
             m.markør
@@ -362,7 +361,7 @@ mod tester {
     #[test]
     fn l_stopper_ved_siste_tegn_og_h_ved_første() {
         let i = innhold(&["abc   "]);
-        let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 0)));
+        let mut m = Kopimodus::ny(&i, Some((0, 0)));
         trykk(&mut m, &i, "llll");
         assert_eq!(m.markør, (0, 2));
         trykk(&mut m, &i, "hhhh");
@@ -372,7 +371,7 @@ mod tester {
     #[test]
     fn brede_tegn_tar_ett_steg() {
         let i = innhold(&["中文 ok"]);
-        let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 0)));
+        let mut m = Kopimodus::ny(&i, Some((0, 0)));
         trykk(&mut m, &i, "l");
         assert_eq!(m.markør, (0, 2));
         trykk(&mut m, &i, "w");
@@ -397,7 +396,7 @@ mod tester {
     #[test]
     fn esc_fjerner_markeringen_før_den_går_ut() {
         let i = innhold(&["hei"]);
-        let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 0)));
+        let mut m = Kopimodus::ny(&i, Some((0, 0)));
         trykk(&mut m, &i, "v");
         assert!(matches!(m.tast(KeyEvent::from(KeyCode::Esc), &i), Utfall::Rull(0)));
         assert!(m.markering.is_none());
@@ -408,7 +407,7 @@ mod tester {
     fn markøren_over_bildet_ruller_opp_og_gg_går_til_toppen() {
         // Ti linjer historikk og fem på skjermen, rullet helt ned.
         let i = Innhold::ny(|_| None, 10, 0, 0, 20, 5);
-        let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 0)));
+        let mut m = Kopimodus::ny(&i, Some((0, 0)));
         assert!(matches!(trykk(&mut m, &i, "k")[..], [Utfall::Rull(1)]));
         assert!(matches!(trykk(&mut m, &i, "gg")[..], [_, Utfall::Rull(10)]));
         assert_eq!(m.markør, (0, 0));
@@ -417,7 +416,7 @@ mod tester {
     #[test]
     fn halv_side_ruller_like_mye_som_markøren_flytter() {
         let i = Innhold::ny(|_| None, 10, 0, 0, 20, 6);
-        let mut m = Kopimodus::ny("%1".into(), &i, Some((0, 4)));
+        let mut m = Kopimodus::ny(&i, Some((0, 4)));
         let opp = m.tast(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL), &i);
         assert!(matches!(opp, Utfall::Rull(3)));
         assert_eq!(m.markør, (11, 0));

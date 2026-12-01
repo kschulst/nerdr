@@ -100,7 +100,7 @@ fn ny_tekst_i_bunnen_holder_visningen_i_bunnen() {
 fn å_skrive_ruller_til_bunnen_og_fjerner_markeringen() {
     let mut p = med_historikk();
     hjul(&mut p, true);
-    p.app.aktiv_pane.markering = Some(crate::markering::Markering::ny("t1".into(), (0, 0)));
+    p.app.aktiv_pane.markering = Some(crate::markering::Markering::ny((0, 0)));
     p.tast("a");
     assert_eq!(p.app.aktiv_pane.rull, 0);
     assert!(p.app.aktiv_pane.markering.is_none());

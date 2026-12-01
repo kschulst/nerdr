@@ -13,7 +13,6 @@ use nerdr_core_protocol::screen::Row;
 pub type Punkt = (i64, u16);
 
 pub struct Markering {
-    pub pane: String,
     fra: Punkt,
     til: Punkt,
     /// Knappen er fortsatt nede.
@@ -23,13 +22,13 @@ pub struct Markering {
 }
 
 impl Markering {
-    pub fn ny(pane: String, punkt: Punkt) -> Markering {
-        Markering { pane, fra: punkt, til: punkt, drar: true, hele_linjer: false }
+    pub fn ny(punkt: Punkt) -> Markering {
+        Markering { fra: punkt, til: punkt, drar: true, hele_linjer: false }
     }
 
     /// Fra kopimodus, der det ikke er noen knapp å slippe.
-    pub fn fra_tastene(pane: String, punkt: Punkt, hele_linjer: bool) -> Markering {
-        Markering { pane, fra: punkt, til: punkt, drar: false, hele_linjer }
+    pub fn fra_tastene(punkt: Punkt, hele_linjer: bool) -> Markering {
+        Markering { fra: punkt, til: punkt, drar: false, hele_linjer }
     }
 
     pub fn dra(&mut self, punkt: Punkt) {
@@ -167,7 +166,7 @@ mod tester {
 
     #[test]
     fn kolonnene_på_første_midterste_og_siste_linje() {
-        let mut m = Markering::ny("%1".into(), (5, 3));
+        let mut m = Markering::ny((5, 3));
         m.dra((7, 2));
         assert_eq!(m.kolonner(4, 10), None);
         assert_eq!(m.kolonner(5, 10), Some(3..10));
@@ -178,18 +177,18 @@ mod tester {
 
     #[test]
     fn baklengs_er_det_samme_som_forlengs() {
-        let mut m = Markering::ny("%1".into(), (7, 2));
+        let mut m = Markering::ny((7, 2));
         m.dra((5, 3));
         assert_eq!(m.kolonner(5, 10), Some(3..10));
         assert_eq!(m.kolonner(7, 10), Some(0..3));
-        let mut m = Markering::ny("%1".into(), (5, 6));
+        let mut m = Markering::ny((5, 6));
         m.dra((5, 2));
         assert_eq!(m.kolonner(5, 10), Some(2..7));
     }
 
     #[test]
     fn teksten_uten_mellomrom_på_slutten() {
-        let mut m = Markering::ny("%1".into(), (11, 2));
+        let mut m = Markering::ny((11, 2));
         m.dra((12, 4));
         let b = bilde(&["først", "en fet linje   ", "andre linje"]);
         assert_eq!(m.tekst(fra(&b, 10), 20), " fet linje\nandre");
@@ -197,7 +196,7 @@ mod tester {
 
     #[test]
     fn brede_tegn_kopieres_én_gang() {
-        let mut m = Markering::ny("%1".into(), (0, 0));
+        let mut m = Markering::ny((0, 0));
         m.dra((0, 7));
         let b = bilde(&["中文 rød"]);
         assert_eq!(m.tekst(fra(&b, 0), 20), "中文 rød");
@@ -205,7 +204,7 @@ mod tester {
 
     #[test]
     fn tomme_linjer_først_og_sist_utelates_men_ikke_innrykket() {
-        let mut m = Markering::ny("%1".into(), (0, 0));
+        let mut m = Markering::ny((0, 0));
         m.dra((4, 9));
         let b = bilde(&["", "  innrykk", "", "neste", "     "]);
         assert_eq!(m.tekst(fra(&b, 0), 10), "  innrykk\n\nneste");
@@ -213,7 +212,7 @@ mod tester {
 
     #[test]
     fn hele_linjer_fra_første_til_siste_kolonne() {
-        let mut m = Markering::fra_tastene("%1".into(), (1, 4), true);
+        let mut m = Markering::fra_tastene((1, 4), true);
         m.dra((2, 1));
         assert_eq!(m.kolonner(1, 10), Some(0..10));
         assert_eq!(m.kolonner(2, 10), Some(0..10));
@@ -223,7 +222,7 @@ mod tester {
 
     #[test]
     fn snu_bytter_ende_uten_å_endre_markeringen() {
-        let mut m = Markering::fra_tastene("%1".into(), (1, 4), false);
+        let mut m = Markering::fra_tastene((1, 4), false);
         m.dra((3, 2));
         assert_eq!(m.snu(), (1, 4));
         assert_eq!(m.kolonner(1, 10), Some(4..10));
@@ -238,7 +237,7 @@ mod tester {
 
     #[test]
     fn linjer_utenfor_bildet_utelates() {
-        let mut m = Markering::ny("%1".into(), (-1, 0));
+        let mut m = Markering::ny((-1, 0));
         m.dra((0, 2));
         let b = bilde(&["abc"]);
         assert_eq!(m.tekst(fra(&b, 0), 10), "abc");
@@ -248,7 +247,7 @@ mod tester {
     fn rader_brutt_av_bredden_er_én_linje_i_kopien() {
         let mut b = bilde(&["en lang set", "ning", "ny linje"]);
         b[0].wrapped = true;
-        let mut m = Markering::ny("%1".into(), (0, 0));
+        let mut m = Markering::ny((0, 0));
         m.dra((2, 7));
         assert_eq!(m.tekst(fra(&b, 0), 11), "en lang setning\nny linje");
     }
@@ -257,7 +256,7 @@ mod tester {
     fn mellomrom_på_slutten_av_en_brutt_rad_er_en_del_av_teksten() {
         let mut b = bilde(&["ord  ", "mer"]);
         b[0].wrapped = true;
-        let mut m = Markering::ny("%1".into(), (0, 0));
+        let mut m = Markering::ny((0, 0));
         m.dra((1, 2));
         assert_eq!(m.tekst(fra(&b, 0), 5), "ord  mer");
     }

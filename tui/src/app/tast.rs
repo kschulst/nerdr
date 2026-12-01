@@ -181,10 +181,10 @@ impl App {
     /// Kopimodus på det som står i panen. Fra lista går du inn i panen først.
     pub(crate) fn start_kopimodus(&mut self) {
         self.bytt_fokus(Fokus::Pane);
-        let (Some(innhold), Some(pane)) = (self.innhold(), self.aktiv().map(|p| p.id.clone())) else { return };
+        let Some(innhold) = self.innhold() else { return };
         self.aktiv_pane.markering = None;
         self.kopiert = None;
-        self.aktiv_pane.kopimodus = Some(Kopimodus::ny(pane, &innhold, self.markør()));
+        self.aktiv_pane.kopimodus = Some(Kopimodus::ny(&innhold, self.markør()));
     }
 
     pub(crate) fn innhold(&self) -> Option<Innhold> {

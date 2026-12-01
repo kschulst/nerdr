@@ -88,7 +88,7 @@ impl App {
         }
         // Målet er funnet før noe endres, så kortene ikke flytter seg under klikket.
         match mål {
-            Mål::Pane(_) | Mål::Visning => self.mus_i_panen(m),
+            Mål::Pane | Mål::Visning => self.mus_i_panen(m),
             Mål::Fane(id) | Mål::LukkFane(id) if m.kind == MouseEventKind::Down(MouseButton::Middle) => {
                 self.lukk_fane(&id);
                 true
@@ -243,7 +243,7 @@ impl App {
             self.bytt_fokus(Fokus::Pane);
         }
         let inni = |r: Rect| (r.left()..r.right()).contains(&m.column) && (r.top()..r.bottom()).contains(&m.row);
-        let Some(boks) = self.bokser().into_iter().find(|b| inni(b.innhold)) else { return byttet };
+        let Some(boks) = self.boks().filter(|b| inni(b.innhold)) else { return byttet };
         if byttet {
             return true;
         }
@@ -264,7 +264,7 @@ impl App {
         }
         if m.kind == MouseEventKind::Down(MouseButton::Left) {
             let punkt = self.punkt(x, y);
-            self.aktiv_pane.markering = Some(Markering::ny(boks.pane, punkt));
+            self.aktiv_pane.markering = Some(Markering::ny(punkt));
             return true;
         }
         let tast = match m.kind {
@@ -297,8 +297,7 @@ impl App {
 
     /// Markeringen følger musen også utenfor panen, men stopper ved kanten.
     pub(crate) fn dra_markering(&mut self, m: MouseEvent) -> bool {
-        let pane = self.aktiv_pane.markering.as_ref().map(|m| m.pane.clone());
-        let Some(boks) = self.bokser().into_iter().find(|b| Some(&b.pane) == pane.as_ref()) else {
+        let Some(boks) = self.aktiv_pane.markering.as_ref().and(self.boks()) else {
             self.aktiv_pane.markering = None;
             return true;
         };

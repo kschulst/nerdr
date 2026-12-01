@@ -122,7 +122,7 @@ fn sett_markør(f: &mut Frame, markør: Option<(u16, u16)>) {
 /// Tegner alt i `buf` og gir tilbake hvor markøren skal stå.
 fn tegn_alt(buf: &mut Buffer, område: Rect, app: &App) -> Option<(u16, u16)> {
     let mut markør = None;
-    let bokser = app.bokser();
+    let boks = app.boks();
     let mus = app.under_musen();
     let flate = listeflate(app).intersection(område);
     // Uten plass til toppen og en rad kort tegnes ingenting.
@@ -143,10 +143,10 @@ fn tegn_alt(buf: &mut Buffer, område: Rect, app: &App) -> Option<(u16, u16)> {
     if vindu {
         tegn_vinduet(buf, app, mus.as_ref());
     }
-    tegn_pane(buf, app, &bokser, mus.as_ref());
+    tegn_pane(buf, app, boks.as_ref(), mus.as_ref());
     tegn_faner(buf, app, mus.as_ref());
     if vindu {
-        skjøt_strekene(buf, app, &bokser);
+        skjøt_strekene(buf, app, boks.as_ref());
     }
     tegn_hint(buf, område, app);
 
@@ -162,7 +162,7 @@ fn tegn_alt(buf: &mut Buffer, område: Rect, app: &App) -> Option<(u16, u16)> {
         }
         Some(Popup::Navn(navn)) => markør = Some(tegn_navn(buf, område, navn)),
         None => {
-            if let (Fokus::Pane, Some((x, y)), 0, Some(boks)) = (app.fokus, app.markør(), app.aktiv_pane.rull, aktiv_boks(app, &bokser)) {
+            if let (Fokus::Pane, Some((x, y)), 0, Some(boks)) = (app.fokus, app.markør(), app.aktiv_pane.rull, aktiv_boks(app)) {
                 let i = boks.innhold;
                 if x < i.width && y < i.height {
                     markør = Some((i.x + x, i.y + y));

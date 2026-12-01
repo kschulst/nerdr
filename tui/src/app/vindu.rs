@@ -140,7 +140,7 @@ impl App {
     /// annen viewer til denne leder, så nerdr trenger ikke sende den på nytt.
     pub(crate) fn synk_størrelse(&mut self) {
         let Some(id) = self.koblet() else { return };
-        let Some(boks) = self.bokser().into_iter().next() else { return };
+        let Some(boks) = self.boks() else { return };
         let (bredde, høyde) = (boks.innhold.width, boks.innhold.height);
         if bredde == 0 || høyde == 0 || self.sendt_størrelse.as_ref() == Some(&(id.clone(), (bredde, høyde))) {
             return;
@@ -152,7 +152,7 @@ impl App {
     /// Radene som vises i boksen, øverst først, også de i historikken når
     /// visningen er rullet opp.
     pub(crate) fn synlige(&self) -> Vec<Option<&Row>> {
-        let høyde = self.bokser().first().map_or(0, |b| b.innhold.height);
+        let høyde = self.boks().map_or(0, |b| b.innhold.height);
         let topp = self.topplinje();
         (topp..topp + i64::from(høyde)).map(|linje| self.rad(linje)).collect()
     }
@@ -178,7 +178,7 @@ impl App {
 
     /// Ber kjernen om radene som vises og ikke er hentet.
     pub(crate) fn hent_historikk(&mut self) {
-        let høyde = self.bokser().first().map_or(0, |b| b.innhold.height);
+        let høyde = self.boks().map_or(0, |b| b.innhold.height);
         let topp = self.topplinje();
         self.hent_rader(topp..topp + i64::from(høyde), høyde);
     }
@@ -202,7 +202,7 @@ impl App {
 
     /// Første rad av skjermen som vises.
     pub(crate) fn første_rad(&self) -> usize {
-        let høyde = self.bokser().first().map_or(0, |b| b.innhold.height);
+        let høyde = self.boks().map_or(0, |b| b.innhold.height);
         tegn::skjerm_utsnitt(&self.aktiv_pane.skjerm, høyde)
     }
 
@@ -248,16 +248,13 @@ impl App {
     }
 
     /// Boksen terminalen som vises, står i.
-    pub(crate) fn bokser(&self) -> Vec<Boks> {
-        match &self.vist {
-            Some(id) => vec![bokser::plasser(id, self.visning, self.utseende.paner)],
-            None => Vec::new(),
-        }
+    pub(crate) fn boks(&self) -> Option<Boks> {
+        self.vist.as_ref().map(|_| bokser::plasser(self.visning, self.utseende.paner))
     }
 
     /// Størrelsen en ny terminal får, så den passer i boksen.
     pub(crate) fn start_størrelse(&self) -> Option<(u16, u16)> {
-        let innhold = bokser::plasser("", self.visning, self.utseende.paner).innhold;
+        let innhold = bokser::plasser(self.visning, self.utseende.paner).innhold;
         (innhold.width > 0 && innhold.height > 0).then_some((innhold.width, innhold.height))
     }
 

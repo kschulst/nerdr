@@ -51,16 +51,16 @@ pub(super) fn rammene(app: &App) -> (Rect, Rect) {
 }
 
 /// Strekene ved kanten av visningen møter rammen og streken under fanene.
-/// Bare rutene ingen pane dekker, er strek, så innholdet i panen ikke gir
+/// Bare rutene panen ikke dekker, er strek, så innholdet i panen ikke gir
 /// skjøter.
-pub(super) fn skjøt_strekene(buf: &mut Buffer, app: &App, bokser: &[Boks]) {
+pub(super) fn skjøt_strekene(buf: &mut Buffer, app: &App, boks: Option<&Boks>) {
     let (_, r) = rammene(app);
     let v = app.visning;
     if v.width == 0 || v.height == 0 || r.height < 2 || v.y == 0 {
         return;
     }
     let strek = |buf: &Buffer, x: u16, y: u16, tegn: &[&str]| {
-        !bokser.iter().any(|b| b.innhold.contains((x, y).into())) && tegn.contains(&buf[(x, y)].symbol())
+        !boks.is_some_and(|b| b.innhold.contains((x, y).into())) && tegn.contains(&buf[(x, y)].symbol())
     };
     let loddrett = ["│", "├", "┤", "┼", "┬", "┴"];
     let vannrett = ["─", "├", "┤", "┼", "┬", "┴"];
@@ -82,7 +82,7 @@ pub(super) fn skjøt_strekene(buf: &mut Buffer, app: &App, bokser: &[Boks]) {
     }
 }
 
-pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Option<&Mål>) {
+pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, boks: Option<&Boks>, mus: Option<&Mål>) {
     let v = app.visning;
     if v.width == 0 {
         return;
@@ -102,18 +102,12 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
     }
     // Den aktive har vanlig farge når du er inne i vinduet, så du ser hvor
     // tastene går. Den under musen får det samme, fordi et klikk gjør den aktiv.
-    let aktiv = app.aktiv().map(|p| p.id.as_str()).filter(|_| app.fokus == Fokus::Pane);
-    let lyse: Vec<&Boks> = bokser
-        .iter()
-        .filter(|b| aktiv == Some(&b.pane) || matches!(mus, Some(Mål::Pane(id)) if *id == b.pane))
-        .collect();
-    for boks in bokser {
-        if app.vist.as_ref() == Some(&boks.pane) {
-            tegn_rader(buf, boks.innhold, app.synlige());
-        }
+    let lys = (app.aktiv().is_some() && app.fokus == Fokus::Pane) || matches!(mus, Some(Mål::Pane));
+    if let Some(boks) = boks {
+        tegn_rader(buf, boks.innhold, app.synlige());
         let i = boks.innhold;
         let topp = app.topplinje();
-        if let Some(markering) = app.vist_markering().filter(|m| m.pane == boks.pane) {
+        if let Some(markering) = app.vist_markering() {
             for (y, rad) in (0..i.height).zip(app.synlige()) {
                 let Some(rad) = rad else { continue };
                 let innhold = markering::innhold(rad);
@@ -123,7 +117,7 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
                 }
             }
         }
-        if let Some(kopi) = app.aktiv_pane.kopimodus.as_ref().filter(|k| k.pane == boks.pane) {
+        if let Some(kopi) = &app.aktiv_pane.kopimodus {
             let (linje, x) = kopi.markør;
             if let Ok(y) = u16::try_from(linje - topp)
                 && y < i.height
@@ -135,8 +129,10 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
                 rute.set_style(Style::new().fg(Color::Black).bg(ORANSJE));
             }
         }
+        if let Some(ramme) = boks.ramme {
+            tegn_ramme(buf, ramme, lys);
+        }
     }
-    tegn_rammer(buf, bokser, &lyse);
     let merkelapp = match () {
         _ if app.beskjed.is_some() => app.beskjed.as_ref().map(|(tekst, _)| format!(" {tekst} ")),
         _ if app.kopiert.is_some() => Some(" kopiert ".to_string()),
@@ -145,7 +141,7 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
         _ if app.aktiv_pane.rull > 0 => Some(format!(" {}/{} ", app.aktiv_pane.rull, app.historie())),
         _ => None,
     };
-    if let (Some(hvor), Some(boks)) = (merkelapp, aktiv_boks(app, bokser)) {
+    if let (Some(hvor), Some(boks)) = (merkelapp, aktiv_boks(app)) {
         let bredde = tekstbredde(&hvor);
         // På toppen av rammen, eller øverst i panen når den ikke har ramme.
         let (høyre, y) = match boks.ramme {
@@ -158,9 +154,9 @@ pub(super) fn tegn_pane(buf: &mut Buffer, app: &App, bokser: &[Boks], mus: Optio
     }
 }
 
-pub(super) fn aktiv_boks<'a>(app: &App, bokser: &'a [Boks]) -> Option<&'a Boks> {
-    let aktiv = app.aktiv()?;
-    bokser.iter().find(|b| b.pane == aktiv.id)
+pub(super) fn aktiv_boks(app: &App) -> Option<Boks> {
+    app.aktiv()?;
+    app.boks()
 }
 
 /// Første rad av `skjerm` som vises i en boks på `høyde` rader. Er skjermen
@@ -221,36 +217,23 @@ pub(super) fn rammetegn(opp: bool, ned: bool, venstre: bool, høyre: bool) -> &'
     }
 }
 
-/// Rammene rundt boksene. Naboer deler kanten, så tegnet i hver rute kommer
-/// av hvilke kanter som møtes der. En kant som hører til en lys boks, er lys.
-pub(super) fn tegn_rammer(buf: &mut Buffer, bokser: &[Boks], lyse: &[&Boks]) {
-    let rammer: Vec<(Rect, bool)> = bokser
-        .iter()
-        .filter_map(|b| Some((b.ramme?, lyse.iter().any(|l| l.pane == b.pane))))
-        .filter(|(r, _)| r.width >= 2 && r.height >= 2)
-        .collect();
-    let vannrett = |r: &Rect, y: u16, fra: u16, til: u16| (y == r.y || y + 1 == r.bottom()) && r.x <= fra && til < r.right();
-    let loddrett = |r: &Rect, x: u16, fra: u16, til: u16| (x == r.x || x + 1 == r.right()) && r.y <= fra && til < r.bottom();
-    for (r, _) in &rammer {
-        let kant = (r.x..r.right()).flat_map(|x| [(x, r.y), (x, r.bottom() - 1)]);
-        let sider = (r.y..r.bottom()).flat_map(|y| [(r.x, y), (r.right() - 1, y)]);
-        for (x, y) in kant.chain(sider) {
-            let finnes = |f: &dyn Fn(&Rect) -> bool| rammer.iter().any(|(r, _)| f(r));
-            let opp = y > 0 && finnes(&|r| loddrett(r, x, y - 1, y));
-            let ned = finnes(&|r| loddrett(r, x, y, y + 1));
-            let venstre = x > 0 && finnes(&|r| vannrett(r, y, x - 1, x));
-            let høyre = finnes(&|r| vannrett(r, y, x, x + 1));
-            let tegn = match (opp, ned, venstre, høyre) {
-                (false, true, false, true) => "╭",
-                (false, true, true, false) => "╮",
-                (true, false, false, true) => "╰",
-                (true, false, true, false) => "╯",
-                (o, n, v, h) => rammetegn(o, n, v, h),
-            };
-            let på_kanten = |r: &Rect| (r.x..r.right()).contains(&x) && (r.y..r.bottom()).contains(&y);
-            let lys = rammer.iter().any(|(r, lys)| *lys && på_kanten(r) && (vannrett(r, y, x, x) || loddrett(r, x, y, y)));
-            buf[(x, y)].set_symbol(tegn).set_style(rammestil(lys));
-        }
+/// Rammen rundt boksen, med avrundede hjørner.
+pub(super) fn tegn_ramme(buf: &mut Buffer, r: Rect, lys: bool) {
+    if r.width < 2 || r.height < 2 {
+        return;
+    }
+    let (høyre, bunn) = (r.right() - 1, r.bottom() - 1);
+    let stil = rammestil(lys);
+    for x in r.x + 1..høyre {
+        buf[(x, r.y)].set_symbol("─").set_style(stil);
+        buf[(x, bunn)].set_symbol("─").set_style(stil);
+    }
+    for y in r.y + 1..bunn {
+        buf[(r.x, y)].set_symbol("│").set_style(stil);
+        buf[(høyre, y)].set_symbol("│").set_style(stil);
+    }
+    for (x, y, tegn) in [(r.x, r.y, "╭"), (høyre, r.y, "╮"), (r.x, bunn, "╰"), (høyre, bunn, "╯")] {
+        buf[(x, y)].set_symbol(tegn).set_style(stil);
     }
 }
 

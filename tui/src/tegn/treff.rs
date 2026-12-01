@@ -28,7 +28,7 @@ pub enum Mål {
     /// `×` på fanen.
     LukkFane(String),
     /// Terminalen som vises, og som tastene går til.
-    Pane(String),
+    Pane,
     Knapp(Knapp),
     /// Knappen øverst i lista som bytter sortering.
     Sortering,
@@ -113,8 +113,8 @@ fn i_fanene(app: &App, x: u16, y: u16) -> Option<Mål> {
 
 fn i_visningen(app: &App, x: u16, y: u16) -> Mål {
     let inni = |r: Rect| (r.left()..r.right()).contains(&x) && (r.top()..r.bottom()).contains(&y);
-    match app.bokser().into_iter().find(|b| inni(b.ramme.unwrap_or(b.innhold))) {
-        Some(boks) => Mål::Pane(boks.pane),
+    match app.boks().filter(|b| inni(b.ramme.unwrap_or(b.innhold))) {
+        Some(_) => Mål::Pane,
         None => Mål::Visning,
     }
 }
