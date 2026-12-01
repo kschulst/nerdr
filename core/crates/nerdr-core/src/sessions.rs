@@ -1,3 +1,4 @@
+use crate::terminals::invalid;
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::{ErrorKind, RpcError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -163,10 +164,6 @@ fn default_name(cwd: &str) -> String {
     } else {
         name
     }
-}
-
-fn invalid(message: String) -> RpcError {
-    RpcError::new(ErrorKind::Invalid, message)
 }
 
 #[cfg(test)]

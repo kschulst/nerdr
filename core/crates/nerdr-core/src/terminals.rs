@@ -24,7 +24,7 @@ use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
 use nerdr_core_protocol::session::{RenameParams, Session, SessionListResult};
 use nerdr_core_protocol::terminal::{
     AttachParams, Exit, IdParams, LabelParams, ListResult, ReadParams, ReadResult, ResizeParams,
-    StartParams, State, Terminal, WaitParams,
+    StartParams, State, Status, Terminal, WaitParams,
 };
 use nerdr_core_protocol::{ErrorKind, RpcError};
 use std::collections::{BTreeMap, HashMap};
@@ -90,10 +90,7 @@ impl Terminals {
 
     pub fn start(&mut self, params: StartParams) -> Result<Terminal, RpcError> {
         if self.shutting_down {
-            return Err(RpcError::new(
-                ErrorKind::Invalid,
-                "the core is shutting down".to_string(),
-            ));
+            return Err(invalid("the core is shutting down".to_string()));
         }
         validate_start(&params)?;
         let (cols, rows) = start_size(params.cols, params.rows, self.last_size)?;
@@ -242,11 +239,8 @@ impl Terminals {
     pub fn resize(&mut self, conn: ConnId, params: ResizeParams) -> Result<Terminal, RpcError> {
         check_size(params.cols, params.rows)?;
         let (number, entry) = entry_mut(&mut self.entries, &params.id)?;
-        if let Some(exit) = &entry.info.exit {
-            return Err(
-                RpcError::new(ErrorKind::Exited, format!("{} has exited", params.id))
-                    .hint(format!("it exited with {exit:?}; terminal.stop removes it")),
-            );
+        if entry.info.exit.is_some() {
+            return Err(exited(&entry.info, format!("{} has exited", params.id)));
         }
         let size = (params.cols, params.rows);
         let mut change = entry.viewers.resize(conn, size).map_err(|_| {
@@ -389,10 +383,10 @@ impl Terminals {
     pub fn scrollback(&self, params: ScrollbackParams, reply: Responder) {
         if params.count > MAX_SCROLLBACK_ROWS {
             return reply.fail(
-                RpcError::new(
-                    ErrorKind::Invalid,
-                    format!("count {} is above {MAX_SCROLLBACK_ROWS}", params.count),
-                )
+                invalid(format!(
+                    "count {} is above {MAX_SCROLLBACK_ROWS}",
+                    params.count
+                ))
                 .hint(format!(
                     "ask for at most {MAX_SCROLLBACK_ROWS} rows per call"
                 )),
@@ -414,10 +408,7 @@ impl Terminals {
             Err(e) => return reply.fail(e),
         };
         if entry.info.exit.is_some() {
-            return reply.fail(
-                RpcError::new(ErrorKind::Exited, format!("{} has exited", params.id))
-                    .hint("terminal.stop removes it"),
-            );
+            return reply.fail(exited(&entry.info, format!("{} has exited", params.id)));
         }
         let change = params
             .events
@@ -441,11 +432,10 @@ impl Terminals {
                 "status needs at least one of idle, working, done, blocked, error".into(),
             ));
         }
-        let number = match self.entry(&params.id) {
-            Ok((number, _)) => number,
+        let (number, entry) = match self.entry(&params.id) {
+            Ok(found) => found,
             Err(e) => return reply.fail(e),
         };
-        let entry = &self.entries[&number];
         let after_input = entry.status_after_inputs == entry.inputs;
         if holds(&params.status, entry.info.status.as_ref()) && (after_input || !params.since_input)
         {
@@ -657,11 +647,8 @@ fn not_found(id: &str) -> RpcError {
         .hint("terminal.list shows the terminals")
 }
 
-fn same_but_time(
-    a: &nerdr_core_protocol::terminal::Status,
-    b: &nerdr_core_protocol::terminal::Status,
-) -> bool {
-    nerdr_core_protocol::terminal::Status {
+fn same_but_time(a: &Status, b: &Status) -> bool {
+    Status {
         changed: b.changed,
         ..a.clone()
     } == *b
@@ -691,6 +678,10 @@ fn exited_before(info: &Terminal, wanted: &[State]) -> RpcError {
     } else {
         format!("{} has exited and is not {}", info.id, wanted.join(" or "))
     };
+    exited(info, message)
+}
+
+fn exited(info: &Terminal, message: String) -> RpcError {
     let ended = info
         .exit
         .as_ref()
@@ -732,7 +723,7 @@ fn apply_labels(
     Ok(*labels != before)
 }
 
-fn invalid(message: String) -> RpcError {
+pub(crate) fn invalid(message: String) -> RpcError {
     RpcError::new(ErrorKind::Invalid, message)
 }
 
