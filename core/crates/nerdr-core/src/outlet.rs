@@ -1,9 +1,8 @@
+use crate::events::Line;
 use crate::hub::Outgoing;
 use crate::screen::{diff, Frame};
 use nerdr_core_protocol::methods::{NotificationType, TerminalScreen};
 use nerdr_core_protocol::rpc::JsonRpc;
-use nerdr_core_protocol::screen::ScreenParams;
-use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Write};
 use std::sync::mpsc::Sender;
@@ -86,13 +85,6 @@ impl Outlet {
     }
 }
 
-#[derive(Serialize)]
-struct Notification<'a> {
-    jsonrpc: JsonRpc,
-    method: &'static str,
-    params: &'a ScreenParams,
-}
-
 /// What this connection was last sent, per terminal, as the base for the next diff.
 pub type Sent = HashMap<u64, Arc<Frame>>;
 
@@ -111,7 +103,7 @@ pub fn flush(
         };
         let old = if full { None } else { sent.get(&id) };
         if let Some(params) = diff(&format!("t{id}"), old.map(|f| &**f), &frame) {
-            let line = Notification {
+            let line = Line {
                 jsonrpc: JsonRpc,
                 method: TerminalScreen::NAME,
                 params: &params,
@@ -127,7 +119,7 @@ pub fn flush(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nerdr_core_protocol::screen::{Row, Run, Screen, Style};
+    use nerdr_core_protocol::screen::{Row, Run, Screen, ScreenParams, Style};
     use std::sync::mpsc::{channel, Receiver};
 
     fn frame(text: &str) -> Arc<Frame> {

@@ -7,10 +7,10 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 #[derive(Serialize)]
-struct Line<'a, P: Serialize> {
-    jsonrpc: JsonRpc,
-    method: &'static str,
-    params: &'a P,
+pub(crate) struct Line<'a, P: Serialize> {
+    pub(crate) jsonrpc: JsonRpc,
+    pub(crate) method: &'static str,
+    pub(crate) params: &'a P,
 }
 
 /// The connections that asked for `events.*`.
