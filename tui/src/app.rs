@@ -91,7 +91,7 @@ pub(crate) struct App {
     pub(crate) brettet: HashSet<String>,
 
     /// Claude-en som er valgt i lista, og som vises til høyre.
-    pub(crate) valgt: Option<Terminal>,
+    pub(crate) valgt: Option<String>,
     /// Id-en til kortet piltastene står på i lista. Den byttes til først med
     /// `⏎`, så du kan bla forbi andre uten å bytte Claude.
     pub(crate) peker: Option<String>,

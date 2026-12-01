@@ -58,7 +58,7 @@ impl App {
     pub(crate) fn markert(&self) -> Option<&str> {
         match self.fokus {
             Fokus::Liste => self.peker.as_deref(),
-            Fokus::Pane => self.valgt.as_ref().map(|p| p.id.as_str()),
+            Fokus::Pane => self.valgt.as_deref(),
         }
     }
 

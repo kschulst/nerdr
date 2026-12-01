@@ -7,6 +7,11 @@ use super::{Prøve, nerdr_claude, sesjon_id, status};
 use crate::Fokus;
 use crate::agent::Agent;
 
+fn valgt_sesjon(p: &Prøve) -> Option<&str> {
+    let id = p.app.valgt.as_ref()?;
+    p.app.terminaler.iter().find(|t| &t.id == id).map(|t| t.sesjon.as_str())
+}
+
 fn skjerm(id: &str, tekst: &str) -> serde_json::Value {
     json!({ "id": id, "full": true, "cols": 80, "rows": 2, "lines": [{ "y": 0, "runs": [{ "text": tekst }] }] })
 }
@@ -143,7 +148,7 @@ fn den_valgte_som_forsvinner_gir_plassen_til_neste() {
     assert_eq!(p.app.vist.as_deref(), Some("t1"));
     p.kalt();
     p.fjern("t1");
-    assert_eq!(p.app.valgt.as_ref().map(|t| t.id.as_str()), Some("t2"));
+    assert_eq!(p.app.valgt.as_deref(), Some("t2"));
     assert_eq!(
         p.kalt(),
         [
@@ -174,12 +179,12 @@ fn parentesene_hopper_over_kort_i_samme_sesjon() {
         p.app.i_rekkefølge().into_iter().map(|t| (t.id, t.sesjon)).collect();
     let første = &rekkefølge[0].1;
     let andre = rekkefølge.iter().find(|(_, s)| s != første).expect("to sesjoner");
-    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(første));
+    assert_eq!(valgt_sesjon(&p), Some(første.as_str()));
 
     p.app.bla(1);
-    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(&andre.1), "forbi alle kortene i første sesjon");
+    assert_eq!(valgt_sesjon(&p), Some(andre.1.as_str()), "forbi alle kortene i første sesjon");
     p.app.bla(1);
-    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(&andre.1), "stopper ved enden");
+    assert_eq!(valgt_sesjon(&p), Some(andre.1.as_str()), "stopper ved enden");
     p.app.bla(-1);
-    assert_eq!(p.app.valgt.as_ref().map(|t| &t.sesjon), Some(første));
+    assert_eq!(valgt_sesjon(&p), Some(første.as_str()));
 }

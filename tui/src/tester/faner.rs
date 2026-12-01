@@ -57,7 +57,7 @@ fn c_starter_et_skall_i_mappa_og_sesjonen_og_går_inn_i_det() {
     p.svar_på("terminal.start", json!(fane("t2", "a", "zsh")));
     assert_eq!(p.app.vist.as_deref(), Some("t2"));
     assert!(p.app.fokus == Fokus::Pane);
-    assert_eq!(p.app.valgt.as_ref().map(|t| t.id.as_str()), Some("t1"), "kortet er fortsatt Claude-en");
+    assert_eq!(p.app.valgt.as_deref(), Some("t1"), "kortet er fortsatt Claude-en");
     assert!(p.kalt().iter().any(|(m, k)| *m == "terminal.attach" && k["id"] == "t2"));
 }
 

@@ -19,7 +19,7 @@ impl App {
         let inne = self.fokus == Fokus::Pane;
         // Via lista, så panen du forlater, merkes som sett.
         self.bytt_fokus(Fokus::Liste);
-        let fra = self.valgt.as_ref().map(|t| t.id.clone());
+        let fra = self.valgt.clone();
         if let Some(neste) = self.sesjonsnabo(fra.as_deref(), steg) {
             self.velg(neste);
         }
@@ -230,9 +230,9 @@ impl App {
     }
 
     pub(crate) fn velg(&mut self, t: Terminal) {
-        let id = t.id.clone();
+        let id = t.id;
         self.peker = Some(id.clone());
-        self.valgt = Some(t);
+        self.valgt = Some(id.clone());
         self.liste_følger = true;
         self.vis(id);
     }
@@ -323,13 +323,16 @@ impl App {
             return;
         }
         self.låst = match fokus {
-            Fokus::Pane => self.valgt.as_ref().and_then(|t| Some((t.id.clone(), self.plass(t)?))),
+            Fokus::Pane => {
+                let t = self.valgt.as_ref().and_then(|id| self.agent_terminaler.iter().find(|t| &t.id == id));
+                t.and_then(|t| Some((t.id.clone(), self.plass(t)?)))
+            }
             Fokus::Liste => {
                 self.forlatt = self.låst.take().map(|(id, plass)| (id, plass, Instant::now()));
                 None
             }
         };
-        self.peker = self.valgt.as_ref().map(|t| t.id.clone());
+        self.peker = self.valgt.clone();
         self.liste_følger = true;
         if fokus == Fokus::Liste {
             self.aktiv_pane.kopimodus = None;
@@ -337,7 +340,7 @@ impl App {
         // Det du har sett, er ledig, så det merkes først når du går ut. Ellers
         // ville den du går inn i, blitt ledig med en gang.
         if fokus == Fokus::Liste
-            && let Some(id) = self.valgt.as_ref().map(|t| t.id.clone())
+            && let Some(id) = self.valgt.clone()
         {
             self.merk_sett(&id, nå_ms());
         }

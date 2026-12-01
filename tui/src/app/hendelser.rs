@@ -291,23 +291,19 @@ impl App {
             false => 0,
         };
 
-        let valgt = self.valgt.as_ref().and_then(|v| self.agent_terminaler.iter().find(|t| t.id == v.id));
-        match valgt.cloned() {
-            Some(t) => self.valgt = Some(t),
-            None => {
-                // Tastene du er midt i, skal ikke gå til en annen Claude.
-                self.bytt_fokus(Fokus::Liste);
-                match self.i_rekkefølge().first().cloned() {
-                    Some(t) => self.velg(t),
-                    None => {
-                        self.valgt = None;
-                        self.vis_ingen();
-                    }
+        if !self.valgt.as_ref().is_some_and(|id| self.agent_terminaler.iter().any(|t| &t.id == id)) {
+            // Tastene du er midt i, skal ikke gå til en annen Claude.
+            self.bytt_fokus(Fokus::Liste);
+            match self.i_rekkefølge().first().cloned() {
+                Some(t) => self.velg(t),
+                None => {
+                    self.valgt = None;
+                    self.vis_ingen();
                 }
             }
         }
         if !self.peker.as_ref().is_some_and(|id| self.agent_terminaler.iter().any(|t| &t.id == id)) {
-            self.peker = self.valgt.as_ref().map(|t| t.id.clone());
+            self.peker = self.valgt.clone();
         }
         let ny = self.gå_inn_i.as_ref().and_then(|id| self.agent_terminaler.iter().find(|t| &t.id == id));
         if let Some(t) = ny.cloned() {

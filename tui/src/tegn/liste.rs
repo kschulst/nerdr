@@ -179,7 +179,7 @@ pub(super) fn på_egen_rad(app: &App) -> bool {
 }
 
 pub(super) fn er_valgt(app: &App, pane: &Terminal) -> bool {
-    app.valgt.as_ref().is_some_and(|v| v.id == pane.id)
+    app.valgt.as_ref() == Some(&pane.id)
 }
 
 /// En Claude i lista: oppgaven som tittel, med hvor lenge den har ventet,

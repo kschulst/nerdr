@@ -10,7 +10,7 @@ use crate::Fokus;
 use crate::tegn::{self, Mål};
 
 fn valgt(p: &Prøve) -> Option<&str> {
-    p.app.valgt.as_ref().map(|v| v.id.as_str())
+    p.app.valgt.as_deref()
 }
 
 #[test]
