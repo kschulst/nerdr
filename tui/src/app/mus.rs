@@ -220,11 +220,7 @@ impl App {
                 }
                 // Et klikk utenfor popupen avbryter, som en tast som ikke er y.
                 match mål {
-                    Some(Mål::Svar(true)) => {
-                        if let Some(Popup::Spør(spørsmål)) = self.popup.take() {
-                            self.svar_ja(spørsmål.svar);
-                        }
-                    }
+                    Some(Mål::Svar(true)) => self.svar_spørsmål(true),
                     Some(Mål::Popup) => {}
                     _ => self.popup = None,
                 }
@@ -254,11 +250,8 @@ impl App {
             // Kjernen avviser hele kallet for en rute utenfor skjermen, og
             // boksen kan være større enn terminalen.
             let rad = y as usize + self.første_rad();
-            if x < self.aktiv_pane.skjerm.cols
-                && rad < self.aktiv_pane.skjerm.rows.len()
-                && let Some(e) = taster::mus(&m, x, rad as u16)
-            {
-                self.skriv(vec![e]);
+            if x < self.aktiv_pane.skjerm.cols && rad < self.aktiv_pane.skjerm.rows.len() {
+                self.skriv(vec![taster::mus(&m, x, rad as u16)]);
             }
             return false;
         }
@@ -281,6 +274,15 @@ impl App {
         let rull = if tast == KeyCode::Up { før.saturating_add(RULL_STEG) } else { før.saturating_sub(RULL_STEG) };
         self.rull_til(rull);
         self.aktiv_pane.rull != før
+    }
+
+    /// Lukker spørsmålet, og gjør det det spurte om hvis svaret er ja.
+    pub(crate) fn svar_spørsmål(&mut self, ja: bool) {
+        if let Some(Popup::Spør(spørsmål)) = self.popup.take()
+            && ja
+        {
+            self.svar_ja(spørsmål.svar);
+        }
     }
 
     /// Gjør det du svarte `y` på.

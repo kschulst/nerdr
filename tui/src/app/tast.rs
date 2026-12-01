@@ -63,11 +63,7 @@ impl App {
             Some(Popup::Hjelp(_)) => return self.hjelp_tast(k),
             Some(Popup::Utseende(akse)) => return self.utseende_tast(*akse, k),
             Some(Popup::Spør(_)) => {
-                if let Some(Popup::Spør(spørsmål)) = self.popup.take()
-                    && k.code == KeyCode::Char('y')
-                {
-                    self.svar_ja(spørsmål.svar);
-                }
+                self.svar_spørsmål(k.code == KeyCode::Char('y'));
                 return true;
             }
             Some(Popup::Handlinger(_) | Popup::Velger(_) | Popup::Navn(_)) => return self.søk_tast(k),

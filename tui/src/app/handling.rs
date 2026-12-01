@@ -9,7 +9,6 @@ use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 use std::{env, thread};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::time::Instant;
 use crate::{Fokus, Hendelse, Spørsmål, Svar, ny};
 use crate::handlinger::{Handling, Handlinger};
 use crate::popup::{Navnefelt, Popup, Søkefelt};
@@ -45,7 +44,7 @@ impl App {
             Fokus::Liste => self.peker.clone(),
         };
         let Some(t) = id.and_then(|id| self.terminaler.iter().find(|t| t.id == id)).cloned() else {
-            self.beskjed = Some(("ingen sesjon å gi nytt navn".into(), Instant::now()));
+            self.beskjed("ingen sesjon å gi nytt navn".into());
             return;
         };
         let mut felt = Søkefelt::default();
@@ -68,7 +67,7 @@ impl App {
 
     pub(crate) fn navnet_ble_ikke_tatt_imot(&mut self, feil: &RpcError) {
         let Some(Popup::Navn(n)) = &mut self.popup else {
-            self.beskjed = Some((format!("fikk ikke gitt sesjonen nytt navn: {}", feil.message), Instant::now()));
+            self.beskjed(format!("fikk ikke gitt sesjonen nytt navn: {}", feil.message));
             return;
         };
         n.feil = Some(match feil.data.kind {
@@ -144,7 +143,7 @@ impl App {
                 self.bytt_fokus(Fokus::Liste);
                 self.start_claude(mappe, None);
             }
-            Err(feil) => self.beskjed = Some((format!("fikk ikke laget mappa for chat: {feil}"), Instant::now())),
+            Err(feil) => self.beskjed(format!("fikk ikke laget mappa for chat: {feil}")),
         }
     }
 

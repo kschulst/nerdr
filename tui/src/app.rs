@@ -221,8 +221,12 @@ impl App {
             utseende: Some(self.utseende.tekst()),
         };
         if innstillinger::lagre(sti, &innstillinger).is_err() {
-            self.beskjed = Some(("Fikk ikke lagret innstillingene".into(), Instant::now()));
+            self.beskjed("Fikk ikke lagret innstillingene".into());
         }
+    }
+
+    pub(crate) fn beskjed(&mut self, tekst: String) {
+        self.beskjed = Some((tekst, Instant::now()));
     }
 
     /// Kjernen får fargene til terminalen før noe starter, så en Claude med

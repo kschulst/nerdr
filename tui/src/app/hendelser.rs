@@ -53,7 +53,7 @@ impl App {
                 return false;
             }
             (Err(feil), _) => {
-                self.beskjed = Some((feil.message, Instant::now()));
+                self.beskjed(feil.message);
                 return true;
             }
         };

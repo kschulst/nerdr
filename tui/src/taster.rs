@@ -153,7 +153,7 @@ pub fn inn(k: &KeyEvent) -> Option<InputEvent> {
 }
 
 /// Musen som hendelse til kjernen, med kolonnen og raden i terminalen.
-pub fn mus(m: &MouseEvent, col: u16, row: u16) -> Option<InputEvent> {
+pub fn mus(m: &MouseEvent, col: u16, row: u16) -> InputEvent {
     let knapp = |b: MouseButton| match b {
         MouseButton::Left => KjerneKnapp::Left,
         MouseButton::Right => KjerneKnapp::Right,
@@ -169,7 +169,7 @@ pub fn mus(m: &MouseEvent, col: u16, row: u16) -> Option<InputEvent> {
         MouseEventKind::ScrollLeft => (MouseAction::Press, Some(KjerneKnapp::WheelLeft)),
         MouseEventKind::ScrollRight => (MouseAction::Press, Some(KjerneKnapp::WheelRight)),
     };
-    Some(InputEvent::Mouse(KjerneMus { action, button, col, row, mods: modifikatorer(m.modifiers) }))
+    InputEvent::Mouse(KjerneMus { action, button, col, row, mods: modifikatorer(m.modifiers) })
 }
 
 #[cfg(test)]
@@ -237,7 +237,7 @@ mod tester {
     }
 
     fn mus_til(kind: MouseEventKind, modifiers: KeyModifiers) -> Value {
-        serde_json::to_value(mus(&MouseEvent { kind, column: 0, row: 0, modifiers }, 2, 1).unwrap()).unwrap()
+        serde_json::to_value(mus(&MouseEvent { kind, column: 0, row: 0, modifiers }, 2, 1)).unwrap()
     }
 
     #[test]

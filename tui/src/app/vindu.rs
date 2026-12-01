@@ -306,7 +306,7 @@ impl App {
     /// Starter et skall i mappa til terminalen som vises, i samme sesjon.
     pub(crate) fn ny_terminal(&mut self) {
         let Some(t) = self.aktiv().cloned() else {
-            self.beskjed = Some(("ingen sesjon å legge terminalen i".into(), Instant::now()));
+            self.beskjed("ingen sesjon å legge terminalen i".into());
             return;
         };
         let params = json!({
