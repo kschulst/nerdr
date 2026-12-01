@@ -123,11 +123,37 @@ impl TerminalView {
                 }
                 None
             }
+            "d" => {
+                if let Some(c) = at.map(|i| &self.terminals[i]) {
+                    let folder = c.folder.clone();
+                    self.open_differ(&folder);
+                }
+                None
+            }
             _ => key.parse::<usize>().ok().filter(|n| (1..=9).contains(n)).map(|n| n - 1),
         };
         if let Some(c) = target.and_then(|i| self.terminals.get(i)) {
             self.switch_to(c.id.clone(), window);
             cx.notify();
+        }
+    }
+
+    /// Left out of the README until the diff is part of the app.
+    fn open_differ(&mut self, folder: &std::path::Path) {
+        let Some(name) = std::env::var_os("NERDR_DIFF").filter(|s| !s.is_empty()) else { return };
+        let Some(differ) = find_differ(&name, &std::env::var_os("PATH").unwrap_or_default()) else { return };
+        let child = std::process::Command::new(differ)
+            .arg(folder)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        match child {
+            // Waited for so it does not stay a zombie until the app quits.
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+            }
+            Err(e) => self.error = Some(format!("Could not start {}: {e}", name.to_string_lossy())),
         }
     }
 
@@ -170,5 +196,33 @@ impl TerminalView {
             self.send(vec![InputEvent::Text { text: text.into() }]);
         }
         cx.notify();
+    }
+}
+
+/// A name with a slash is a path, as in the shell.
+fn find_differ(name: &std::ffi::OsStr, path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
+    let name = std::path::Path::new(name);
+    if name.components().count() > 1 {
+        return name.is_file().then(|| name.to_path_buf());
+    }
+    std::env::split_paths(path).map(|folder| folder.join(name)).find(|p| p.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_differ;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn a_name_is_looked_up_in_path_and_a_path_is_used_as_it_is() {
+        let folder = std::env::temp_dir().join(format!("nerdr-differ-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let differ = folder.join("differ");
+        assert_eq!(find_differ(OsStr::new("differ"), folder.as_os_str()), None);
+        std::fs::write(&differ, "").unwrap();
+        assert_eq!(find_differ(OsStr::new("differ"), folder.as_os_str()), Some(differ.clone()));
+        assert_eq!(find_differ(differ.as_os_str(), OsStr::new("")), Some(differ.clone()));
+        assert_eq!(find_differ(folder.join("missing").as_os_str(), folder.as_os_str()), None);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }
