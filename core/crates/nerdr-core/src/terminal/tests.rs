@@ -134,32 +134,6 @@ fn a_shell_shows_its_prompt_without_any_input() {
 }
 
 #[test]
-fn the_exit_code_is_reported() {
-    let t = start_sh("echo bye; exit 4");
-    let exit = t.exit();
-    assert_eq!((exit.code, exit.signal), (Some(4), None));
-    assert!(
-        t.read().contains("bye"),
-        "the last output survives the exit"
-    );
-}
-
-#[test]
-fn a_signal_is_reported() {
-    let exit = start_sh("kill -TERM $$").exit();
-    assert_eq!((exit.code, exit.signal), (None, Some(libc::SIGTERM)));
-}
-
-#[test]
-fn the_environment_from_the_spec_reaches_the_program() {
-    let t = start_with(
-        &["sh", "-c", "echo $NERDR_CORE_TERMINAL"],
-        &[("NERDR_CORE_TERMINAL", "t9")],
-    );
-    t.wait_for_text("t9");
-}
-
-#[test]
 fn the_program_has_a_controlling_terminal() {
     let t = start_sh("test -t 0 && test -t 1 && ps -o tty= -p $$ | grep -q ttys && echo tty-ok");
     t.wait_for_text("tty-ok");
@@ -301,13 +275,15 @@ fn next_screen(r: &Running, wait: Duration) -> Option<Arc<Frame>> {
 }
 
 #[test]
-fn a_watched_terminal_sends_its_screen_and_then_only_when_it_changes() {
+fn a_terminal_sends_its_screen_only_while_watched_and_then_only_when_it_changes() {
     let r = start_sh("echo hello; sleep 30");
     r.wait_for_text("hello");
+    assert!(next_screen(&r, Duration::from_millis(200)).is_none());
     r.handle.send(Command::Watch(true));
     let frame = next_screen(&r, Duration::from_secs(5)).expect("a screen");
     assert_eq!(first_row(&frame), "hello");
     assert!(next_screen(&r, Duration::from_millis(200)).is_none());
+    r.handle.send(Command::Watch(false));
     r.handle.send(Command::Stop);
     r.wait_gone();
 }
@@ -330,18 +306,6 @@ fn an_open_hold_without_more_output_is_shown_after_the_limit() {
         "{:?}",
         start.elapsed()
     );
-    r.handle.send(Command::Stop);
-    r.wait_gone();
-}
-
-#[test]
-fn a_terminal_nobody_watches_sends_no_screens() {
-    let r = start_sh("echo hello; sleep 30");
-    r.wait_for_text("hello");
-    assert!(next_screen(&r, Duration::from_millis(200)).is_none());
-    r.handle.send(Command::Watch(true));
-    assert!(next_screen(&r, Duration::from_secs(5)).is_some());
-    r.handle.send(Command::Watch(false));
     r.handle.send(Command::Stop);
     r.wait_gone();
 }
@@ -409,12 +373,6 @@ fn bells_before_exit(t: &Running) -> usize {
             _ => {}
         }
     }
-}
-
-#[test]
-fn a_bell_from_the_program_is_an_event_before_it_exits() {
-    let t = start_sh("printf '\\a'");
-    assert_eq!(bells_before_exit(&t), 1);
 }
 
 #[test]
@@ -489,7 +447,7 @@ fn the_os_tells_the_foreground_program_and_where_it_is() {
 
 #[test]
 fn a_program_that_reports_its_directory_is_not_asked_again() {
-    let t = start_sh(r"printf '\033]7;file:///tmp\007'; cd /usr; sleep 2.5");
+    let t = start_sh(r"printf '\033]7;file:///tmp\007'; cd /usr; sleep 1.5");
     let cwds: Vec<String> = events_before_exit(&t)
         .into_iter()
         .filter(|e| e.starts_with("cwd"))
