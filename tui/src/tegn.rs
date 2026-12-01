@@ -1,6 +1,5 @@
 //! Lista over paner til venstre og den valgte panen til høyre.
 
-
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Rect, Size};
@@ -260,6 +259,8 @@ mod tester {
         for (tekst, _) in linjer.iter().filter(|(t, _)| !t.is_empty()) {
             assert!(rader.iter().any(|rad| rad.contains(tekst.as_str())), "{tekst}");
         }
+        assert!(rader.iter().any(|r| r.contains("trykk en tast")));
+        assert!(!rader.iter().any(|r| r.contains(" ↑ ") || r.contains(" ↓ ")));
     }
 
     #[test]
@@ -282,15 +283,6 @@ mod tester {
         assert!(tekst.iter().any(|t| t.starts_with("C-a f ") && t.ends_with("ny sesjon")));
         assert!(tekst.iter().any(|t| t.starts_with("C-a ( ) ")));
         assert!(tekst.iter().any(|t| t.starts_with("C-a n p ")));
-    }
-
-    #[test]
-    fn hjelpen_som_får_plass_ruller_ikke() {
-        let (_, maks) = hjelp_boks(Rect::new(0, 0, 120, 60), hjelp_linjer("C-b").len()).unwrap();
-        assert_eq!(maks, 0);
-        let rader = tegnet_hjelp(120, 60, 0);
-        assert!(rader.iter().any(|r| r.contains("trykk en tast")));
-        assert!(!rader.iter().any(|r| r.contains(" ↑ ") || r.contains(" ↓ ")));
     }
 
     #[test]
