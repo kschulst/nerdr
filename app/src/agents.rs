@@ -9,12 +9,11 @@ use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
 
 use crate::terminal::TerminalView;
-use crate::theme::{hsla, mix};
+use crate::theme::{UI_FONT, hsla, mix};
 
 pub const WIDTH: f32 = 310.0;
 pub const MIN_WIDTH: f32 = 200.0;
 pub const MAX_WIDTH: f32 = 640.0;
-const UI_FONT: &str = ".SystemUIFont";
 
 /// What a card shows, worked out once per list instead of on every frame.
 pub struct Card {
@@ -152,7 +151,7 @@ impl Look {
         let theme = view.theme;
         let panel = view.panel();
         Look {
-            dim: hsla(mix(theme.foreground, theme.background, 0.45)),
+            dim: hsla(theme.dim()),
             panel: hsla(panel),
             surface: hsla(mix(theme.background, theme.foreground, 0.025)),
             surface_hovered: hsla(mix(theme.background, theme.foreground, 0.05)),

@@ -2,6 +2,8 @@ use gpui::{Hsla, Rgba};
 use nerdr_core_protocol::display::{Colors, Rgb};
 use nerdr_core_protocol::screen::{Color, ColorOverrides, Style};
 
+pub const UI_FONT: &str = ".SystemUIFont";
+
 pub struct Theme {
     pub foreground: Rgb,
     pub background: Rgb,
@@ -88,7 +90,15 @@ impl Theme {
         }
     }
 
-    pub fn default_fg(&self, o: &ColorOverrides, reverse: bool) -> Rgb {
+    pub fn dim(&self) -> Rgb {
+        mix(self.foreground, self.background, 0.45)
+    }
+
+    pub fn subdued(&self) -> Rgb {
+        mix(self.foreground, self.background, 0.5)
+    }
+
+    fn default_fg(&self, o: &ColorOverrides, reverse: bool) -> Rgb {
         if reverse {
             o.background.unwrap_or(self.background)
         } else {

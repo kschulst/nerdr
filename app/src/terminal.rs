@@ -29,7 +29,7 @@ use crate::grid::{self, Piece};
 use crate::keys::{self, Action};
 use crate::links;
 use crate::picker;
-use crate::theme::{NERDR, Theme, hsla, mix};
+use crate::theme::{NERDR, Theme, UI_FONT, hsla, mix};
 use crate::topbar;
 
 pub const PADDING_TOP: f32 = 8.0;
@@ -785,7 +785,7 @@ impl TerminalView {
 
 impl TerminalView {
     fn empty(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let dim = hsla(mix(self.theme.foreground, self.theme.background, 0.5));
+        let dim = hsla(self.theme.subdued());
         div()
             .id("tom")
             .size_full()
@@ -794,7 +794,7 @@ impl TerminalView {
             .items_center()
             .justify_center()
             .gap(px(14.0))
-            .font_family(".SystemUIFont")
+            .font_family(UI_FONT)
             .text_size(px(13.0))
             .text_color(dim)
             .child("Ingen sesjoner")

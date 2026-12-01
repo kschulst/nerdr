@@ -10,13 +10,12 @@ use gpui::{
 };
 
 use crate::terminal::TerminalView;
-use crate::theme::{Theme, hsla, mix};
+use crate::theme::{Theme, UI_FONT, hsla, mix};
 
 pub const HEIGHT: f32 = 38.0;
 pub const TITLE_HEIGHT: f32 = 30.0;
 /// Clears the traffic lights at `traffic_light_position` in main.rs.
 const LEFT: f32 = 82.0;
-const UI_FONT: &str = ".SystemUIFont";
 
 /// The icons are built into the binary, so the app needs no files beside it.
 pub struct Icons;
@@ -52,7 +51,7 @@ pub fn title(view: &TerminalView) -> Div {
         .font_family(UI_FONT)
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(hsla(mix(theme.foreground, theme.background, 0.45)))
+        .text_color(hsla(theme.dim()))
         .child(title_text(view))
 }
 
@@ -64,7 +63,7 @@ fn title_text(view: &TerminalView) -> Div {
 pub fn render(view: &TerminalView, side: bool, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let panel = view.panel();
-    let dim = hsla(mix(theme.foreground, theme.background, 0.5));
+    let dim = hsla(theme.subdued());
     let look = Button {
         icon: hsla(mix(theme.foreground, theme.background, 0.4)),
         bright: hsla(theme.foreground),

@@ -7,11 +7,10 @@ use gpui::{
 use nerdr_kjerne::ny::Velger;
 
 use crate::terminal::TerminalView;
-use crate::theme::{hsla, mix};
+use crate::theme::{UI_FONT, hsla, mix};
 
 const WIDTH: f32 = 620.0;
 const ROWS: usize = 12;
-const UI_FONT: &str = ".SystemUIFont";
 
 /// `tegn` are char indices into `text`; highlights take byte ranges.
 fn byte_ranges(text: &str, tegn: &[usize]) -> Vec<Range<usize>> {
@@ -21,7 +20,7 @@ fn byte_ranges(text: &str, tegn: &[usize]) -> Vec<Range<usize>> {
 
 pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
-    let dim = hsla(mix(theme.foreground, theme.background, 0.45));
+    let dim = hsla(theme.dim());
     let faint = hsla(mix(theme.foreground, theme.background, 0.8));
     let selected = hsla(mix(theme.background, theme.foreground, 0.1));
     let accent = hsla(theme.accent);
