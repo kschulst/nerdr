@@ -738,25 +738,16 @@ impl TerminalView {
         if !self.screen.modes.mouse {
             return;
         }
-        use nerdr_core_protocol::input::{Mod, MouseButton as B};
+        use nerdr_core_protocol::input::MouseButton as B;
         let button = button.and_then(|b| match b {
             MouseButton::Left => Some(B::Left),
             MouseButton::Right => Some(B::Right),
             MouseButton::Middle => Some(B::Middle),
             _ => None,
         });
-        let mut m = Vec::new();
-        if mods.shift {
-            m.push(Mod::Shift);
-        }
-        if mods.control {
-            m.push(Mod::Ctrl);
-        }
-        if mods.alt {
-            m.push(Mod::Alt);
-        }
         let (col, row) = self.cell_at(at);
-        self.send(vec![InputEvent::Mouse(MouseEvent { action, button, col, row, mods: m })]);
+        let mods = keys::mods(mods, mods.shift);
+        self.send(vec![InputEvent::Mouse(MouseEvent { action, button, col, row, mods })]);
     }
 
     fn scroll(&mut self, e: &ScrollWheelEvent) {

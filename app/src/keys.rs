@@ -1,4 +1,4 @@
-use gpui::Keystroke;
+use gpui::{Keystroke, Modifiers};
 use nerdr_core_protocol::input::{Key, KeyAction, KeyEvent, Mod};
 
 #[derive(Debug)]
@@ -9,23 +9,27 @@ pub enum Action {
     Ignore,
 }
 
+pub fn mods(m: &Modifiers, shift: bool) -> Vec<Mod> {
+    let mut mods = Vec::new();
+    if shift {
+        mods.push(Mod::Shift);
+    }
+    if m.control {
+        mods.push(Mod::Ctrl);
+    }
+    if m.alt {
+        mods.push(Mod::Alt);
+    }
+    mods
+}
+
 /// Command is handled by the app before this.
 pub fn translate(k: &Keystroke, held: bool) -> Action {
     let m = &k.modifiers;
     let send = |key: Key, shift: bool| {
-        let mut mods = Vec::new();
-        if shift {
-            mods.push(Mod::Shift);
-        }
-        if m.control {
-            mods.push(Mod::Ctrl);
-        }
-        if m.alt {
-            mods.push(Mod::Alt);
-        }
         Action::Send(KeyEvent {
             key,
-            mods,
+            mods: mods(m, shift),
             action: if held { KeyAction::Repeat } else { KeyAction::Press },
             text: None,
             unshifted: None,
