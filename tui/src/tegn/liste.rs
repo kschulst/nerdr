@@ -14,6 +14,12 @@ use crate::tekst::varighet;
 use crate::utseende::{Akse, Orden, Kortdesign};
 use super::*;
 
+/// Radene øverst i agentlista: versjonen og hjelp, og ny sesjon og
+/// sorteringen, med streken under.
+pub(super) const TOPPEN: u16 = 2;
+
+pub(super) const NY_RAD: u16 = 1;
+
 pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option<&Mål>) {
     let bredde = kortbredde(app);
 

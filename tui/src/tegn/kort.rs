@@ -168,7 +168,6 @@ fn tittel_på(i: &Info) -> &str {
 fn linje(i: &Info, slutt: u16, valgt: bool) -> Vec<Kortlinje> {
     let tid = i.tid.as_deref();
     let plass = (slutt.saturating_sub(ETTER_GLYF) as usize).saturating_sub(tid.map_or(0, |t| t.chars().count() + 2));
-    // På én linje vises mest av tittelen når den kuttes midt i et ord.
     let mut ut = vec![peker(valgt), bit(INNRYKK, glyf(i.merke), glyfstil(i.merke)), bit(ETTER_GLYF, kutt(tittel_på(i), plass), VANLIG)];
     if let Some(tid) = tid {
         ut.push(bit(slutt.saturating_sub(tekstbredde(tid)), tid, glyfstil(i.merke)));
@@ -176,9 +175,8 @@ fn linje(i: &Info, slutt: u16, valgt: bool) -> Vec<Kortlinje> {
     vec![ut]
 }
 
-/// Rammen har en tone av køens farge, og den valgte får hele
-/// fargen.
-fn rammestil(merke: Merke, valgt: bool) -> Style {
+/// Rammen har en tone av køens farge, og den valgte får hele fargen.
+fn kortramme(merke: Merke, valgt: bool) -> Style {
     match (valgt, tone(merke)) {
         (true, Some(_)) => Style::new().fg(farge(merke)),
         (false, Some(tone)) => Style::new().fg(tone),
@@ -190,7 +188,7 @@ fn rammestil(merke: Merke, valgt: bool) -> Style {
 /// Prosjektet og glyfen i toppkanten med tiden til høyre, tittelen inni og
 /// branchen under.
 fn boks(u: Utseende, i: &Info, b: u16, valgt: bool) -> Vec<Kortlinje> {
-    let ramme = rammestil(i.merke, valgt);
+    let ramme = kortramme(i.merke, valgt);
     let indre = b.saturating_sub(2 * INNRYKK) as usize;
     let glyf = (glyf(i.merke).to_string(), glyfstil(i.merke));
     let tid = i.tid.clone().map(|t| (t, glyfstil(i.merke)));
@@ -224,12 +222,12 @@ fn boks(u: Utseende, i: &Info, b: u16, valgt: bool) -> Vec<Kortlinje> {
 
 /// Øverste eller nederste kant i en boks `b` bred, med tekst til venstre og
 /// høyre i streken.
-fn kantlinje(b: u16, (v, h): (&str, &str), venstre: Vec<(String, Style)>, høyre: Vec<(String, Style)>, ramme: Style) -> Kortlinje {
+fn kantlinje(b: u16, (v, h): (&str, &str), venstre: Kanttekst, høyre: Kanttekst, ramme: Style) -> Kortlinje {
     let mut l = vec![bit(0, format!("{v}─"), ramme)];
     let mut x = 2;
     let høyre_bredde = if høyre.is_empty() { 0 } else { høyre.iter().map(|(t, _)| tekstbredde(t)).sum::<u16>() + 2 };
     let slutt = b.saturating_sub(2 + høyre_bredde);
-    let med_luft = |l: &mut Kortlinje, x: &mut u16, biter: Vec<(String, Style)>, plass: Option<u16>| {
+    let med_luft = |l: &mut Kortlinje, x: &mut u16, biter: Kanttekst, plass: Option<u16>| {
         l.push(bit(*x, " ", ramme));
         *x += 1;
         for (t, s) in biter {

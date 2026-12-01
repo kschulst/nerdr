@@ -19,12 +19,6 @@ pub(super) fn fanerad(app: &App) -> u16 {
     (app.utseende.paner != Rammer::Linjer) as u16
 }
 
-/// Radene øverst i agentlista: versjonen og hjelp, og ny sesjon og
-/// sorteringen, med streken under.
-pub(super) const TOPPEN: u16 = 2;
-
-pub(super) const NY_RAD: u16 = 1;
-
 /// Kolonnene fanene har plass i, innenfor rammen med bokser.
 pub(super) fn fanerom(app: &App) -> Range<u16> {
     let v = app.visning;
