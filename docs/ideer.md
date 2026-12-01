@@ -37,6 +37,14 @@ mot 2.1.332.
 7. **Nytt worktree fra popupen.** `claude -w <navn>` finnes, så nerdr trenger bare
    å sende flagget.
 
+8. **Oppgaven følger med når samtalen går over til noe nytt.** Kortet viser tittelen
+   Claude Code lager tidlig i samtalen, og den blir stående. Brukeren vil ikke endre
+   den selv. Claude-en kan sette etiketten `nerdr.oppgave` på terminalen sin med
+   `nerdr-core label $NERDR_CORE_TERMINAL nerdr.oppgave=…` når den skjønner at
+   oppgaven er ny, og kortet viser etiketten foran tittelen. Det krever en linje i
+   skillen eller i CLAUDE.md om når den skal gjøre det, og at begge klientene leser
+   etiketten.
+
 ## Lagt bort, og hvorfor
 
 - **Svare ja fra lista.** Dialogen har ingen y/n. Enter velger det som er markert,
