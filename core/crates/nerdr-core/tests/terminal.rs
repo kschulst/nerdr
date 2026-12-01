@@ -328,9 +328,14 @@ fn wait_for_core_exit(core: &mut Core) -> std::process::ExitStatus {
     }
 }
 
-fn stop_signals_stop_the_terminals(signal: i32, name: &str) {
+fn stop_signals_stop_the_terminals(signal: i32, name: &str, ignores_hangup: bool) {
     let mut c = core();
-    let t = c.start(&["sh", "-c", r#"trap "" HUP; echo bg=$$; exec sleep 30"#]);
+    let trap = if ignores_hangup {
+        r#"trap "" HUP; "#
+    } else {
+        ""
+    };
+    let t = c.start(&["sh", "-c", &format!("{trap}echo bg=$$; exec sleep 30")]);
     let pid = background_pid(&c.wait_for_text(&t.id, "bg="));
     unsafe { libc::kill(c.server.0.id() as i32, signal) };
     assert!(wait_for_core_exit(&mut c).success());
@@ -346,12 +351,12 @@ fn stop_signals_stop_the_terminals(signal: i32, name: &str) {
 
 #[test]
 fn sigterm_stops_the_terminals_logs_and_removes_the_socket() {
-    stop_signals_stop_the_terminals(libc::SIGTERM, "SIGTERM");
+    stop_signals_stop_the_terminals(libc::SIGTERM, "SIGTERM", true);
 }
 
 #[test]
 fn sigint_stops_the_terminals_logs_and_removes_the_socket() {
-    stop_signals_stop_the_terminals(libc::SIGINT, "SIGINT");
+    stop_signals_stop_the_terminals(libc::SIGINT, "SIGINT", false);
 }
 
 #[test]
