@@ -3,7 +3,6 @@
 //! JSON-formatet har `versjon`. Felt legges til, men endres ikke, så det som
 //! leser det, ikke slutter å virke.
 
-use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
@@ -14,6 +13,7 @@ use nerdr_core_protocol::Connection;
 use nerdr_core_protocol::session::SessionListResult;
 use nerdr_core_protocol::terminal::{ListResult, Terminal as KjerneTerminal};
 use nerdr_kjerne::kobling::forbindelse;
+use nerdr_kjerne::agent;
 use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::register::{self, Claude, Tilstand};
 use nerdr_kjerne::samtaler::Samtale;
@@ -21,7 +21,7 @@ use nerdr_kjerne::terminaler::{self, Terminal};
 use nerdr_kjerne::{git, konfigkatalog, ms, nå_ms, samtaler, start};
 use serde_json::{Value, json};
 
-use crate::grupper::{self, Del, Plassering, glyf};
+use crate::grupper::{self, Plassering, Rad, glyf};
 use crate::ny;
 use crate::tekst::{mappenavn, varighet};
 
@@ -32,6 +32,8 @@ struct Oppføring<'a> {
     terminal: &'a Terminal,
     claude: Claude,
     merke: Merke,
+    /// Da Claude-en kom inn i delen, som i TUI-et.
+    siden: Option<u64>,
     /// Fanen i sesjonen, talt fra 0 etter når terminalene ble laget.
     vindu: usize,
 }
@@ -40,25 +42,29 @@ struct Oppføring<'a> {
 /// og `liste` starter ingen.
 pub fn liste(som_json: bool) -> io::Result<()> {
     let terminaler = terminaler_uten_start()?.unwrap_or_default();
-    let oppføringer = sortert(oppføringer(&terminaler, &registeret()));
+    let oppføringer = oppføringer(&terminaler, &registeret());
+    let kort: Vec<Terminal> = oppføringer.iter().map(|o| o.terminal.clone()).collect();
+    let rader = rader(&kort, &oppføringer);
+    let i_rekkefølge: Vec<&Oppføring> = rader.iter().filter_map(|r| oppføring(&oppføringer, r)).collect();
 
     if som_json {
-        return skriv(&format!("{}\n", liste_json(&oppføringer)));
+        return skriv(&format!("{}\n", liste_json(&i_rekkefølge)));
     }
     let mut ut = String::new();
     if oppføringer.is_empty() {
         ut += "Ingen Claude-er.\n";
     }
-    let mut forrige: Option<Del> = None;
-    for o in &oppføringer {
-        let del = plassering(o).del;
-        if forrige != Some(del) {
-            if forrige.is_some() {
-                ut.push('\n');
+    for rad in &rader {
+        let Some(o) = oppføring(&oppføringer, rad) else {
+            match rad {
+                Rad::Tom => ut.push('\n'),
+                Rad::Overskrift(o) => {
+                    let _ = writeln!(ut, "{}", o.tittel());
+                }
+                _ => {}
             }
-            let _ = writeln!(ut, "{}", grupper::tittel(del));
-            forrige = Some(del);
-        }
+            continue;
+        };
         let mappe = &o.terminal.mappe;
         let repo = git::les(mappe);
         let navn = repo.as_ref().map_or_else(|| mappenavn(mappe), |r| r.navn.clone());
@@ -184,14 +190,12 @@ fn terminaler_fra(c: &mut Connection) -> io::Result<Vec<Terminal>> {
 fn oppføringer<'a>(alle: &'a [Terminal], registeret: &Path) -> Vec<Oppføring<'a>> {
     alle.iter()
         .filter(|t| t.claude && t.avsluttet.is_none())
-        .map(|t| {
-            let claude = t.claude(register::samtale(registeret, t.pid).as_ref());
+        .filter_map(|t| {
+            let samtale = register::samtale(registeret, t.pid);
+            let agent = agent::agent(t, samtale.as_ref(), false)?;
             // En Claude ingen nerdr har vært inne i, regnes som sett, som i TUI-et.
-            let merke = match t.starter() {
-                true => Merke::Starter,
-                false => Merke::fra(&claude, t.sett.unwrap_or(u64::MAX)),
-            };
-            Oppføring { terminal: t, claude, merke, vindu: fane(alle, t) }
+            let merke = agent.merke(t.sett.unwrap_or(u64::MAX));
+            Some(Oppføring { terminal: t, claude: t.claude(samtale.as_ref()), merke, siden: agent.endret(), vindu: fane(alle, t) })
         })
         .collect()
 }
@@ -201,19 +205,19 @@ fn fane(alle: &[Terminal], t: &Terminal) -> usize {
     alle.iter().filter(|a| a.sesjon == t.sesjon && terminaler::nummer(&a.id) < terminaler::nummer(&t.id)).count()
 }
 
-fn plassering(o: &Oppføring) -> Plassering {
-    // 0 er at registeret ikke har fila ennå, og da har Claude-en nettopp startet.
-    Plassering::fra(o.merke, (o.claude.endret != 0).then_some(o.claude.endret))
+/// Radene i lista, som i TUI-et. `kort` er terminalene til `oppføringer`.
+fn rader<'a>(kort: &'a [Terminal], oppføringer: &[Oppføring]) -> Vec<Rad<'a>> {
+    grupper::rader(kort, |t| {
+        let o = oppføringer.iter().find(|o| o.terminal.id == t.id)?;
+        Some(Plassering::fra(o.merke, o.siden))
+    })
 }
 
-/// Aktive før ledige, og i hver del den som kom sist inn, øverst. Stabil, så like tider
-/// beholder rekkefølgen fra kjernen.
-fn sortert(mut oppføringer: Vec<Oppføring>) -> Vec<Oppføring> {
-    oppføringer.sort_by_key(|o| {
-        let p = plassering(o);
-        (p.del, Reverse(p.siden.unwrap_or(u64::MAX)))
-    });
-    oppføringer
+fn oppføring<'a>(oppføringer: &'a [Oppføring], rad: &Rad) -> Option<&'a Oppføring<'a>> {
+    match rad {
+        Rad::Pane(t, _) => oppføringer.iter().find(|o| o.terminal.id == t.id),
+        _ => None,
+    }
 }
 
 /// Samtalene som kjører i terminalene i kjernen, fra registeret på pid-en.
@@ -236,7 +240,7 @@ fn terminal_med_samtale<'a>(terminaler: &'a [Terminal], registeret: &Path, id: &
 /// Det `liste --json` skriver. Feltnavnene er kontrakten med script og agenter,
 /// så de endres ikke, og tester låser dem. `pane` er terminal-id-en, som `terminal`,
 /// og `sesjon` er navnet på sesjonen.
-fn liste_json(oppføringer: &[Oppføring]) -> Value {
+fn liste_json(oppføringer: &[&Oppføring]) -> Value {
     let sesjoner: Vec<_> = oppføringer
         .iter()
         .map(|o| {
@@ -297,6 +301,8 @@ fn tilstand(t: Tilstand) -> &'static str {
 mod tester {
     use std::time::{Duration, UNIX_EPOCH};
 
+    use nerdr_core_protocol::terminal::{State, Status};
+
     use super::*;
 
     const UKJENT_REGISTER: &str = "/nonexistent/register";
@@ -330,9 +336,13 @@ mod tester {
         }
     }
 
-    fn oppføring<'a>(t: &'a Terminal, tilstand: Tilstand, endret: u64, sett: u64) -> Oppføring<'a> {
+    fn ny_oppføring<'a>(t: &'a Terminal, tilstand: Tilstand, endret: u64, sett: u64) -> Oppføring<'a> {
         let claude = claude(tilstand, endret);
-        Oppføring { terminal: t, merke: Merke::fra(&claude, sett), claude, vindu: 0 }
+        Oppføring { terminal: t, merke: Merke::fra(&claude, sett), siden: Some(endret), claude, vindu: 0 }
+    }
+
+    fn ider(kort: &[Terminal], oppføringer: &[Oppføring]) -> Vec<String> {
+        rader(kort, oppføringer).iter().filter_map(|r| oppføring(oppføringer, r)).map(|o| o.terminal.id.clone()).collect()
     }
 
     fn nøkler(v: &Value) -> Vec<&str> {
@@ -344,9 +354,9 @@ mod tester {
     #[test]
     fn liste_json_har_kontraktens_felt() {
         let t = terminal("t1", "nerdr");
-        let o = Oppføring { vindu: 2, ..oppføring(&t, Tilstand::Spør, 1_700_000_000_000, 1_700_000_000_000) };
+        let o = Oppføring { vindu: 2, ..ny_oppføring(&t, Tilstand::Spør, 1_700_000_000_000, 1_700_000_000_000) };
 
-        let v = liste_json(&[o]);
+        let v = liste_json(&[&o]);
 
         assert_eq!(nøkler(&v), ["sesjoner", "versjon"]);
         assert_eq!(v["versjon"], 1);
@@ -389,19 +399,10 @@ mod tester {
     }
 
     #[test]
-    fn en_claude_uten_status_har_samme_merke_i_liste_og_i_tui() {
+    fn en_claude_ingen_nerdr_har_vært_inne_i_regnes_som_sett() {
         let t = terminal("t1", "a");
-        let alle = [t.clone()];
-
-        let o = &oppføringer(&alle, Path::new(UKJENT_REGISTER))[0];
-
-        let agent = nerdr_kjerne::agent::agent(&t, None, false).unwrap();
-        assert_eq!(o.merke, Merke::Starter);
-        assert_eq!(o.merke, agent.merke(t.sett.unwrap_or(u64::MAX)));
-        let json = liste_json(std::slice::from_ref(o));
-        assert_eq!((json["sesjoner"][0]["merke"].as_str(), json["sesjoner"][0]["gruppe"].as_str()), (Some("starter"), Some("jobber")));
-
         let utenfra = Terminal { fra_nerdr: false, ..t };
+
         assert_eq!(oppføringer(&[utenfra], Path::new(UKJENT_REGISTER))[0].merke, Merke::Sett);
     }
 
@@ -416,26 +417,32 @@ mod tester {
 
     #[test]
     fn aktive_før_ledige_og_nyest_først() {
-        let [a, b, c, d] = ["t1", "t2", "t3", "t4"].map(|id| terminal(id, id));
+        let kort = ["t1", "t2", "t3", "t4"].map(|id| terminal(id, id));
+        let [a, b, c, d] = &kort;
         // Ledig: ferdig og sett. Aktiv: spør, og ferdig som ikke er sett.
-        let sorterte = sortert(vec![
-            oppføring(&a, Tilstand::Klar, 10, u64::MAX),
-            oppføring(&b, Tilstand::Spør, 20, 0),
-            oppføring(&c, Tilstand::Klar, 30, 0),
-            oppføring(&d, Tilstand::Klar, 40, u64::MAX),
-        ]);
+        let oppføringer = [
+            ny_oppføring(a, Tilstand::Klar, 10, u64::MAX),
+            ny_oppføring(b, Tilstand::Spør, 20, 0),
+            ny_oppføring(c, Tilstand::Klar, 30, 0),
+            ny_oppføring(d, Tilstand::Klar, 40, u64::MAX),
+        ];
 
-        let ider: Vec<&str> = sorterte.iter().map(|o| o.terminal.id.as_str()).collect();
-
-        assert_eq!(ider, ["t3", "t2", "t4", "t1"]);
+        assert_eq!(ider(&kort, &oppføringer), ["t3", "t2", "t4", "t1"]);
     }
 
     #[test]
-    fn uten_registeret_er_claude_nettopp_startet_og_står_øverst() {
-        let [a, b] = ["t1", "t2"].map(|id| terminal(id, id));
-        let sorterte = sortert(vec![oppføring(&a, Tilstand::Spør, 20, 0), oppføring(&b, Tilstand::Spør, 0, 0)]);
+    fn en_som_starter_står_øverst_blant_de_aktive() {
+        let starter = terminal("t1", "a");
+        let spør = Terminal {
+            status: Some(Status { state: State::Blocked, kind: None, message: None, title: None, app: None, changed: 20 }),
+            ..terminal("t2", "b")
+        };
+        let alle = [spør, starter];
 
-        assert_eq!(sorterte[0].terminal.id, "t2");
+        let oppføringer = oppføringer(&alle, Path::new(UKJENT_REGISTER));
+
+        assert_eq!(oppføringer[1].merke, Merke::Starter);
+        assert_eq!(ider(&alle, &oppføringer), ["t1", "t2"]);
     }
 
     #[test]

@@ -80,15 +80,10 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
 
 fn card(t: &Terminal, current: bool) -> Card {
     let claude = t.claude(None);
-    let merke = t.claude.then(|| {
-        if t.starter() {
-            return Merke::Starter;
-        }
-        match Merke::fra(&claude, t.sett.unwrap_or(0)) {
-            // You are looking at it, so it is not unread.
-            Merke::Ulest if current => Merke::Sett,
-            m => m,
-        }
+    let merke = nerdr_kjerne::agent::agent(t, None, false).map(|a| match a.merke(t.sett.unwrap_or(0)) {
+        // You are looking at it, so it is not unread.
+        Merke::Ulest if current => Merke::Sett,
+        m => m,
     });
     let repo = nerdr_kjerne::git::les(&t.mappe);
     let folder = || t.mappe.file_name().map_or_else(|| t.mappe.display().to_string(), |n| n.to_string_lossy().into_owned());
