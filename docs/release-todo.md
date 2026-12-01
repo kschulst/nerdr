@@ -18,7 +18,6 @@ før appen kan installeres hos andre.
   `add_fonts`, så appen ikke faller tilbake til Menlo hos dem som ikke har den.
   Lisensen er OFL.
 - **Kommando.** `nerdr app [mappe]` i TUI-binæren, som kaller `open -a nerdr`.
-- **Ikon.** `app/ikon.png` er en plassholder.
 - **Release og installer.** `release.yml` bygger og pakker `nerdr.app` for begge
   arkitekturene. `installer.sh` legger den i `~/Applications`, og
   `avinstaller.sh` og `installer-test.sh` følger med.

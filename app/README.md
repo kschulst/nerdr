@@ -14,7 +14,7 @@ så du ikke treffer Claude-ene dine. Åpne den samme terminalen i TUI-en med
 
 `scripts/app-dev.sh` lager `~/Applications/nerdr dev.app`, som starter
 `target/release/nerdr-app` mot den vanlige kjernen. Det som gjenstår før appen kan
-releases, står i `docs/release-todo.md`.
+releases, står i `docs/release-todo.md`. `app/ikon.png` er tegnet fra `app/ikon.svg`.
 
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 `cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`.
