@@ -36,7 +36,7 @@ const STOP_SIGNALS: [i32; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
 /// Blocked before any thread starts, so every thread inherits the mask and only
 /// the `signals` thread receives them, through `sigwait`.
-pub(crate) fn stop_signal_set() -> libc::sigset_t {
+fn stop_signal_set() -> libc::sigset_t {
     // SAFETY: the set is initialised by sigemptyset before use.
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
@@ -48,7 +48,11 @@ pub(crate) fn stop_signal_set() -> libc::sigset_t {
     }
 }
 
-fn watch_signals(hub: Sender<HubMsg>) -> Result<(), String> {
+/// Calls `handler` for each stop signal until it returns false. Blocks the signals in the
+/// calling thread first, so it must run before any other thread starts.
+pub(crate) fn on_stop_signal(
+    mut handler: impl FnMut(i32) -> bool + Send + 'static,
+) -> Result<(), String> {
     let set = stop_signal_set();
     // SAFETY: `set` is valid.
     unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) };
@@ -57,9 +61,7 @@ fn watch_signals(hub: Sender<HubMsg>) -> Result<(), String> {
         .spawn(move || loop {
             let mut signal = 0;
             // SAFETY: `set` is valid and `signal` is a valid out pointer.
-            if unsafe { libc::sigwait(&set, &mut signal) } == 0
-                && hub.send(HubMsg::Signal(signal)).is_err()
-            {
+            if unsafe { libc::sigwait(&set, &mut signal) } == 0 && !handler(signal) {
                 return;
             }
         })
@@ -70,7 +72,8 @@ fn watch_signals(hub: Sender<HubMsg>) -> Result<(), String> {
 pub fn run() -> Result<(), String> {
     close_inherited_fds();
     let (hub_tx, hub_rx) = channel();
-    watch_signals(hub_tx.clone())?;
+    let signals = hub_tx.clone();
+    on_stop_signal(move |signal| signals.send(HubMsg::Signal(signal)).is_ok())?;
     let env_lookup = |k: &str| std::env::var_os(k);
     let session = paths::session().map_err(|e| e.to_string())?;
     let socket = paths::socket_path().map_err(|e| e.to_string())?;

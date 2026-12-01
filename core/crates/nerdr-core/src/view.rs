@@ -1,4 +1,4 @@
-use crate::server::stop_signal_set;
+use crate::server::on_stop_signal;
 use nerdr_core_protocol::methods::{TerminalAttach, TerminalResize};
 use nerdr_core_protocol::screen::{
     Color, CursorShape, Row, Run, Screen, ScreenParams, Style, Underline,
@@ -186,24 +186,6 @@ fn write_host(text: &str) -> std::io::Result<()> {
     out.flush()
 }
 
-fn restore_on_signal() -> Result<(), String> {
-    let set = stop_signal_set();
-    // SAFETY: `set` is valid. Blocked before the thread starts, so only it sees the signals.
-    unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) };
-    std::thread::Builder::new()
-        .name("signals".into())
-        .spawn(move || {
-            let mut signal = 0;
-            // SAFETY: `set` is valid and `signal` is a valid out pointer.
-            if unsafe { libc::sigwait(&set, &mut signal) } == 0 {
-                let _ = write_host(RESTORE);
-                std::process::exit(0);
-            }
-        })
-        .map(drop)
-        .map_err(|e| e.to_string())
-}
-
 /// The hidden `view` command: a test client that draws a terminal on the one it runs in.
 pub fn run(id: &str, control: bool) -> ExitCode {
     match watch(id, control) {
@@ -216,7 +198,10 @@ pub fn run(id: &str, control: bool) -> ExitCode {
 }
 
 fn watch(id: &str, control: bool) -> Result<(), String> {
-    restore_on_signal()?;
+    on_stop_signal(|_| {
+        let _ = write_host(RESTORE);
+        std::process::exit(0)
+    })?;
     let path = paths::socket_path().map_err(|e| e.to_string())?;
     let stream = UnixStream::connect(&path)
         .map_err(|e| format!("the core is not running at {}: {e}", path.display()))?;
