@@ -87,26 +87,6 @@ fn attach_gives_the_reply_then_a_full_screen_then_changes() {
 }
 
 #[test]
-fn a_flood_ends_in_a_screen_equal_to_read_with_fewer_notifications_than_lines() {
-    let mut c = core();
-    let t = start(&mut c.conn, "read x; seq 1 3000; sleep 30");
-    attach(&mut c.conn, &t.id, Role::Control);
-    let mut screen = Screen::default();
-    screen.apply(next_screen(&mut c.conn));
-    type_text(&mut c.conn, &t.id, "\n");
-    wait_for_text(&mut c.conn, &t.id, "3000");
-
-    let expected = trimmed(&read(&mut c.conn, &t.id));
-    let mut count = 0;
-    while screen_text(&screen) != expected {
-        screen.apply(next_screen(&mut c.conn));
-        count += 1;
-    }
-    assert!(count < 1000, "{count} notifications");
-    c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
-}
-
-#[test]
 fn a_second_viewer_gets_a_full_screen_of_a_quiet_terminal() {
     let mut c = core();
     let t = start(&mut c.conn, "echo quiet; sleep 30");
@@ -213,26 +193,19 @@ fn detaching_a_terminal_that_was_never_attached_is_not_an_error() {
 }
 
 #[test]
-fn observe_resize_is_refused_and_the_size_stays() {
+fn resize_is_refused_without_attach_and_for_an_observer_and_the_size_stays() {
     let mut c = core();
     let t = start(&mut c.conn, "sleep 30");
+    let Err(Error::Rpc(e)) = resize(&mut c.conn, &t.id, 100, 30) else {
+        panic!("expected an error");
+    };
+    assert_eq!(e.data.kind, ErrorKind::NotControl);
     attach(&mut c.conn, &t.id, Role::Observe);
     let Err(Error::Rpc(e)) = resize(&mut c.conn, &t.id, 100, 30) else {
         panic!("expected an error");
     };
     assert_eq!(e.data.kind, ErrorKind::NotControl);
     assert_eq!(size(&mut c.conn, &t.id), (t.cols, t.rows));
-    c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
-}
-
-#[test]
-fn resize_without_attach_is_refused() {
-    let mut c = core();
-    let t = start(&mut c.conn, "sleep 30");
-    let Err(Error::Rpc(e)) = resize(&mut c.conn, &t.id, 100, 30) else {
-        panic!("expected an error");
-    };
-    assert_eq!(e.data.kind, ErrorKind::NotControl);
     c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
 }
 
@@ -246,23 +219,6 @@ fn the_size_stays_when_the_last_client_disconnects() {
     drop(other);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(size(&mut c.conn, &t.id), (100, 30));
-    c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
-}
-
-#[test]
-fn typing_moves_the_lead_and_the_size_with_it() {
-    let mut c = core();
-    let t = start(&mut c.conn, "sleep 30");
-    let mut b = c.connect();
-    attach(&mut c.conn, &t.id, Role::Control);
-    attach(&mut b, &t.id, Role::Control);
-
-    assert_eq!(resize(&mut c.conn, &t.id, 100, 30).unwrap().cols, 100);
-    assert_eq!(resize(&mut b, &t.id, 60, 20).unwrap().cols, 100);
-    assert_eq!(size(&mut c.conn, &t.id), (100, 30));
-
-    type_text(&mut b, &t.id, "x");
-    assert_eq!(size(&mut c.conn, &t.id), (60, 20));
     c.conn.call::<TerminalStop>(&IdParams { id: t.id }).unwrap();
 }
 

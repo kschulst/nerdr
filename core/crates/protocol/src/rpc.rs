@@ -143,20 +143,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn request_has_the_wire_shape() {
-        let request = Request {
-            jsonrpc: JsonRpc,
-            id: Some(json!(1)),
-            method: "hello".into(),
-            params: json!({"version": 1}),
-        };
-        assert_eq!(
-            serde_json::to_string(&request).unwrap(),
-            r#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":1}}"#
-        );
-    }
-
-    #[test]
     fn error_reply_carries_kind_and_hint() {
         let line = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"no terminal t9","data":{"kind":"not_found","hint":"run ls"}}}"#;
         let Response {

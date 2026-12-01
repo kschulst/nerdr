@@ -58,7 +58,7 @@ fn host_screen(vt: &mut Vt) -> Screen {
 
 /// Attaches before the program starts, follows every screen the core sends, and checks that
 /// both the client's screen and a host that was painted from it read like `terminal.read`.
-fn shows_like_read(command: &[&str], wait_for: &str, release: bool) -> Screen {
+fn shows_like_read(command: &[&str], wait_for: &str, release: bool) -> (Screen, usize) {
     let mut c = core();
     let id = start(&mut c.conn, command);
     let mut viewer = c.scratch.connect().unwrap();
@@ -86,12 +86,14 @@ fn shows_like_read(command: &[&str], wait_for: &str, release: bool) -> Screen {
     }
     wait_for_text(&mut c.conn, &id, wait_for);
     // Read again each round: on a slow machine the program is still drawing when the text shows.
+    let mut notifications = 0;
     let expected = loop {
         let now = trimmed(&read(&mut c.conn, &id));
         if screen_text(&screen) == now {
             break now;
         }
         apply(&mut viewer, &mut screen);
+        notifications += 1;
     };
 
     let mut host = Vt::new(COLS, ROWS, &Display::default());
@@ -101,7 +103,7 @@ fn shows_like_read(command: &[&str], wait_for: &str, release: bool) -> Screen {
     assert_eq!(unwrapped(&shown), unwrapped(&screen));
     assert_eq!(shown.cursor, screen.cursor);
     c.conn.call::<TerminalStop>(&IdParams { id }).unwrap();
-    screen
+    (screen, notifications)
 }
 
 fn has_color(screen: &Screen) -> bool {
@@ -115,7 +117,7 @@ fn has_color(screen: &Screen) -> bool {
 #[test]
 fn the_client_shows_ls_color_like_terminal_read() {
     let script = "{ ls --color=always /usr/bin || CLICOLOR_FORCE=1 ls -G /usr/bin; } 2>/dev/null | head -100; echo listed; sleep 30";
-    let screen = shows_like_read(&["sh", "-c", script], "listed", false);
+    let (screen, _) = shows_like_read(&["sh", "-c", script], "listed", false);
     assert!(has_color(&screen));
 }
 
@@ -129,7 +131,7 @@ fn the_client_shows_vim_like_terminal_read() {
         .collect();
     std::fs::write(&file, body).unwrap();
     let file = file.to_str().unwrap();
-    let screen = shows_like_read(
+    let (screen, _) = shows_like_read(
         &["vim", "-u", "NONE", "-N", "-c", "syntax on", file],
         "comment 1",
         false,
@@ -140,7 +142,9 @@ fn the_client_shows_vim_like_terminal_read() {
 
 #[test]
 fn the_client_shows_a_flood_like_terminal_read() {
-    shows_like_read(&["sh", "-c", "read x; seq 1 3000; sleep 30"], "3000", true);
+    let (_, notifications) =
+        shows_like_read(&["sh", "-c", "read x; seq 1 3000; sleep 30"], "3000", true);
+    assert!(notifications < 1000, "{notifications} notifications");
 }
 
 #[test]
