@@ -266,7 +266,7 @@ impl Terminals {
     pub fn attach(&mut self, conn: ConnId, outlet: Outlet, params: AttachParams, reply: Responder) {
         let (number, entry) = match entry_mut(&mut self.entries, &params.id) {
             Ok(found) => found,
-            Err(e) => return reply.send::<()>(Err(e)),
+            Err(e) => return reply.fail(e),
         };
         let was_empty = entry.viewers.is_empty();
         let change = entry.viewers.attach(conn, params.role);
@@ -382,19 +382,21 @@ impl Terminals {
                 lines: params.lines,
                 reply: Box::new(move |text| reply.send(Ok(ReadResult { text }))),
             }),
-            Err(e) => reply.send::<()>(Err(e)),
+            Err(e) => reply.fail(e),
         }
     }
 
     pub fn scrollback(&self, params: ScrollbackParams, reply: Responder) {
         if params.count > MAX_SCROLLBACK_ROWS {
-            return reply.send::<()>(Err(RpcError::new(
-                ErrorKind::Invalid,
-                format!("count {} is above {MAX_SCROLLBACK_ROWS}", params.count),
-            )
-            .hint(format!(
-                "ask for at most {MAX_SCROLLBACK_ROWS} rows per call"
-            ))));
+            return reply.fail(
+                RpcError::new(
+                    ErrorKind::Invalid,
+                    format!("count {} is above {MAX_SCROLLBACK_ROWS}", params.count),
+                )
+                .hint(format!(
+                    "ask for at most {MAX_SCROLLBACK_ROWS} rows per call"
+                )),
+            );
         }
         match self.entry(&params.id) {
             Ok((_, entry)) => entry.handle.send(Command::Scrollback {
@@ -402,21 +404,20 @@ impl Terminals {
                 count: params.count,
                 reply: Box::new(move |result| reply.send(Ok(result))),
             }),
-            Err(e) => reply.send::<()>(Err(e)),
+            Err(e) => reply.fail(e),
         }
     }
 
     pub fn input(&mut self, conn: ConnId, params: InputParams, reply: Responder) {
         let (number, entry) = match entry_mut(&mut self.entries, &params.id) {
             Ok(found) => found,
-            Err(e) => return reply.send::<()>(Err(e)),
+            Err(e) => return reply.fail(e),
         };
         if entry.info.exit.is_some() {
-            return reply.send::<()>(Err(RpcError::new(
-                ErrorKind::Exited,
-                format!("{} has exited", params.id),
-            )
-            .hint("terminal.stop removes it")));
+            return reply.fail(
+                RpcError::new(ErrorKind::Exited, format!("{} has exited", params.id))
+                    .hint("terminal.stop removes it"),
+            );
         }
         let change = params
             .events
@@ -436,13 +437,13 @@ impl Terminals {
 
     pub fn wait(&mut self, conn: ConnId, params: WaitParams, reply: Responder, now: Instant) {
         if params.status.is_empty() || params.status.contains(&State::Other) {
-            return reply.send::<()>(Err(invalid(
+            return reply.fail(invalid(
                 "status needs at least one of idle, working, done, blocked, error".into(),
-            )));
+            ));
         }
         let number = match self.entry(&params.id) {
             Ok((number, _)) => number,
-            Err(e) => return reply.send::<()>(Err(e)),
+            Err(e) => return reply.fail(e),
         };
         let entry = &self.entries[&number];
         let after_input = entry.status_after_inputs == entry.inputs;
@@ -451,7 +452,7 @@ impl Terminals {
             return reply.send(Ok(entry.info.clone()));
         }
         if entry.info.exit.is_some() {
-            return reply.send::<()>(Err(exited_before(&entry.info, &params.status)));
+            return reply.fail(exited_before(&entry.info, &params.status));
         }
         let deadline = params.timeout_ms.map(|ms| now + Duration::from_millis(ms));
         self.waits.add(
@@ -475,18 +476,20 @@ impl Terminals {
                 .get(&number)
                 .and_then(|e| e.info.status.as_ref())
                 .map_or("none", |s| s.state.as_str());
-            reply.send::<()>(Err(RpcError::new(
-                ErrorKind::Timeout,
-                format!("the status did not get there in time; it is {current}"),
-            )
-            .hint(timeout_hint(since_input))));
+            reply.fail(
+                RpcError::new(
+                    ErrorKind::Timeout,
+                    format!("the status did not get there in time; it is {current}"),
+                )
+                .hint(timeout_hint(since_input)),
+            );
         }
     }
 
     pub fn stop(&mut self, params: IdParams, reply: Responder) {
         let entry = match entry_mut(&mut self.entries, &params.id) {
             Ok((_, entry)) => entry,
-            Err(e) => return reply.send::<()>(Err(e)),
+            Err(e) => return reply.fail(e),
         };
         entry.stopping.push(reply);
         entry.handle.send(Command::Stop);
@@ -498,7 +501,7 @@ impl Terminals {
                 return;
             };
             for reply in self.waits.take_terminal(number) {
-                reply.send::<()>(Err(exited_before(&entry.info, &[])));
+                reply.fail(exited_before(&entry.info, &[]));
             }
             for outlet in entry.outlets.values() {
                 outlet.forget(number);
@@ -544,7 +547,7 @@ impl Terminals {
                     entry.status_after_inputs == entry.inputs,
                 );
                 for reply in self.waits.take_terminal(number) {
-                    reply.send::<()>(Err(exited_before(&info, &[])));
+                    reply.fail(exited_before(&info, &[]));
                 }
             }
             Event::Status {

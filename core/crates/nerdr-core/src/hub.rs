@@ -10,7 +10,6 @@ use nerdr_core_protocol::methods::{
 };
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
-use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -27,7 +26,7 @@ macro_rules! params_or_reply {
     ($method:ty, $params:expr, $reply:expr) => {
         match params_of::<$method>($params) {
             Ok(p) => p,
-            Err(e) => return $reply.send::<()>(Err(e)),
+            Err(e) => return $reply.fail(e),
         }
     };
 }
@@ -70,6 +69,10 @@ pub struct Responder {
 impl Responder {
     pub fn new(id: Option<Value>, out: Sender<Outgoing>) -> Responder {
         Responder { id, out }
+    }
+
+    pub fn fail(self, error: RpcError) {
+        self.send::<()>(Err(error))
     }
 
     pub fn send<T: Serialize>(self, result: Result<T, RpcError>) {
@@ -156,21 +159,25 @@ impl Hub {
 
     fn call(&mut self, conn: ConnId, method: &str, params: Value, reply: Responder) {
         if !METHODS.contains(&method) {
-            return reply.send::<()>(Err(RpcError::new(
-                ErrorKind::MethodNotFound,
-                format!("unknown method {method:?}"),
-            )
-            .hint("rpc.discover lists the methods")));
+            return reply.fail(
+                RpcError::new(
+                    ErrorKind::MethodNotFound,
+                    format!("unknown method {method:?}"),
+                )
+                .hint("rpc.discover lists the methods"),
+            );
         }
         let greeted = self.conns.get(&conn).is_some_and(|c| c.greeted);
         if !greeted && method != Hello::NAME && method != Discover::NAME {
-            return reply.send::<()>(Err(RpcError::new(
-                ErrorKind::InvalidRequest,
-                format!("{method} called before hello"),
-            )
-            .hint(format!(
-                "send hello {{\"version\": {PROTOCOL_VERSION}}} first"
-            ))));
+            return reply.fail(
+                RpcError::new(
+                    ErrorKind::InvalidRequest,
+                    format!("{method} called before hello"),
+                )
+                .hint(format!(
+                    "send hello {{\"version\": {PROTOCOL_VERSION}}} first"
+                )),
+            );
         }
         match method {
             Hello::NAME => {
@@ -234,10 +241,10 @@ impl Hub {
                 let p = params_or_reply!(TerminalStop, params, reply);
                 self.terminals.stop(p, reply)
             }
-            _ => reply.send::<()>(Err(RpcError::new(
+            _ => reply.fail(RpcError::new(
                 ErrorKind::Internal,
                 format!("{method} is in the schema but not served"),
-            ))),
+            )),
         }
     }
 
@@ -268,10 +275,7 @@ fn discover() -> Value {
         .expect("schema/openrpc.json is valid JSON")
 }
 
-fn params_of<M: Method>(params: Value) -> Result<M::Params, RpcError>
-where
-    M::Params: DeserializeOwned,
-{
+fn params_of<M: Method>(params: Value) -> Result<M::Params, RpcError> {
     let params = if params.is_null() {
         Value::Object(Default::default())
     } else {
