@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fjerner nerdr, nerdr-core og skillen fra mappene installer.sh bruker. nerdr lagrer
-# ingenting annet enn innstillingene, som står igjen.
+# Fjerner nerdr, nerdr-core, nerdr.app og skillen fra mappene installer.sh
+# bruker. nerdr lagrer ingenting annet enn innstillingene, som står igjen.
 #
 # Bare vanlige filer slettes. En lenke kan høre til en annen installasjon
 # eller et eget bygg. Skillen fjernes bare hvis installer.sh la den der.
@@ -20,6 +20,16 @@ for mappe in ${NERDR_BIN:+"$NERDR_BIN"} "$HOME/opt/bin" "$HOME/bin" "$HOME/.loca
     fi
   done
 done
+
+app=$HOME/Applications/nerdr.app
+if [ -L "$app" ]; then
+  echo "$app er en lenke til $(readlink "$app"), og er ikke fjernet."
+  funnet=1
+elif [ -f "$app/Contents/MacOS/nerdr-app" ]; then
+  rm -rf "$app"
+  echo "Fjernet $app."
+  funnet=1
+fi
 
 skill=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/nerdr
 if [ -L "$skill" ]; then

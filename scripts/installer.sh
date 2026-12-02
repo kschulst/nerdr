@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installerer nerdr, nerdr-core og skillen fra en release på GitHub. Kjør på nytt
-# for å oppdatere.
+# Installerer nerdr, nerdr-core, nerdr.app i ~/Applications og skillen fra en
+# release på GitHub. Kjør på nytt for å oppdatere.
 #
 #   NERDR_VERSJON  en bestemt versjon, som v0.1.0, ellers den siste
 #   NERDR_BIN      mappa de legges i, ellers der nerdr ligger fra før, eller
@@ -82,6 +82,24 @@ for program in nerdr-core nerdr; do
   mv "$bin/$program.ny" "$bin/$program"
 done
 echo "$("$bin/nerdr" --version) er installert i $bin, med nerdr-core ved siden av."
+
+apps=$HOME/Applications
+app=$apps/nerdr.app
+if [ ! -d "$tmp/nerdr.app" ]; then
+  echo "nerdr: pakken har ingen nerdr.app, så appen er ikke installert." >&2
+elif [ -L "$app" ]; then
+  echo "nerdr: $app er en lenke til $(readlink "$app"), og er ikke rørt." >&2
+else
+  # Kopiert inn ved siden av først, så den gamle står til den nye er hel. En
+  # app som kjører, fortsetter med filene den har åpne.
+  mkdir -p "$apps"
+  rm -rf "$apps/.nerdr.app.ny" "$apps/.nerdr.app.gammel"
+  cp -R "$tmp/nerdr.app" "$apps/.nerdr.app.ny"
+  [ -e "$app" ] && mv "$app" "$apps/.nerdr.app.gammel"
+  mv "$apps/.nerdr.app.ny" "$app"
+  rm -rf "$apps/.nerdr.app.gammel"
+  echo "Appen er installert i $app."
+fi
 
 # Skillen settes på plass etter binærene, så en skill som ikke kan installeres,
 # ikke hindrer dem.

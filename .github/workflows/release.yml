@@ -1,6 +1,7 @@
-# Bygger nerdr og nerdr-core for macOS når en tag som v1.0.0 pushes, og legger
-# dem med skillen i samme pakke i en GitHub-release. scripts/installer.sh henter
-# dem derfra. Linux er med igjen når kjernen er prøvd der, se core/docs/design.md.
+# Bygger nerdr, nerdr-core og nerdr.app for macOS når en tag som v1.0.0 pushes,
+# og legger dem med skillen i samme pakke i en GitHub-release.
+# scripts/installer.sh henter dem derfra. Linux er med igjen når kjernen er
+# prøvd der, se core/docs/design.md.
 #
 # Releasen er et utkast til alle binærene er lastet opp, så installer.sh aldri
 # finner en siste release uten dem. Scriptene legges ved, så de som hentes fra
@@ -55,14 +56,15 @@ jobs:
           key: ghostty-${{ runner.os }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
       - run: core/scripts/fetch-ghostty.sh
       - run: cargo test --locked
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }} --workspace
       - name: Pakk og last opp
         run: |
           navn=nerdr-${{ matrix.target }}.tar.gz
           mkdir pakke
           cp target/${{ matrix.target }}/release/nerdr target/${{ matrix.target }}/release/nerdr-core pakke/
           cp -R skill pakke/skill
-          tar -czf "$navn" -C pakke nerdr nerdr-core skill
+          scripts/pakk-app.sh target/${{ matrix.target }}/release pakke/nerdr.app
+          tar -czf "$navn" -C pakke nerdr nerdr-core skill nerdr.app
           shasum -a 256 "$navn" > "$navn.sha256"
           gh release upload "$GITHUB_REF_NAME" "$navn" "$navn.sha256" --repo "$GITHUB_REPOSITORY"
         env:

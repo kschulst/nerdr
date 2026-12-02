@@ -14,9 +14,14 @@ pakke=nerdr-$maal.tar.gz
 mkdir -p "$T/pakke"
 cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$T/pakke/"
 cp -R "$NERDR/skill" "$T/pakke/skill"
+# Installeren starter ikke appen, så en falsk holder, og GPUI trenger ikke bygges.
+mkdir -p "$T/pakke/nerdr.app/Contents/MacOS"
+echo ny > "$T/pakke/nerdr.app/Contents/MacOS/nerdr-app"
+# v0.1.0 er som releasene fra før appen kom med.
+mkdir -p "$T/releases/latest/download" "$T/releases/download/v0.1.0"
+tar -czf "$T/releases/latest/download/$pakke" -C "$T/pakke" nerdr nerdr-core skill nerdr.app
+tar -czf "$T/releases/download/v0.1.0/$pakke" -C "$T/pakke" nerdr nerdr-core skill
 for mappe in latest/download download/v0.1.0; do
-  mkdir -p "$T/releases/$mappe"
-  tar -czf "$T/releases/$mappe/$pakke" -C "$T/pakke" nerdr nerdr-core skill
   (cd "$T/releases/$mappe" && shasum -a 256 "$pakke" > "$pakke.sha256")
 done
 
@@ -57,7 +62,7 @@ ln -s /et/annet/sted "$T/hjem/opt/bin/nerdr"
 installer
 echo "exit=$(env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" NERDR_URL="file://$T/releases" sh "$NERDR/scripts/installer.sh" >/dev/null 2>&1; echo $?)"
 
-echo "=== NERDR_VERSJON=v0.1.0 henter den versjonen, v9 finnes ikke ==="
+echo "=== NERDR_VERSJON=v0.1.0 henter den versjonen, uten appen, v9 finnes ikke ==="
 nytt_hjem
 installer NERDR_VERSJON=v0.1.0
 installer NERDR_VERSJON=v9 | grep -v '^curl:'
@@ -69,12 +74,30 @@ installer
 ls "$T/hjem/.local/bin" 2>/dev/null
 (cd "$T/releases/latest/download" && shasum -a 256 "$pakke" > "$pakke.sha256")
 
-echo "=== avinstaller fjerner filene og lar lenken stå ==="
-nytt_hjem opt/bin bin
+echo "=== nerdr.app havner i ~/Applications ==="
+nytt_hjem
+installer | grep Appen
+ls -A "$T/hjem/Applications"
+
+echo "=== oppdatering erstatter hele appen ==="
+echo gammel > "$T/hjem/Applications/nerdr.app/Contents/MacOS/rest"
+installer | grep Appen
+ls -A "$T/hjem/Applications"
+ls -A "$T/hjem/Applications/nerdr.app/Contents/MacOS"
+
+echo "=== en lenke som nerdr.app røres ikke, resten installeres ==="
+nytt_hjem Applications opt/bin
+ln -s /et/annet/sted "$T/hjem/Applications/nerdr.app"
+installer | grep 'nerdr.app er'
+ls "$T/hjem/opt/bin"
+
+echo "=== avinstaller fjerner filene og appen, og lar lenken stå ==="
+nytt_hjem opt/bin bin Applications
 ln -s /et/annet/sted "$T/hjem/opt/bin/nerdr"
 cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$T/hjem/bin/"
+cp -R "$T/pakke/nerdr.app" "$T/hjem/Applications/"
 avinstaller
-ls -A "$T/hjem/bin"
+ls -A "$T/hjem/bin" "$T/hjem/Applications" | sed "s|$T|T|"
 
 echo "=== uten nerdr sier avinstaller fra ==="
 nytt_hjem
