@@ -301,6 +301,10 @@ sett `NERDR_CORE`.
   `target/kjerne` når `NERDR_CORE` ikke er satt.
 - `scripts/tui-test.sh` kjører nerdr mot en falsk Claude og en isolert kjerne,
   i en egen tmux-server som bare er verten for nerdr. Den trenger tmux.
+- `scripts/eksempel.sh` åpner appen mot en egen kjerne, til skjermbilder, med
+  ett kort for hver tilstand. Fire ekte Claude-er jobber med nerdr i en klone
+  under `~/.local/share/nerdr/eksempel`, og én falsk viser en feil. Kjernen og
+  Claude-ene er borte etter `Cmd+Q`.
 - `scripts/installer-test.sh` kjører installeringen og avinstalleringen mot en
   release i en lokal mappe og et falskt `HOME`.
 - En tag som `v1.0.0` får `.github/workflows/release.yml` til å bygge binærene
