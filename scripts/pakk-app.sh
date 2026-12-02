@@ -21,6 +21,8 @@ done
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bygg/nerdr-app" "$bygg/nerdr-core" "$app/Contents/MacOS/"
+# Fonten er bygget inn i nerdr-app, og lisensen krever at teksten følger med.
+cp "$rot/app/fonts/OFL.txt" "$app/Contents/Resources/JetBrainsMono-OFL.txt"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

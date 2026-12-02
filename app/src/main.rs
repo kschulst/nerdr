@@ -11,6 +11,8 @@ mod terminal;
 mod theme;
 mod topbar;
 
+use std::borrow::Cow;
+
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, Application, Bounds, Focusable, KeyBinding, Menu, MenuItem, SharedString, TitlebarOptions,
@@ -20,8 +22,14 @@ use nerdr_kjerne::kobling::Melding;
 
 use terminal::{Metrics, Target, TerminalView};
 
+/// Bundled from `app/fonts/`, so the app looks the same without it installed.
 const FONT: &str = "JetBrains Mono NL";
-const FALLBACK_FONT: &str = "Menlo";
+const FONT_FILES: [&[u8]; 4] = [
+    include_bytes!("../fonts/JetBrainsMonoNL-Regular.ttf"),
+    include_bytes!("../fonts/JetBrainsMonoNL-SemiBold.ttf"),
+    include_bytes!("../fonts/JetBrainsMonoNL-Italic.ttf"),
+    include_bytes!("../fonts/JetBrainsMonoNL-SemiBoldItalic.ttf"),
+];
 
 actions!(nerdr, [Quit]);
 
@@ -55,6 +63,9 @@ fn main() {
         }
     });
     app.with_assets(topbar::Icons).run(move |cx: &mut App| {
+        if let Err(e) = cx.text_system().add_fonts(FONT_FILES.map(Cow::Borrowed).to_vec()) {
+            eprintln!("nerdr-app: could not load {FONT}: {e}");
+        }
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Quit nerdr", Quit)] }]);
@@ -113,8 +124,8 @@ fn font_family(cx: &App) -> SharedString {
     if found.is_some_and(|f| f.family.as_ref() == wanted) {
         wanted.into()
     } else {
-        eprintln!("nerdr-app: font {wanted:?} is not installed, using {FALLBACK_FONT}");
-        FALLBACK_FONT.into()
+        eprintln!("nerdr-app: font {wanted:?} is not installed, using {FONT}");
+        FONT.into()
     }
 }
 

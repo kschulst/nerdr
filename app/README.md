@@ -45,7 +45,9 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 
 Bredden på lista endres ved å dra i kanten. Krysset på kortet stopper terminalen.
 
-`NERDR_FONT` og `NERDR_FONT_SIZE` overstyrer JetBrains Mono NL 13.
+`NERDR_FONT` og `NERDR_FONT_SIZE` overstyrer JetBrains Mono NL 13. Den er bygget inn i
+appen fra `app/fonts/`, med lisensen (OFL) i `OFL.txt`, som `pakk-app.sh` legger i
+bundelen.
 
 ## Filene
 
