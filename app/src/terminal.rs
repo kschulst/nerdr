@@ -72,6 +72,9 @@ pub struct TerminalView {
     pub active: bool,
     /// The edge of the list is being dragged.
     pub resizing: bool,
+    /// The sections in the list that are folded, by name.
+    pub folded: std::collections::HashSet<String>,
+    pub hovered_section: Option<String>,
     /// The link under the mouse while Cmd is held.
     link: Option<links::Link>,
     _picker_reader: Option<gpui::Task<()>>,
@@ -120,6 +123,8 @@ impl TerminalView {
             color: saved("look").as_deref() == Some("color"),
             active: true,
             resizing: false,
+            folded: saved("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+            hovered_section: None,
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
@@ -289,12 +294,27 @@ impl TerminalView {
         self.save_settings();
     }
 
+    pub fn toggle_section(&mut self, key: &str) {
+        if !self.folded.remove(key) {
+            self.folded.insert(key.to_string());
+        }
+        self.save_settings();
+    }
+
+    /// Whether the card has a row in the list. The one you are in stays when its section is
+    /// folded, so folding does not hide where you are.
+    pub fn shown(&self, c: &agents::Card) -> bool {
+        !self.folded.contains(agents::section_of(c)) || self.current() == Some(c.id.as_str())
+    }
+
     fn save_settings(&self) {
         if let Some(file) = settings_file() {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
             let list = if self.two_lines { "lines" } else { "tabs" };
             let look = if self.color { "color" } else { "flat" };
-            let _ = std::fs::write(file, format!("list={list}\nlook={look}\n"));
+            let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
+            folded.sort();
+            let _ = std::fs::write(file, format!("list={list}\nlook={look}\nfolded={}\n", folded.join(",")));
         }
     }
 

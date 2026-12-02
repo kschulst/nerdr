@@ -237,32 +237,31 @@ fn own_row(line: Div) -> Div {
 pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view);
     let now = nerdr_kjerne::nå_ms();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(6.0));
-    let mut group: Option<(bool, Div)> = None;
-    for c in &view.terminals {
-        if group.as_ref().map(|(idle, _)| *idle) != Some(c.listed_idle) {
-            let count = view.terminals.iter().filter(|o| o.listed_idle == c.listed_idle).count();
-            let first = group.is_none();
-            if let Some((_, g)) = group.take() {
-                list = list.child(g);
-            }
-            list = list.child(heading(if c.listed_idle { "Done" } else { "Active" }, count, &look, !first));
-            group = Some((c.listed_idle, div().flex().flex_col().gap(px(2.0))));
+    let current = view.current();
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0));
+    for (key, title) in [(ACTIVE, "Active"), (DONE, "Done")] {
+        let members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c) == key).collect();
+        if members.is_empty() {
+            continue;
         }
-        let id = c.id.clone();
-        let current = view.current() == Some(c.id.as_str());
-        let item = row_view(c, current, view.two_lines, &look, now, cx).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                view.switch_to(id.clone(), window);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        );
-        group = group.map(|(idle, g)| (idle, g.child(item)));
-    }
-    if let Some((_, g)) = group {
-        list = list.child(g);
+        let folded = view.folded.contains(key);
+        let hovered = view.hovered_section.as_deref() == Some(key);
+        let mut rows = div().flex().flex_col().gap(px(2.0));
+        for c in members.iter().filter(|c| view.shown(c)) {
+            let id = c.id.clone();
+            let item = row_view(c, current == Some(c.id.as_str()), view.two_lines, hovered, &look, now, cx).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                    view.switch_to(id.clone(), window);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            );
+            rows = rows.child(item);
+        }
+        // Open, the rows show how many there are; folded, the count stands in for them.
+        let label = if folded { format!("{} {key}", members.len()) } else { title.to_string() };
+        list = list.child(section(key, label, rows, hovered, &look, cx));
     }
     div()
         .flex()
@@ -316,18 +315,53 @@ fn glow(color: u32, strength: f32, reach: f32) -> Div {
     ])
 }
 
-fn heading(text: &'static str, count: usize, l: &Look, gap: bool) -> Div {
+/// Also how the settings file names them, so they cannot change.
+const ACTIVE: &str = "active";
+const DONE: &str = "done";
+
+pub fn section_of(c: &Card) -> &'static str {
+    if c.listed_idle { DONE } else { ACTIVE }
+}
+
+/// A divider that folds the rows under it, lit with them while the mouse is on it so it
+/// shows what a click folds.
+fn section(key: &'static str, label: String, rows: Div, hovered: bool, l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    let divider = heading(label, l)
+        .id(key)
+        .pt(px(6.0))
+        .cursor_pointer()
+        .when(hovered, |d| d.text_color(l.bright))
+        .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+            if *hovered {
+                view.hovered_section = Some(key.to_string());
+            } else if view.hovered_section.as_deref() == Some(key) {
+                view.hovered_section = None;
+            }
+            cx.notify();
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                view.toggle_section(key);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+    div().rounded(px(10.0)).when(hovered, |d| d.bg(l.glass(0.04))).child(divider).child(rows)
+}
+
+fn heading(text: impl Into<SharedString>, l: &Look) -> Div {
     let rule = || div().flex_1().h(px(1.0)).bg(l.glass(0.09));
     div()
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(10.0))
         .px(px(10.0))
-        .pt(px(if gap { 12.0 } else { 4.0 }))
-        .pb(px(2.0))
-        .text_size(px(11.5))
-        .text_color(l.dim)
-        .child(format!("{text} · {count}"))
+        .pb(px(4.0))
+        .text_size(px(11.0))
+        .text_color(l.quiet)
+        .child(rule())
+        .child(text.into())
         .child(rule())
 }
 
@@ -365,7 +399,7 @@ const CARD: &str = "card";
 /// Rows as the tabs in Arc: nothing but the one you are in has a surface, so the backdrop
 /// gets the room. With `two` the active ones have the project in their color and the time
 /// on a line above, so the task under gets the whole width.
-fn row_view(c: &Card, current: bool, two: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let row = div()
         .id(SharedString::from(c.id.clone()))
         .group(CARD)
@@ -376,7 +410,8 @@ fn row_view(c: &Card, current: bool, two: bool, l: &Look, now: u64, cx: &mut Con
         .rounded(px(8.0))
         .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0)]))
         .when(!current, |d| d.hover(|s| s.bg(l.glass(0.05))));
-    let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(c.listed_idle && !current, |d| d.text_color(l.dim));
+    let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet))
+        .when(!current && !faded && c.listed_idle, |d| d.text_color(l.dim));
     if !two || c.listed_idle {
         return row
             .items_center()

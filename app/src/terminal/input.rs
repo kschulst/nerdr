@@ -120,8 +120,17 @@ impl TerminalView {
                 self.open_picker(key == "r", cx);
                 None
             }
-            "up" => at.map_or(Some(0), |i| i.checked_sub(1)),
-            "down" => Some(at.map_or(0, |i| i + 1)),
+            "up" | "down" => {
+                let shown: Vec<&str> = self.terminals.iter().filter(|c| self.shown(c)).map(|c| c.id.as_str()).collect();
+                let at = shown.iter().position(|id| self.id.as_deref() == Some(*id));
+                let next = if key == "up" { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
+                let id = next.and_then(|i| shown.get(i)).map(|id| id.to_string());
+                if let Some(id) = id {
+                    self.switch_to(id, window);
+                    cx.notify();
+                }
+                None
+            }
             "t" => {
                 if let Some(c) = at.map(|i| &self.terminals[i]) {
                     self.start_shell(c.folder.display().to_string(), Some(c.session.clone()), window, cx);
@@ -137,7 +146,7 @@ impl TerminalView {
             }
             _ => key.parse::<usize>().ok().filter(|n| (1..=9).contains(n)).map(|n| n - 1),
         };
-        if let Some(c) = target.and_then(|i| self.terminals.get(i)) {
+        if let Some(c) = target.and_then(|i| self.terminals.iter().filter(|c| self.shown(c)).nth(i)) {
             self.switch_to(c.id.clone(), window);
             cx.notify();
         }
