@@ -5,16 +5,6 @@ mot 2.1.332.
 
 ## Det viktigste, etter verdi delt på kostnad
 
-1. **Vis det Claude-en sier om seg selv.** Claude Code sender `msg` i OSC 7501, og
-   kjernen har det i `Status.message`. Ingen klient viser det, og `nerdr liste --json`
-   har det ikke med.
-   - `working`: hva den holder på med, som «Running nerdr-core ls --json …».
-   - `blocked`: teksten i spørsmålet, som «trust this folder» eller «allow network:
-     host». `kind` skiller `permission`, `question` og `auth`.
-   - `done`: en egen tekst om turen som ble ferdig.
-
-   Det erstatter ordene «spør» og «jobber», som ikke sier brukeren noe. Første steg:
-   én avkortet linje under oppgaven på kort som spør, og feltet `melding` i JSON.
 2. **`error` er en egen tilstand.** `kjerne/src/terminaler.rs:85` gjør `State::Error`
    om til `Klar`, så en Claude som stoppet på en API-feil, ser ferdig ut. Har du ikke
    sett den, blir den `◆` og står blant dem som venter, men uten grunn. Bedrock 403
@@ -47,6 +37,10 @@ mot 2.1.332.
 
 ## Lagt bort, og hvorfor
 
+- **Vis det Claude-en sier om seg selv** (`Status.message` på kortet). I auto mode spør
+  Claude-ene sjelden, så spør-teksten, der verdien er størst, vises nesten aldri.
+  Jobber-teksten («Writing scripts/x.sh») endrer ikke hva du gjør. Den kan komme som
+  et valg i utseendet, siden den er morsom å se på.
 - **Svare ja fra lista.** Dialogen har ingen y/n. Enter velger det som er markert,
   og det kan være «Yes, don't ask again». Tastene kan bindes om, og en ny dialog kan
   komme før tasten når fram. Esc for nei er trygt, men «neste som venter» og Enter
