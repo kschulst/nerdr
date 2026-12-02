@@ -80,7 +80,7 @@ impl Render for TerminalView {
                         .flex_none()
                         .child(topbar::render(self, true, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, cx)))
-                        .child(div().px(px(12.0)).py(px(8.0)).child(topbar::build_tag(self))),
+                        .children(topbar::build_tag(self).map(|tag| div().px(px(12.0)).py(px(8.0)).child(tag))),
                 )
                 .child(frame)
         } else {

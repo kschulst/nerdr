@@ -1,26 +1,23 @@
 # Før nerdr-app kan releases
 
-`scripts/app-dev.sh` lager en `nerdr dev.app` som bare er et script rundt
-release-bygget i repoet. Den virker på maskinen den er laget på. Dette gjenstår
-før appen kan installeres hos andre.
+`scripts/pakk-app.sh` lager `nerdr.app` med `nerdr-core` ved siden av appen,
+signert ad hoc. Dette gjenstår før appen kan installeres hos andre.
 
-- **Ekte bundle.** `nerdr-app` og `nerdr-core` kopieres inn i
-  `Contents/MacOS/`, der `kjerne::kobling::binær()` finner kjernen ved siden av
-  appen. Signeres ad hoc med `codesign -s - --deep` etter at bundelen er satt
-  sammen, ellers starter den ikke på Apple Silicon.
-- **Mappa appen står i.** En app fra Dock eller Finder står i `/`, og dev-versjonen
-  går til hjemmemappa før den starter appen. Appen må selv bruke `$HOME` når den
-  ikke får en mappe. Miljøet fra skallet henter den allerede (`shell_env.rs`).
 - **Versjonen til kjernen.** TUI-en og appen kan ha hver sin `nerdr-core` mot
   samme socket, og den som starter først, bestemmer versjonen. Det trengs en
   versjonssjekk ved tilkobling med en tydelig feil, eller én felles binær.
 - **Fonten.** `JetBrains Mono NL` legges i `Contents/Resources/` og lastes med
   `add_fonts`, så appen ikke faller tilbake til Menlo hos dem som ikke har den.
-  Lisensen er OFL.
+  Lisensen er OFL, og lisensteksten må ligge ved. `NERDR_FONT` går fortsatt foran.
 - **Kommando.** `nerdr app [mappe]` i TUI-binæren, som kaller `open -a nerdr`.
-- **Release og installer.** `release.yml` bygger og pakker `nerdr.app` for begge
-  arkitekturene. `installer.sh` legger den i `~/Applications`, og
+- **Release og installer.** `release.yml` kjører `pakk-app.sh` for begge
+  arkitekturene. `installer.sh` legger `nerdr.app` i `~/Applications`, og
   `avinstaller.sh` og `installer-test.sh` følger med.
-- **Nedlasting i nettleser.** Gatekeeper stopper en usignert app med
-  karanteneflagg. `curl | sh` gir ikke flagget. Developer ID og notarisering
-  trengs bare hvis appen skal lastes ned som `.dmg` eller via Homebrew.
+- **README.** Når en release har appen med: et avsnitt om appen, installasjonen
+  og et skjermbilde fra `scripts/eksempel.sh`. Før bildet tas, må eksempelet få
+  et kort som spør (oppsettet til brukeren kan overstyre `--permission-mode`) og
+  la være å laste hooks og plugins.
+
+Appen installeres bare med `curl | sh`. `curl` setter ikke karanteneflagget, så
+Gatekeeper slipper gjennom en app som er signert ad hoc, og Developer ID og
+notarisering trengs ikke.

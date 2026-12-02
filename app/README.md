@@ -14,8 +14,11 @@ så du ikke treffer Claude-ene dine. Åpne den samme terminalen i TUI-en med
 appen blir stående, så et klikk i Dock åpner et nytt vindu med en gang. Cmd+Q avslutter.
 
 `scripts/app-dev.sh` lager `~/Applications/nerdr dev.app`, som starter
-`target/release/nerdr-app` mot den vanlige kjernen. Det som gjenstår før appen kan
-releases, står i `docs/release-todo.md`. `app/ikon.png` er tegnet fra `app/ikon.svg`.
+`target/release/nerdr-app` mot den vanlige kjernen. `scripts/pakk-app.sh` lager den
+ekte `target/nerdr.app`, med binærene inni, og `scripts/eksempel.sh` åpner den mot
+en egen kjerne til skjermbilder. Byggmerket nederst til venstre vises bare utenfor
+en bundle. Det som gjenstår før appen kan releases,
+står i `docs/release-todo.md`. `app/ikon.png` er tegnet fra `app/ikon.svg`.
 
 Fra Dock leser appen miljøet fra `$SHELL -l -i` i bakgrunnen mens vinduet åpnes, og
 terminalene, velgeren og differen får det. `NERDR_FONT` og `NERDR_FONT_SIZE` trengs før

@@ -125,7 +125,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
                     .font_weight(FontWeight::MEDIUM)
                     .child(title_text(view)),
             )
-            .child(build_tag(view))
+            .children(build_tag(view))
         })
 }
 
@@ -174,24 +174,24 @@ fn logo(theme: &Theme) -> Div {
 }
 
 /// Several builds of the app from different worktrees can run at once, and a debug build
-/// is slow enough to be mistaken for a bug.
-pub fn build_tag(view: &TerminalView) -> Div {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    let text = TEXT.get_or_init(|| {
-        let branch = std::env::current_exe()
-            .ok()
-            .and_then(|exe| nerdr_kjerne::git::les(exe.parent()?))
-            .and_then(|r| r.branch);
-        let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
-        [Some(env!("CARGO_PKG_VERSION").to_string()), branch, Some(profile.to_string())]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
-    });
+/// is slow enough to be mistaken for a bug. Neither is true of the app in a bundle.
+pub fn build_tag(view: &TerminalView) -> Option<Div> {
+    static TEXT: OnceLock<Option<String>> = OnceLock::new();
+    let text = TEXT
+        .get_or_init(|| {
+            let exe = std::env::current_exe().ok()?;
+            if exe.to_string_lossy().contains(".app/Contents/MacOS/") {
+                return None;
+            }
+            let branch = nerdr_kjerne::git::les(exe.parent()?).and_then(|r| r.branch);
+            let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+            let parts = [Some(env!("CARGO_PKG_VERSION").to_string()), branch, Some(profile.to_string())];
+            Some(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))
+        })
+        .as_ref()?;
     let theme = view.theme;
     let color = if cfg!(debug_assertions) { hsla(theme.accent) } else { hsla(mix(theme.foreground, theme.background, 0.55)) };
-    div()
+    let tag = div()
         .flex_none()
         .px(px(7.0))
         .rounded_full()
@@ -199,5 +199,6 @@ pub fn build_tag(view: &TerminalView) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .text_color(color)
         .bg(Hsla { a: 0.12, ..color })
-        .child(SharedString::from(text.clone()))
+        .child(SharedString::from(text.clone()));
+    Some(tag)
 }

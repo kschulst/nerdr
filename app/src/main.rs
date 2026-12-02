@@ -28,6 +28,7 @@ actions!(nerdr, [Quit]);
 type Link = (core::Core, UnboundedReceiver<Vec<Melding>>);
 
 fn main() {
+    leave_root();
     warm_up_metal();
     shell_env::read_in_background();
     let target = match std::env::args().nth(1) {
@@ -114,6 +115,15 @@ fn font_family(cx: &App) -> SharedString {
     } else {
         eprintln!("nerdr-app: font {wanted:?} is not installed, using {FALLBACK_FONT}");
         FALLBACK_FONT.into()
+    }
+}
+
+/// Finder and the Dock start apps in `/`, where nobody wants a new shell.
+fn leave_root() {
+    if std::env::current_dir().is_ok_and(|d| d == std::path::Path::new("/"))
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        let _ = std::env::set_current_dir(home);
     }
 }
 
