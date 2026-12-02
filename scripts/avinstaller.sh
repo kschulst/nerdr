@@ -6,46 +6,72 @@
 # eller et eget bygg. Skillen fjernes bare hvis installer.sh i 0.14 la den der.
 set -eu
 
-funnet=
+nl='
+'
+fjernet=
+merknader=
+vis() {
+  case $1 in
+    "$HOME"/*) echo "~${1#"$HOME"}" ;;
+    *) echo "$1" ;;
+  esac
+}
+fjern() {
+  rm -rf "$1"
+  fjernet="$fjernet  $(vis "$1")$nl"
+}
+merk() {
+  merknader="$merknader$1$nl"
+}
+lenke() {
+  merk "$(vis "$1") er en lenke til $(readlink "$1"), og er ikke fjernet."
+}
+
 for mappe in ${NERDR_BIN:+"$NERDR_BIN"} "$HOME/opt/bin" "$HOME/bin" "$HOME/.local/bin"; do
   for program in nerdr nerdr-core; do
     fil=$mappe/$program
     if [ -L "$fil" ]; then
-      echo "$fil er en lenke til $(readlink "$fil"), og er ikke fjernet."
-      funnet=1
+      lenke "$fil"
     elif [ -f "$fil" ]; then
-      rm "$fil"
-      echo "Fjernet $fil."
-      funnet=1
+      fjern "$fil"
     fi
   done
 done
 
 app=$HOME/Applications/nerdr.app
 if [ -L "$app" ]; then
-  echo "$app er en lenke til $(readlink "$app"), og er ikke fjernet."
-  funnet=1
+  lenke "$app"
 elif [ -f "$app/Contents/MacOS/nerdr-app" ]; then
-  rm -rf "$app"
-  echo "Fjernet $app."
-  funnet=1
+  fjern "$app"
 fi
 
 skill=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/nerdr
 if [ -L "$skill" ]; then
-  echo "$skill er en lenke til $(readlink "$skill"), og er ikke fjernet."
+  lenke "$skill"
 elif [ -f "$skill/.installert-av-nerdr" ]; then
-  rm -rf "$skill"
-  echo "Fjernet $skill."
+  fjern "$skill"
 elif [ -e "$skill" ]; then
-  echo "$skill er ikke installert av nerdr, og er ikke fjernet."
+  merk "$(vis "$skill") er ikke installert av nerdr, og er ikke fjernet."
 fi
 
-[ -n "$funnet" ] || echo "Fant ingen nerdr i ~/opt/bin, ~/bin eller ~/.local/bin."
 if [ -e "$HOME/.cargo/bin/nerdr" ]; then
-  echo "Det finnes også en nerdr i ~/.cargo/bin. Er den installert med cargo, fjernes den med: cargo uninstall nerdr"
+  merk "Det finnes også en nerdr i ~/.cargo/bin. Er den installert med cargo, fjernes den med: cargo uninstall nerdr"
+fi
+
+if [ -n "$fjernet" ]; then
+  printf 'nerdr er avinstallert. Fjernet:\n%s' "$fjernet"
+else
+  echo "Fant ingen nerdr i ~/opt/bin, ~/bin, ~/.local/bin eller ~/Applications."
+fi
+[ -z "$merknader" ] || printf '\n%s' "$merknader"
+
+echo
+echo "Står igjen:"
+data=${XDG_DATA_HOME:-$HOME/.local/share}/nerdr
+if [ -d "$data" ]; then
+  printf '  %-22s %s\n' "$(vis "$data")" "innstillingene, som kan slettes"
 fi
 if [ -n "${NERDR_MAPPER:-}" ]; then
-  echo "NERDR_MAPPER er satt. Linja kan fjernes fra skallets oppstartsfil."
+  printf '  %-22s %s\n' NERDR_MAPPER "i skallets oppstartsfil, om du vil fjerne den"
 fi
-echo "En kjerne som kjører, fortsetter til den stoppes, og terminalene i den med den."
+printf '  %-22s %s\n' kjernen "er den i gang, kjører den med terminalene til du stopper dem"

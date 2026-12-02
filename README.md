@@ -20,8 +20,8 @@ selv. Den virker bare med Claude Code, på macOS. Linux er ikke prøvd.
 curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer.sh | sh
 ```
 
-- `nerdr` og `nerdr-core` legges i `~/opt/bin`, `~/bin` eller `~/.local/bin`,
-  den første som finnes, eller der nerdr ligger fra før.
+- `nerdr` og `nerdr-core` legges der nerdr ligger fra før, ellers i den første
+  av `~/opt/bin`, `~/bin` og `~/.local/bin` som står i `PATH`, eller som finnes.
 - `NERDR_BIN=<mappe>` foran `sh` velger en annen mappe, og
   `NERDR_VERSJON=v0.1.0` en bestemt versjon.
 - Kjør kommandoen på nytt for å oppdatere. nerdr oppdaterer seg ikke selv.

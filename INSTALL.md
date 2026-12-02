@@ -17,7 +17,7 @@ curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer
 ```
 
 Scriptet legger `nerdr` og `nerdr-core` i samme mappe. Sier det at mappa ikke
-står i `PATH`, spør om du kan legge til linja i skallets oppstartsfil
+står i `PATH`, spør om du kan legge den i `PATH` i skallets oppstartsfil
 (`~/.zshrc` for zsh). Kjør `nerdr --version` for å se at det virker.
 
 Har brukeren brukt en versjon av nerdr med tmux, står tmux-sesjonene igjen. Si

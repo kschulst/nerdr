@@ -26,9 +26,13 @@ done
 
 # Variabler gis som argumenter, siden `VAR=x funksjon` blir stående i sh.
 # CLAUDE_CONFIG_DIR settes alltid, så den ekte ~/.claude aldri røres.
+# Uten linjene som er like hver gang. hele_installer viser dem.
 installer() {
-  env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" NERDR_URL="file://$T/releases" "$@" sh "$NERDR/scripts/installer.sh" 2>&1 |
-    grep -v 'står ikke i PATH' | sed "s|$T/hjem|~|"
+  hele_installer "$@" | grep -v -e '^$' -e '^  nerdr-core ' -e '^For å starte' -e '^Til da' -e '^Avinstaller med' -e 'avinstaller.sh | sh$'
+}
+hele_installer() {
+  env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" NERDR_URL="file://$T/releases" SHELL=/bin/zsh "$@" sh "$NERDR/scripts/installer.sh" 2>&1 |
+    sed -e "s|$T/hjem|~|g" -e "s|$T|T|g"
 }
 avinstaller() {
   env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" sh "$NERDR/scripts/avinstaller.sh" | sed "s|$T/hjem|~|"
@@ -37,6 +41,10 @@ nytt_hjem() {
   rm -rf "$T/hjem"
   for mappe in "$@"; do mkdir -p "$T/hjem/$mappe"; done
 }
+
+echo "=== hele utskriften, når mappa ikke står i PATH ==="
+nytt_hjem
+hele_installer
 
 echo "=== med ~/opt/bin og ~/bin havner nerdr og nerdr-core i ~/opt/bin ==="
 nytt_hjem opt/bin bin
@@ -54,6 +62,17 @@ installer
 echo "=== ligger den i ~/.local/bin, oppdateres den der selv om ~/bin finnes ==="
 mkdir -p "$T/hjem/bin"
 installer
+
+echo "=== en mappe i PATH velges framfor en som bare finnes ==="
+nytt_hjem opt/bin bin
+installer PATH="$T/hjem/bin:$PATH"
+
+echo "=== en oppdatering sier hvilken versjon den kom fra ==="
+nytt_hjem .local/bin
+printf '#!/bin/sh\necho "nerdr 0.13.0"\n' > "$T/hjem/.local/bin/nerdr"
+chmod +x "$T/hjem/.local/bin/nerdr"
+installer | grep '^nerdr '
+installer | grep '^nerdr '
 
 echo "=== en lenke i ~/opt/bin røres ikke (exit=1) ==="
 nytt_hjem opt/bin
@@ -75,12 +94,12 @@ ls "$T/hjem/.local/bin" 2>/dev/null
 
 echo "=== nerdr.app havner i ~/Applications ==="
 nytt_hjem
-installer | grep Appen
+installer | grep nerdr.app
 ls -A "$T/hjem/Applications"
 
 echo "=== oppdatering erstatter hele appen ==="
 echo gammel > "$T/hjem/Applications/nerdr.app/Contents/MacOS/rest"
-installer | grep Appen
+installer | grep nerdr.app
 ls -A "$T/hjem/Applications"
 ls -A "$T/hjem/Applications/nerdr.app/Contents/MacOS"
 

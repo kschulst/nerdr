@@ -4,7 +4,8 @@
 #
 #   NERDR_VERSJON  en bestemt versjon, som v0.1.0, ellers den siste
 #   NERDR_BIN      mappa de legges i, ellers der nerdr ligger fra før, eller
-#                  den første som finnes av ~/opt/bin, ~/bin og ~/.local/bin
+#                  den første av ~/opt/bin, ~/bin og ~/.local/bin som står i
+#                  PATH, eller som finnes
 set -eu
 
 REPO=nicolayro/nerdr
@@ -34,6 +35,11 @@ else
   for mappe in "$HOME/opt/bin" "$HOME/bin" "$HOME/.local/bin"; do
     if [ -f "$mappe/nerdr" ] && [ ! -L "$mappe/nerdr" ]; then bin=$mappe; break; fi
   done
+  if [ -z "$bin" ]; then
+    for mappe in "$HOME/opt/bin" "$HOME/bin" "$HOME/.local/bin"; do
+      case ":$PATH:" in *":$mappe:"*) bin=$mappe; break ;; esac
+    done
+  fi
   if [ -z "$bin" ]; then
     for mappe in "$HOME/opt/bin" "$HOME/bin" "$HOME/.local/bin"; do
       bin=$mappe
@@ -74,21 +80,27 @@ fi
 
 # Pakket ut ved siden av og flyttet på plass, så en nerdr eller kjerne som
 # kjører, ikke skrives over mens den er i bruk.
+versjon() {
+  [ -x "$1" ] && "$1" --version </dev/null 2>/dev/null | awk '{ print $2 }'
+}
+gammel=$(versjon "$bin/nerdr" || true)
 mkdir -p "$bin"
 tar -xzf "$tmp/$pakke" -C "$tmp"
 for program in nerdr-core nerdr; do
   mv "$tmp/$program" "$bin/$program.ny"
   mv "$bin/$program.ny" "$bin/$program"
 done
-echo "$("$bin/nerdr" --version) er installert i $bin, med nerdr-core ved siden av."
+ny=$(versjon "$bin/nerdr")
 
 apps=$HOME/Applications
 app=$apps/nerdr.app
+appen=
 if [ ! -d "$tmp/nerdr.app" ]; then
   echo "nerdr: pakken har ingen nerdr.app, så appen er ikke installert." >&2
 elif [ -L "$app" ]; then
   echo "nerdr: $app er en lenke til $(readlink "$app"), og er ikke rørt." >&2
 else
+  appen=1
   # Kopiert inn ved siden av først, så den gamle står til den nye er hel. En
   # app som kjører, fortsetter med filene den har åpne.
   mkdir -p "$apps"
@@ -97,11 +109,45 @@ else
   [ -e "$app" ] && mv "$app" "$apps/.nerdr.app.gammel"
   mv "$apps/.nerdr.app.ny" "$app"
   rm -rf "$apps/.nerdr.app.gammel"
-  echo "Appen er installert i $app."
+fi
+
+vis() {
+  case $1 in
+    "$HOME"/*) echo "~${1#"$HOME"}" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+echo
+if [ -z "$gammel" ]; then
+  echo "nerdr $ny er installert."
+elif [ "$gammel" = "$ny" ]; then
+  echo "nerdr $ny er installert på nytt."
+else
+  echo "nerdr er oppdatert fra $gammel til $ny."
+fi
+echo
+printf '  %-12s %-16s %s\n' nerdr "$(vis "$bin")" "kjør nerdr i en terminal"
+printf '  %-12s %-16s %s\n' nerdr-core "$(vis "$bin")" "kjernen, som nerdr og appen starter selv"
+if [ -n "$appen" ]; then
+  printf '  %-12s %-16s %s\n' nerdr.app "$(vis "$apps")" "åpne nerdr fra Spotlight eller Finder"
 fi
 
 case ":$PATH:" in
   *":$bin:"*) ;;
-  *) echo "$bin står ikke i PATH. Legg til i skallets oppstartsfil: export PATH=\"$bin:\$PATH\"" ;;
+  *)
+    case ${SHELL##*/} in
+      zsh) oppstart="~/.zshrc" ;;
+      bash) oppstart="~/.bash_profile" ;;
+      *) oppstart="skallets oppstartsfil" ;;
+    esac
+    echo
+    echo "For å starte nerdr med «nerdr» i en terminal, legg $(vis "$bin") i PATH i $oppstart."
+    echo "Til da: $(vis "$bin/nerdr")"
+    ;;
 esac
+
+echo
+echo "Avinstaller med:"
+echo "  curl -fsSL $URL/latest/download/avinstaller.sh | sh"
 
