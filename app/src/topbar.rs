@@ -110,6 +110,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         .child(toggle)
         .child(new)
         .child(layout)
+        .when(over_list, |d| d.pr(px(18.0)).child(div().flex_1()))
         .child(logo(theme))
         .when(over_list, |d| d.w(px(view.list_width)))
         .when(!over_list, |d| {
