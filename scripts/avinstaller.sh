@@ -1,9 +1,9 @@
 #!/bin/sh
 # Fjerner nerdr, nerdr-core, nerdr.app og skillen fra mappene installer.sh
-# bruker. nerdr lagrer ingenting annet enn innstillingene, som står igjen.
+# har brukt. nerdr lagrer ingenting annet enn innstillingene, som står igjen.
 #
 # Bare vanlige filer slettes. En lenke kan høre til en annen installasjon
-# eller et eget bygg. Skillen fjernes bare hvis installer.sh la den der.
+# eller et eget bygg. Skillen fjernes bare hvis installer.sh i 0.14 la den der.
 set -eu
 
 funnet=

@@ -36,14 +36,7 @@ sett `NERDR_MAPPER` i skallets oppstartsfil, kolonseparert:
 export NERDR_MAPPER=~/git:~/kode
 ```
 
-## 4. Skillen
-
-`installer.sh` har lagt skillen i `~/.claude/skills/nerdr`. Den lærer en Claude å
-lese og styre de andre Claude-ene i nerdr. Sier utskriften at en eldre skill er
-flyttet til `~/.claude/sikkerhetskopi/`, si fra til brukeren hvor den ligger.
-Den gamle skillen brukte tmux og virker ikke med nerdr 0.14.
-
-## 5. Fortell brukeren hvordan nerdr brukes
+## 4. Fortell brukeren hvordan nerdr brukes
 
 - nerdr kjøres i en vanlig terminalfane. Er ingen kjerne i gang, starter nerdr en.
 - Tastene går til terminalen brukeren er inne i. nerdr styres med knappene
@@ -85,8 +78,8 @@ tastene og hvilket prefiks og hvilke mapper som gjelder.
 ## Oppdatere og fjerne
 
 Kjør `installer.sh` på nytt for å oppdatere. nerdr oppdaterer seg ikke selv.
-`avinstaller.sh` fjerner `nerdr`, `nerdr-core` og skillen den la, og
-`~/.local/share/nerdr` kan slettes. Terminalene i kjernen kjører til de stoppes,
-så stopp dem først hvis brukeren vil det.
+`avinstaller.sh` fjerner `nerdr`, `nerdr-core`, `nerdr.app` og skillen som
+`installer.sh` i 0.14 la, og `~/.local/share/nerdr` kan slettes. Terminalene
+i kjernen kjører til de stoppes, så stopp dem først hvis brukeren vil det.
 
 Fjern også `NERDR_MAPPER`- og `PATH`-linjene du la til, hvis brukeren vil det.
