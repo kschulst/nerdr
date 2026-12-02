@@ -151,8 +151,8 @@ impl Look {
             quiet: hsla(mix(theme.foreground, theme.background, 0.65)),
             ask: hsla(theme.accent),
             failed: hsla(theme.ansi[1]),
-            done: hsla(theme.ansi[2]),
-            busy: hsla(theme.ansi[4]),
+            done: hsla(theme.ansi[4]),
+            busy: hsla(theme.ansi[2]),
         }
     }
 
