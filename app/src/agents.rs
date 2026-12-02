@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent,
-    SharedString, Stateful, div, point, prelude::*, pulsating_between, px,
+    AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div,
+    point, prelude::*, px,
 };
 use nerdr_core_protocol::terminal::ListResult;
 use nerdr_kjerne::merke::Merke;
@@ -40,6 +40,11 @@ pub struct Place {
 }
 
 impl Card {
+    /// Whether the card moves, so the list has to be drawn again on the pulse.
+    pub fn pulses(&self) -> bool {
+        self.merke == Some(Merke::Jobber)
+    }
+
     pub fn place(&self) -> Place {
         Place { idle: self.idle, since: self.since }
     }
@@ -120,6 +125,7 @@ fn ago(since: u64, now: u64) -> String {
 }
 
 struct Look {
+    now: u64,
     dim: Hsla,
     panel: Hsla,
     surface: Hsla,
@@ -140,6 +146,7 @@ impl Look {
         let theme = view.theme;
         let panel = view.panel();
         Look {
+            now: nerdr_kjerne::nå_ms(),
             dim: hsla(theme.dim()),
             panel: hsla(panel),
             surface: hsla(mix(theme.background, theme.foreground, 0.025)),
@@ -171,6 +178,16 @@ impl Look {
 
 const DOT: f32 = 8.0;
 
+/// Pulses are drawn from the clock and the list is drawn again on `PULSE`, not on every
+/// frame as GPUI animations are, since each frame draws the whole window.
+pub const PULSE: Duration = Duration::from_millis(100);
+
+/// From 0 to 1 and back once per `period` milliseconds.
+fn phase(now: u64, period: u64) -> f32 {
+    let x = (now % period) as f32 / period as f32;
+    (1.0 - (x * std::f32::consts::TAU).cos()) / 2.0
+}
+
 /// A circle of its own behind the dot, because a shadow keeps the corners of the dot and
 /// turns square as it spreads.
 fn halo(color: Hsla, spread: f32, alpha: f32) -> Div {
@@ -188,14 +205,10 @@ fn status_dot(c: &Card, l: &Look) -> AnyElement {
     let dot = |color: Hsla| div().size(px(DOT)).rounded_full().bg(color);
     let base = div().relative().flex_none().size(px(DOT));
     match (c.merke, l.accent(c.merke)) {
-        (Some(Merke::Jobber), Some(color)) => base
-            .child(halo(color, 3.0, 0.28).with_animation(
-                SharedString::from(format!("pulse-{}", c.id)),
-                Animation::new(Duration::from_millis(1600)).repeat().with_easing(pulsating_between(0.0, 1.0)),
-                move |_, t| halo(color, 3.0 + 2.0 * t, 0.28 - 0.23 * t),
-            ))
-            .child(dot(color).absolute())
-            .into_any_element(),
+        (Some(Merke::Jobber), Some(color)) => {
+            let t = phase(l.now, 2400);
+            base.child(halo(color, 3.0 + 2.0 * t, 0.28 - 0.23 * t)).child(dot(color).absolute()).into_any_element()
+        }
         (Some(Merke::Starter), Some(color)) => base.child(dot(color)).into_any_element(),
         (_, Some(color)) => base.child(halo(color, 3.0, 0.22)).child(dot(color).absolute()).into_any_element(),
         (_, None) => base.child(dot(l.quiet)).into_any_element(),

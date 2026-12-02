@@ -66,6 +66,8 @@ pub struct TerminalView {
     pub list_hidden: bool,
     /// Done cards as plain rows, and no branch on the active ones.
     pub compact: bool,
+    /// The pulse stops while the window is in the background.
+    pub active: bool,
     /// The edge of the list is being dragged.
     pub resizing: bool,
     /// The link under the mouse while Cmd is held.
@@ -73,6 +75,7 @@ pub struct TerminalView {
     _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
+    _pulse: gpui::Task<()>,
 }
 
 impl TerminalView {
@@ -112,6 +115,7 @@ impl TerminalView {
             list_width: agents::WIDTH,
             list_hidden: false,
             compact: compact_saved(),
+            active: true,
             resizing: false,
             link: None,
             _picker_reader: None,
@@ -119,6 +123,17 @@ impl TerminalView {
             _tick: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
                 if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }),
+            _pulse: cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(agents::PULSE).await;
+                let alive = this.update(cx, |v, cx| {
+                    if v.active && v.terminals.iter().any(|c| c.pulses()) {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
                     break;
                 }
             }),
@@ -138,7 +153,8 @@ impl TerminalView {
             Target::New => view.choosing = true,
         }
         cx.observe_window_activation(window, |view, window, cx| {
-            view.send(vec![InputEvent::Focus { focused: window.is_window_active() }]);
+            view.active = window.is_window_active();
+            view.send(vec![InputEvent::Focus { focused: view.active }]);
             cx.notify();
         })
         .detach();
