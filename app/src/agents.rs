@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div,
-    point, prelude::*, px,
+    linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 use nerdr_core_protocol::terminal::ListResult;
 use nerdr_kjerne::merke::Merke;
@@ -10,6 +10,10 @@ use nerdr_kjerne::terminaler::{self, Terminal};
 
 use crate::terminal::TerminalView;
 use crate::theme::{UI_FONT, hsla, mix};
+
+const PURPLE: u32 = 0x8b5cf6;
+const TEAL: u32 = 0x14b8a6;
+const BLACK: nerdr_core_protocol::display::Rgb = nerdr_core_protocol::display::Rgb { r: 0, g: 0, b: 0 };
 
 pub const WIDTH: f32 = 310.0;
 pub const MIN_WIDTH: f32 = 200.0;
@@ -76,6 +80,10 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
     });
     for c in &mut cards {
         c.listed_idle = place(c).idle;
+        // You are looking at it, but it keeps its color while it keeps its place.
+        if !c.listed_idle && c.merke == Some(Merke::Sett) && current == Some(c.id.as_str()) {
+            c.merke = Some(Merke::Ulest);
+        }
     }
     (exited, cards)
 }
@@ -127,11 +135,8 @@ fn ago(since: u64, now: u64) -> String {
 struct Look {
     now: u64,
     dim: Hsla,
-    panel: Hsla,
-    surface: Hsla,
-    surface_hovered: Hsla,
-    selected: Hsla,
-    hovered: Hsla,
+    panel_top: Hsla,
+    panel_bottom: Hsla,
     hovered_more: Hsla,
     bright: Hsla,
     quiet: Hsla,
@@ -148,11 +153,8 @@ impl Look {
         Look {
             now: nerdr_kjerne::nå_ms(),
             dim: hsla(theme.dim()),
-            panel: hsla(panel),
-            surface: hsla(mix(theme.background, theme.foreground, 0.025)),
-            surface_hovered: hsla(mix(theme.background, theme.foreground, 0.05)),
-            selected: hsla(mix(theme.background, theme.foreground, 0.11)),
-            hovered: hsla(mix(panel, theme.foreground, 0.04)),
+            panel_top: hsla(mix(panel, BLACK, 0.45)),
+            panel_bottom: hsla(mix(panel, BLACK, 0.6)),
             hovered_more: hsla(mix(theme.background, theme.foreground, 0.16)),
             bright: hsla(theme.foreground),
             quiet: hsla(mix(theme.foreground, theme.background, 0.65)),
@@ -161,6 +163,10 @@ impl Look {
             done: hsla(theme.ansi[4]),
             busy: hsla(theme.ansi[2]),
         }
+    }
+
+    fn glass(&self, a: f32) -> Hsla {
+        Hsla { a, ..self.bright }
     }
 
     /// The color of what the card wants from you; nothing when it wants nothing.
@@ -200,18 +206,21 @@ fn halo(color: Hsla, spread: f32, alpha: f32) -> Div {
         .bg(Hsla { a: alpha, ..color })
 }
 
-/// The halo breathes while the Claude works, which is calmer than a spinner.
+/// The halo breathes while the Claude works, which is calmer than a spinner. A dark ring
+/// between the dot and the halo keeps the color clear over the colored backdrop, and the
+/// done ones are hollow.
 fn status_dot(c: &Card, l: &Look) -> AnyElement {
-    let dot = |color: Hsla| div().size(px(DOT)).rounded_full().bg(color);
+    let dot = |color: Hsla| div().absolute().size(px(DOT)).rounded_full().bg(color);
+    let ring = halo(gpui::black(), 1.5, 0.6);
     let base = div().relative().flex_none().size(px(DOT));
     match (c.merke, l.accent(c.merke)) {
         (Some(Merke::Jobber), Some(color)) => {
             let t = phase(l.now, 2400);
-            base.child(halo(color, 3.0 + 2.0 * t, 0.28 - 0.23 * t)).child(dot(color).absolute()).into_any_element()
+            base.child(halo(color, 3.0 + 2.0 * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
         }
         (Some(Merke::Starter), Some(color)) => base.child(dot(color)).into_any_element(),
-        (_, Some(color)) => base.child(halo(color, 3.0, 0.22)).child(dot(color).absolute()).into_any_element(),
-        (_, None) => base.child(dot(l.quiet)).into_any_element(),
+        (_, Some(color)) => base.child(halo(color, 3.5, 0.3)).child(ring).child(dot(color)).into_any_element(),
+        (_, None) => base.child(dot(gpui::transparent_black()).border(px(1.5)).border_color(l.quiet)).into_any_element(),
     }
 }
 
@@ -238,12 +247,11 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
                 list = list.child(g);
             }
             list = list.child(heading(if c.listed_idle { "Done" } else { "Active" }, count, &look, !first));
-            // Rows without a surface need less room between them than cards with a shadow.
-            group = Some((c.listed_idle, div().flex().flex_col().gap(px(if view.compact && c.listed_idle { 2.0 } else { 6.0 }))));
+            group = Some((c.listed_idle, div().flex().flex_col().gap(px(2.0))));
         }
         let id = c.id.clone();
         let current = view.current() == Some(c.id.as_str());
-        let item = card_view(c, current, view.compact, &look, now, cx).on_mouse_down(
+        let item = row_view(c, current, view.two_lines, &look, now, cx).on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, _: &MouseDownEvent, window, cx| {
                 view.switch_to(id.clone(), window);
@@ -262,7 +270,6 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         .flex_none()
         .relative()
         .w(px(view.list_width))
-        .bg(look.panel)
         .font_family(UI_FONT)
         .text_size(px(13.0))
         .child(div().id("cards").flex_1().min_h_0().overflow_y_scroll().pb(px(10.0)).child(list))
@@ -285,18 +292,43 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
         )
 }
 
+/// Behind the whole window with `color`: almost black, with a glow in two corners of the
+/// list. The terminal keeps its own background over it.
+pub fn backdrop(view: &TerminalView) -> Div {
+    let look = Look::new(view);
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
+        .child(glow(PURPLE, 1.2, 1.0).top(px(-40.0)).left(px(-20.0)))
+        .child(glow(TEAL, 1.0, 0.75).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
+}
+
+/// A wide faint glow with a brighter core, made of shadows since GPUI has no radial
+/// gradient. `strength` scales how strong it is, `reach` how far it spreads.
+fn glow(color: u32, strength: f32, reach: f32) -> Div {
+    let color = Hsla::from(gpui::rgb(color));
+    let tone = |a: f32| Hsla { a: a * strength, ..color };
+    div().absolute().size(px(80.0)).rounded_full().shadow(vec![
+        shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach),
+        shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach),
+    ])
+}
+
 fn heading(text: &'static str, count: usize, l: &Look, gap: bool) -> Div {
+    let rule = || div().flex_1().h(px(1.0)).bg(l.glass(0.09));
     div()
         .flex()
         .items_center()
-        .gap(px(6.0))
-        .px(px(8.0))
-        .pt(px(if gap { 12.0 } else { 2.0 }))
-        .text_size(px(11.0))
-        .font_weight(FontWeight::SEMIBOLD)
+        .gap(px(8.0))
+        .px(px(10.0))
+        .pt(px(if gap { 12.0 } else { 4.0 }))
+        .pb(px(2.0))
+        .text_size(px(11.5))
         .text_color(l.dim)
-        .child(text)
-        .child(div().px(px(6.0)).rounded_full().bg(l.hovered).text_size(px(10.5)).child(count.to_string()))
+        .child(format!("{text} · {count}"))
+        .child(rule())
 }
 
 /// Closes at once, as a tab does. Over the time, which it hides on hover.
@@ -330,45 +362,37 @@ fn close_button(id: &str, top: f32, l: &Look, cx: &mut Context<TerminalView>) ->
 
 const CARD: &str = "card";
 
-/// Every card floats on a surface of its own, so the list does not blend into the rest of
-/// the window. In `compact` the done ones are rows without one.
-fn card_view(c: &Card, current: bool, compact: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
-    let time = div().flex_none().text_color(l.dim).group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now));
-    let card = div()
+/// Rows as the tabs in Arc: nothing but the one you are in has a surface, so the backdrop
+/// gets the room. With `two` the active ones have the project in their color and the time
+/// on a line above, so the task under gets the whole width.
+fn row_view(c: &Card, current: bool, two: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let row = div()
         .id(SharedString::from(c.id.clone()))
         .group(CARD)
         .relative()
-        .px(px(11.0))
-        .bg(if current { l.selected } else { l.surface })
-        .when(!current, |d| d.hover(|s| s.bg(l.surface_hovered)));
-    if compact && c.listed_idle {
-        return card
-            .when(!current, |d| d.bg(gpui::transparent_black()))
-            .flex()
+        .flex()
+        .px(px(10.0))
+        .py(px(7.0))
+        .rounded(px(8.0))
+        .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0)]))
+        .when(!current, |d| d.hover(|s| s.bg(l.glass(0.05))));
+    let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(c.listed_idle && !current, |d| d.text_color(l.dim));
+    if !two || c.listed_idle {
+        return row
             .items_center()
-            .gap(px(8.0))
-            .py(px(7.5))
-            .rounded(px(10.0))
-            .line_height(px(20.0))
+            .gap(px(9.0))
             .child(status_dot(c, l))
-            .child(line(c.title.clone()).flex_1().font_weight(FontWeight::MEDIUM))
-            .child(time.text_size(px(11.0)))
-            .child(close_button(&c.id, 9.0, l, cx));
+            .child(title)
+            .child(time(c, l, now))
+            .child(close_button(&c.id, 8.5, l, cx));
     }
     let project = match c.merke {
         Some(Merke::Starter) => None,
         m => l.accent(m),
     };
-    card.flex()
-        .flex_col()
-        .py(px(8.0))
-        .rounded(px(12.0))
-        .shadow(vec![BoxShadow {
-            color: Hsla { h: 0.0, s: 0.0, l: 0.0, a: 0.35 },
-            offset: point(px(0.0), px(3.0)),
-            blur_radius: px(10.0),
-            spread_radius: px(0.0),
-        }])
+    // On main the branch says nothing the project does not.
+    let branch = c.branch.as_ref().filter(|b| !matches!(b.as_str(), "main" | "master"));
+    row.flex_col()
         .child(
             div()
                 .flex()
@@ -377,17 +401,24 @@ fn card_view(c: &Card, current: bool, compact: bool, l: &Look, now: u64, cx: &mu
                 .text_size(px(11.5))
                 .line_height(px(17.0))
                 .child(status_dot(c, l))
-                .child(line(c.project.clone()).flex_1().font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
-                .child(time),
+                .child(line(c.project.clone()).flex_none().max_w(px(150.0)).font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
+                .child(line(branch.cloned().unwrap_or_default()).flex_1().text_size(px(11.0)).text_color(l.quiet))
+                .child(time(c, l, now)),
         )
-        .child(own_row(line(c.title.clone()).font_weight(FontWeight::MEDIUM).line_height(px(20.0))))
-        .when(!compact, |d| {
-            d.child(own_row(
-                line(c.branch.clone().map(|b| format!("⎇ {b}")).unwrap_or_default())
-                    .text_color(l.dim)
-                    .text_size(px(11.5))
-                    .line_height(px(17.0)),
-            ))
-        })
+        .child(own_row(title.font_weight(FontWeight::MEDIUM)))
         .child(close_button(&c.id, 7.0, l, cx))
 }
+
+fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.0), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+    }
+}
+
+fn time(c: &Card, l: &Look, now: u64) -> Div {
+    div().flex_none().text_size(px(11.0)).text_color(l.quiet).group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now))
+}
+

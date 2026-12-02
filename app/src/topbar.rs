@@ -88,10 +88,10 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
             cx.notify();
         }),
     );
-    let layout = look.button("layout", if view.compact { "list-compact.svg" } else { "list-full.svg" }).on_mouse_down(
+    let layout = look.button("layout", if view.two_lines { "list-full.svg" } else { "list-compact.svg" }).on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
-            view.toggle_compact();
+            view.toggle_lines();
             cx.stop_propagation();
             cx.notify();
         }),
@@ -105,7 +105,6 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         .pl(px(LEFT))
         .pr(px(12.0))
         .gap(px(4.0))
-        .bg(hsla(panel))
         .font_family(UI_FONT)
         .text_size(px(12.5))
         .child(toggle)

@@ -111,6 +111,11 @@ impl TerminalView {
                 self.toggle_list(window);
                 None
             }
+            "g" => {
+                self.toggle_color();
+                cx.notify();
+                None
+            }
             "n" | "r" => {
                 self.open_picker(key == "r", cx);
                 None

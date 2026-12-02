@@ -64,8 +64,10 @@ pub struct TerminalView {
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub list_width: f32,
     pub list_hidden: bool,
-    /// Done cards as plain rows, and no branch on the active ones.
-    pub compact: bool,
+    /// Two lines for the active ones; otherwise all are one line, as tabs.
+    pub two_lines: bool,
+    /// Purple and teal behind the window instead of the flat panel.
+    pub color: bool,
     /// The pulse stops while the window is in the background.
     pub active: bool,
     /// The edge of the list is being dragged.
@@ -114,7 +116,8 @@ impl TerminalView {
             picker: None,
             list_width: agents::WIDTH,
             list_hidden: false,
-            compact: compact_saved(),
+            two_lines: saved("list").as_deref() != Some("tabs"),
+            color: saved("look").as_deref() == Some("color"),
             active: true,
             resizing: false,
             link: None,
@@ -267,7 +270,7 @@ impl TerminalView {
         &self.title
     }
 
-    fn shown_list_width(&self) -> f32 {
+    pub fn shown_list_width(&self) -> f32 {
         if self.list_hidden { 0.0 } else { self.list_width }
     }
 
@@ -276,11 +279,22 @@ impl TerminalView {
         self.focus.focus(window);
     }
 
-    pub fn toggle_compact(&mut self) {
-        self.compact = !self.compact;
+    pub fn toggle_lines(&mut self) {
+        self.two_lines = !self.two_lines;
+        self.save_settings();
+    }
+
+    pub fn toggle_color(&mut self) {
+        self.color = !self.color;
+        self.save_settings();
+    }
+
+    fn save_settings(&self) {
         if let Some(file) = settings_file() {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-            let _ = std::fs::write(file, if self.compact { "list=compact\n" } else { "list=full\n" });
+            let list = if self.two_lines { "lines" } else { "tabs" };
+            let look = if self.color { "color" } else { "flat" };
+            let _ = std::fs::write(file, format!("list={list}\nlook={look}\n"));
         }
     }
 
@@ -299,8 +313,9 @@ fn settings_file() -> Option<std::path::PathBuf> {
     Some(nerdr_kjerne::datamappe()?.join("app-innstillinger"))
 }
 
-fn compact_saved() -> bool {
-    settings_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.lines().any(|l| l.trim() == "list=compact"))
+fn saved(key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(settings_file()?).ok()?;
+    text.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('=').map(str::to_string))
 }
 
 pub fn font_size() -> f32 {

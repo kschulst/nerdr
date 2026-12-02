@@ -34,6 +34,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+R | fortsett en tidligere samtale |
 | Cmd+T | nytt skall i mappa og sesjonen du står i |
 | Cmd+B | skjul eller vis lista |
+| Cmd+G | flatt eller lilla og turkis bak vinduet |
 | Cmd+↑ / Cmd+↓ | kortet over eller under |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
