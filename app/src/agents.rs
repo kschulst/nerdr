@@ -127,7 +127,7 @@ fn ago(since: u64, now: u64) -> String {
     match s {
         0..60 => format!("{s}s"),
         60..3600 => format!("{}m", s / 60),
-        3600..86400 => format!("{}h", s / 3600),
+        3600..86400 => format!("{}t", s / 3600),
         _ => format!("{}d", s / 86400),
     }
 }
@@ -239,7 +239,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
     let now = nerdr_kjerne::nå_ms();
     let current = view.current();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
-    for (key, title) in [(ACTIVE, "Active"), (DONE, "Done")] {
+    for (key, title) in [(ACTIVE, "Aktive"), (DONE, "Ferdige")] {
         let members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c) == key).collect();
         if members.is_empty() {
             continue;
@@ -260,7 +260,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
             rows = rows.child(item);
         }
         // Open, the rows show how many there are; folded, the count stands in for them.
-        let label = if folded { format!("{} {key}", members.len()) } else { title.to_string() };
+        let label = if folded { format!("{} {}", members.len(), title.to_lowercase()) } else { title.to_string() };
         list = list.child(section(key, label, rows, hovered, &look, cx));
     }
     div()
@@ -335,7 +335,7 @@ fn new_task(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
         .cursor_pointer()
         .hover(|s| s.bg(l.glass(0.06)).text_color(l.dim))
         .child(div().w(px(DOT)).flex_none().child("+"))
-        .child(div().flex_1().child("New task…"))
+        .child(div().flex_1().child("Ny oppgave …"))
         .child(div().flex_none().text_size(px(11.0)).text_color(l.quiet).child("⌘N"))
         .on_mouse_down(
             MouseButton::Left,

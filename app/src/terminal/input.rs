@@ -171,7 +171,7 @@ impl TerminalView {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }
-            Err(e) => self.error = Some(format!("Could not start {name}: {e}")),
+            Err(e) => self.error = Some(format!("Fikk ikke startet {name}: {e}")),
         }
     }
 

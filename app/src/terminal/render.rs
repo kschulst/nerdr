@@ -136,7 +136,7 @@ impl TerminalView {
             .font_family(UI_FONT)
             .text_size(px(13.0))
             .text_color(dim)
-            .child("No sessions")
+            .child("Ingen sesjoner")
             .child(
                 div()
                     .id("new-session")
@@ -146,7 +146,7 @@ impl TerminalView {
                     .text_color(hsla(self.theme.foreground))
                     .bg(hsla(mix(self.theme.background, self.theme.foreground, 0.08)))
                     .hover(|s| s.bg(hsla(mix(self.theme.background, self.theme.foreground, 0.14))))
-                    .child("New session  ⌘N")
+                    .child("Ny sesjon  ⌘N")
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {

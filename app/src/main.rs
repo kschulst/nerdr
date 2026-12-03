@@ -68,7 +68,7 @@ fn main() {
         }
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Quit nerdr", Quit)] }]);
+        cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
         if !open_window(cx, target, Some(link)) {
             cx.quit();
             return;

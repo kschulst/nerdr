@@ -22,7 +22,7 @@ impl TerminalView {
                             self.set_title(&t.title, window);
                             self.switch_to(t.id, window);
                         }
-                        Err(e) => self.error = Some(format!("Unexpected reply to terminal.start: {e}")),
+                        Err(e) => self.error = Some(format!("Uventet svar på terminal.start: {e}")),
                     },
                     (Some(Pending::Attach), Ok(v)) => {
                         let Ok(t) = serde_json::from_value::<Terminal>(v) else { continue };
