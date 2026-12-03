@@ -14,7 +14,8 @@ så du ikke treffer Claude-ene dine. Åpne den samme terminalen i TUI-en med
 appen blir stående, så et klikk i Dock åpner et nytt vindu med en gang. Cmd+Q avslutter.
 
 `scripts/app-dev.sh` lager `~/Applications/nerdr dev.app`, som starter
-`target/release/nerdr-app` mot den vanlige kjernen. `scripts/pakk-app.sh` lager den
+`target/release/nerdr-app` mot den vanlige kjernen. `scripts/oppdater-dev.sh` henter
+main og bygger release, så den er nyeste main neste gang den startes. `scripts/pakk-app.sh` lager den
 ekte `target/nerdr.app`, med binærene inni, og `scripts/eksempel.sh` åpner den mot
 en egen kjerne til skjermbilder. Byggmerket nederst til venstre vises bare utenfor
 en bundle. Det som gjenstår før appen kan releases,
