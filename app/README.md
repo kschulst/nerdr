@@ -15,7 +15,7 @@ appen blir stående, så et klikk i Dock åpner et nytt vindu med en gang. Cmd+Q
 
 `scripts/app-dev.sh` lager `~/Applications/nerdr dev.app`, som starter
 `target/release/nerdr-app` mot den vanlige kjernen. `scripts/oppdater-dev.sh` henter
-main og bygger release, så den er nyeste main neste gang den startes. `scripts/pakk-app.sh` lager den
+main, bygger release og starter den på nytt. `scripts/pakk-app.sh` lager den
 ekte `target/nerdr.app`, med binærene inni, og `scripts/eksempel.sh` åpner den mot
 en egen kjerne til skjermbilder. Byggmerket nederst til venstre vises bare utenfor
 en bundle. Det som gjenstår før appen kan releases,
