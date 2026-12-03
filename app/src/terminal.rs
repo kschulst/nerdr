@@ -5,8 +5,8 @@ use std::time::Duration;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Context, FocusHandle, Focusable, Pixels, Point, Size, Window};
-use nerdr_core_protocol::input::InputEvent;
-use nerdr_core_protocol::methods::{DisplaySet, EventsSubscribe, Empty, TerminalStart, TerminalStop};
+use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
+use nerdr_core_protocol::methods::{DisplaySet, EventsSubscribe, Empty, TerminalInput, TerminalStart, TerminalStop};
 use nerdr_core_protocol::screen::Screen;
 use nerdr_core_protocol::terminal::{IdParams, StartParams};
 use nerdr_kjerne::kobling::Melding;
@@ -76,6 +76,14 @@ pub struct TerminalView {
     /// The sections in the list that are folded, by name.
     pub folded: std::collections::HashSet<String>,
     pub hovered_section: Option<String>,
+    /// One per terminal, made the first time it is shown and kept, so the file and scroll stay.
+    diffs: std::collections::HashMap<String, crate::diff::Diff>,
+    /// The terminals that show their diff, so it is there again when you come back.
+    diff_shown: HashSet<String>,
+    /// The terminal an editor opened from the diff goes back to, until the editor has started.
+    editor_from: Option<String>,
+    /// The editor and the terminal it goes back to when it exits.
+    editor: Option<(String, String)>,
     /// The link under the mouse while Cmd is held.
     link: Option<links::Link>,
     _picker_reader: Option<gpui::Task<()>>,
@@ -127,6 +135,10 @@ impl TerminalView {
             resizing: false,
             folded: saved("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
             hovered_section: None,
+            diffs: Default::default(),
+            diff_shown: HashSet::new(),
+            editor_from: None,
+            editor: None,
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
@@ -319,6 +331,61 @@ impl TerminalView {
             folded.sort();
             let _ = std::fs::write(file, format!("list={list}\nlook={look}\nfolded={}\n", folded.join(",")));
         }
+    }
+
+    /// The diff the terminal you are in shows instead of its screen.
+    pub(crate) fn diff(&self) -> Option<&crate::diff::Diff> {
+        let id = self.id.as_ref().filter(|id| self.diff_shown.contains(*id))?;
+        self.diffs.get(id)
+    }
+
+    pub(crate) fn toggle_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.id.clone() else { return };
+        if self.diff_shown.remove(&id) {
+            self.focus.focus(window);
+            return;
+        }
+        if !self.diffs.contains_key(&id) {
+            let Some(folder) = self.terminals.iter().find(|c| c.id == id).map(|c| c.folder.clone()) else { return };
+            let diff = crate::diff::open(&folder, cx);
+            if let Ok(view) = &diff {
+                cx.subscribe_in(view, window, |v, _, e: &jetdiff_ui::OpenSource, window, cx| v.open_editor(e, window, cx)).detach();
+                let terminal = id.clone();
+                cx.subscribe(view, move |v, _, e: &jetdiff_ui::CommentWritten, _| v.send_comment(&terminal, e)).detach();
+            }
+            self.diffs.insert(id.clone(), diff);
+        }
+        self.diff_shown.insert(id);
+    }
+
+    /// Pasted and then submitted with Enter, so Claude reads it at once, or after what it is doing.
+    fn send_comment(&mut self, terminal: &str, e: &jetdiff_ui::CommentWritten) {
+        // Enter in a shell would run the comment.
+        let Some(card) = self.terminals.iter().find(|c| c.id == terminal && c.claude_pid.is_some()) else { return };
+        let path = std::path::Path::new(&e.path);
+        let path = path.strip_prefix(&card.folder).unwrap_or(path);
+        let version = match e.side {
+            jetdiff_viewmodel::Side::Left => "gammel kode",
+            jetdiff_viewmodel::Side::Right => "ny kode",
+        };
+        let text = format!("Kommentar på {}:{} ({version}), `{}`:\n{}", path.display(), e.line, e.code.trim(), e.text);
+        let enter = KeyEvent { key: Key::Enter, mods: Vec::new(), action: KeyAction::Press, text: None, unshifted: None };
+        let events = vec![InputEvent::Paste { text, allow_unsafe: true }, InputEvent::Key(enter)];
+        self.core.call::<TerminalInput>(InputParams { id: terminal.to_string(), events }, None);
+    }
+
+    /// Neovim in the agent's session, in place of the diff, which is there again when it exits.
+    fn open_editor(&mut self, e: &jetdiff_ui::OpenSource, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.terminals.iter().find(|c| Some(&c.id) == self.id.as_ref()) else { return };
+        let params = StartParams {
+            command: vec!["nvim".into(), format!("+{}", e.line), e.path.display().to_string()],
+            cwd: card.folder.display().to_string(),
+            labels: start::etiketter(false),
+            session: Some(card.session.clone()),
+            ..StartParams::default()
+        };
+        self.editor_from = Some(card.id.clone());
+        self.start(params, window, cx);
     }
 
     pub fn close(&mut self, id: &str) {

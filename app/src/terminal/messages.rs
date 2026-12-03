@@ -1,5 +1,7 @@
 //! Messages from the core, and the list and connection they drive.
 
+use std::collections::HashSet;
+
 use gpui::{Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
@@ -19,6 +21,9 @@ impl TerminalView {
                 Melding::Svar { id, svar } => match (self.core.take(id), svar) {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
                         Ok(t) => {
+                            if let Some(from) = self.editor_from.take() {
+                                self.editor = Some((t.id.clone(), from));
+                            }
                             self.set_title(&t.title, window);
                             self.switch_to(t.id, window);
                         }
@@ -42,6 +47,9 @@ impl TerminalView {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
                             }
                             self.terminals = running;
+                            let ids: HashSet<&str> = self.terminals.iter().map(|c| c.id.as_str()).collect();
+                            self.diffs.retain(|id, _| ids.contains(id.as_str()));
+                            self.diff_shown.retain(|id| ids.contains(id.as_str()));
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
@@ -97,9 +105,19 @@ impl TerminalView {
                 }
             }
             "events.exited" | "events.removed" => {
+                let back = match self.editor.take() {
+                    Some((editor, back)) if self.id.as_ref() == Some(&editor) => Some(back),
+                    other => {
+                        self.editor = other;
+                        None
+                    }
+                };
                 self.id = None;
                 self.attached = false;
-                self.replace_on_next_list = true;
+                match back {
+                    Some(back) => self.switch_to(back, window),
+                    None => self.replace_on_next_list = true,
+                }
                 self.refresh_list();
                 cx.notify();
             }

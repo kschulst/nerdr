@@ -38,6 +38,9 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+K | ny chat med oppgaven du skriver, der Claude finner mappene selv |
 | Cmd+R | fortsett en tidligere samtale |
 | Cmd+T | nytt skall i mappa og sesjonen du står i |
+| Cmd+D | diffen til mappa, fra jetdiff, eller tilbake til terminalen |
+| c eller dobbeltklikk | i diffen: kommentar på linja, som Claude-en får når du trykker Enter |
+| Cmd+↓ eller F4 | i diffen: Neovim på linja, i samme sesjon. Når du går ut, er du tilbake i diffen |
 | Cmd+B | skjul eller vis lista |
 | Cmd+G | flatt eller lilla og turkis bak vinduet |
 | Cmd+↑ / Cmd+↓ | kortet over eller under |
@@ -56,6 +59,8 @@ bundelen.
 - `topbar.rs`: linja over lista, med knappene for lista, ny sesjon og full eller kompakt
   visning av kortene, og tittelen øverst i rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
+- `diff.rs`: jetdiff i stedet for terminalen, i fargene til appen. Eksperiment: jetdiff hentes
+  fra en lokal klone på branchen `nerdr` i `~/git/jetdiff`, med Rust 1.99.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
 - `shell_env.rs`: miljøet fra login-skallet.
 - `terminal.rs`: `TerminalView`, som holder skjermen, lista og tilkoblingen. Resten av

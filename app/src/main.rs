@@ -1,5 +1,6 @@
 mod agents;
 mod core;
+mod diff;
 mod element;
 mod glyphs;
 mod grid;
@@ -64,10 +65,11 @@ fn main() {
             open_window(cx, Target::New, None);
         }
     });
-    app.with_assets(topbar::Icons).run(move |cx: &mut App| {
+    app.with_assets(diff::Assets).run(move |cx: &mut App| {
         if let Err(e) = cx.text_system().add_fonts(FONT_FILES.map(Cow::Borrowed).to_vec()) {
             eprintln!("nerdr-app: could not load {FONT}: {e}");
         }
+        diff::setup(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);

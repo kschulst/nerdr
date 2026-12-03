@@ -7,6 +7,10 @@ publish.workspace = true
 
 [dependencies]
 futures = "0.3"
+# Eksperiment: den lokale klonen av jetdiff, der kommentar-API-et lages.
+jetdiff-app = { path = "/Users/nicolay.caspersen.roness/git/jetdiff/crates/jetdiff-app" }
+jetdiff-ui = { path = "/Users/nicolay.caspersen.roness/git/jetdiff/crates/jetdiff-ui" }
+jetdiff-viewmodel = { path = "/Users/nicolay.caspersen.roness/git/jetdiff/crates/jetdiff-viewmodel" }
 # Shaders compile at start, so building needs no Metal toolchain from Xcode.
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "runtime_shaders"] }
 nerdr-core-protocol = { path = "../core/crates/protocol" }

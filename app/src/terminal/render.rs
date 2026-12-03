@@ -1,6 +1,6 @@
 //! The terminal view, and the screen without a terminal.
 
-use gpui::{Context, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div, px, prelude::*};
+use gpui::{Context, Focusable, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div, px, prelude::*};
 use nerdr_core_protocol::input::MouseAction;
 
 use crate::agents;
@@ -27,6 +27,25 @@ impl Render for TerminalView {
             area.child(error.clone())
         } else if self.id.is_none() && !self.choosing {
             area.child(self.empty(cx))
+        } else if let Some(diff) = self.diff() {
+            match diff.clone() {
+                Ok(view) => {
+                    // The popups read their keys in `key_down`, which the diff would take first.
+                    let popup = self.picker.is_some() || self.task.is_some();
+                    if popup {
+                        self.focus.focus(window);
+                    } else if self.focus.is_focused(window) {
+                        window.focus(&view.focus_handle(cx));
+                    }
+                    area.p_0()
+                        .on_action(cx.listener(|v, _: &jetdiff_ui::Quit, w, cx| {
+                            v.toggle_diff(w, cx);
+                            cx.notify();
+                        }))
+                        .child(view)
+                }
+                Err(e) => area.child(e),
+            }
         } else {
             area.when(self.link.is_some(), |d| d.cursor_pointer())
                 .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, w, cx| {
