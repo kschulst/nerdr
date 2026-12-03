@@ -116,6 +116,9 @@ pub fn open(folder: &Path, cx: &mut App) -> Diff {
 /// `gh` and `git fetch` take seconds, so this runs in the background.
 pub fn fetch_pull_request(folder: &Path, url: &str) -> Result<jetdiff_git::Repo, String> {
     let pr = jetdiff_git::PullRequest::parse(url).ok_or_else(|| format!("{url} er ikke en PR"))?;
+    if let Some(path) = crate::shell_env::var("PATH") {
+        jetdiff_git::set_path(path);
+    }
     jetdiff_git::Repo::pull_request(folder, &pr).map_err(|e| format!("Fikk ikke hentet {url}: {e}"))
 }
 
