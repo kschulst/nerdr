@@ -44,6 +44,10 @@ pub struct Place {
 }
 
 impl Card {
+    pub fn asks(&self) -> bool {
+        self.merke == Some(Merke::Spør)
+    }
+
     /// Whether the card moves, so the list has to be drawn again on the pulse.
     pub fn pulses(&self) -> bool {
         self.merke == Some(Merke::Jobber)

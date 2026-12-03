@@ -84,6 +84,8 @@ pub struct TerminalView {
     editor_from: Option<String>,
     /// The editor and the terminal it goes back to when it exits.
     editor: Option<(String, String)>,
+    /// Comments for a Claude that asks, sent when it no longer does.
+    queued_comments: std::collections::HashMap<String, Vec<String>>,
     /// The link under the mouse while Cmd is held.
     link: Option<links::Link>,
     _picker_reader: Option<gpui::Task<()>>,
@@ -139,6 +141,7 @@ impl TerminalView {
             diff_shown: HashSet::new(),
             editor_from: None,
             editor: None,
+            queued_comments: Default::default(),
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
@@ -358,7 +361,6 @@ impl TerminalView {
         self.diff_shown.insert(id);
     }
 
-    /// Pasted and then submitted with Enter, so Claude reads it at once, or after what it is doing.
     fn send_comment(&mut self, terminal: &str, e: &jetdiff_ui::CommentWritten) {
         // Enter in a shell would run the comment.
         let Some(card) = self.terminals.iter().find(|c| c.id == terminal && c.claude_pid.is_some()) else { return };
@@ -369,9 +371,33 @@ impl TerminalView {
             jetdiff_viewmodel::Side::Right => "ny kode",
         };
         let text = format!("Kommentar på {}:{} ({version}), `{}`:\n{}", path.display(), e.line, e.code.trim(), e.text);
+        // In a question, Enter would pick what is selected, often Yes.
+        if card.asks() {
+            self.queued_comments.entry(terminal.to_string()).or_default().push(text);
+        } else {
+            self.submit(terminal, text);
+        }
+    }
+
+    /// Pasted and then Enter, as a message is, so Claude reads it at once or after what it is doing.
+    fn submit(&mut self, terminal: &str, text: String) {
         let enter = KeyEvent { key: Key::Enter, mods: Vec::new(), action: KeyAction::Press, text: None, unshifted: None };
         let events = vec![InputEvent::Paste { text, allow_unsafe: true }, InputEvent::Key(enter)];
         self.core.call::<TerminalInput>(InputParams { id: terminal.to_string(), events }, None);
+    }
+
+    /// After a new list. Comments for a terminal that is gone, go with it.
+    pub(super) fn send_queued_comments(&mut self) {
+        let queued = std::mem::take(&mut self.queued_comments);
+        for (terminal, texts) in queued {
+            match self.terminals.iter().find(|c| c.id == terminal) {
+                Some(card) if card.asks() => {
+                    self.queued_comments.insert(terminal, texts);
+                }
+                Some(_) => texts.into_iter().for_each(|text| self.submit(&terminal, text)),
+                None => {}
+            }
+        }
     }
 
     /// Neovim in the agent's session, in place of the diff, which is there again when it exits.

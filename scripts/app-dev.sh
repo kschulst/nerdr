@@ -8,15 +8,20 @@
 # NERDR_CORE_SESSION velger kjernen appen kobler seg til, ellers default. Kjører
 # ikke kjernen, starter appen den med nerdr-core ved siden av seg.
 #
+# NERDR_APP_NAVN gir en app ved siden av «nerdr dev», for et bygg i et worktree:
+#   NERDR_APP_NAVN="nerdr jetdiff" scripts/app-dev.sh
+#
 # Bygg først: cargo build --release -p nerdr-core -p nerdr-app
 set -e
 rot=$(cd "$(dirname "$0")/.." && pwd)
 logo=${1:-$rot/app/ikon.png}
 kjerne=${NERDR_CORE_SESSION:-default}
-app="$HOME/Applications/nerdr dev.app"
+navn=${NERDR_APP_NAVN:-nerdr dev}
+id=nerdr.$(printf %s "$navn" | sed 's/^nerdr *//' | tr -c 'a-zA-Z0-9\n' '-')
+app="$HOME/Applications/$navn.app"
 program="$rot/target/release/nerdr-app"
 
-[ -x "$program" ] || echo "nerdr dev: $program finnes ikke ennå. Bygg med cargo build --release -p nerdr-core -p nerdr-app." >&2
+[ -x "$program" ] || echo "$navn: $program finnes ikke ennå. Bygg med cargo build --release -p nerdr-core -p nerdr-app." >&2
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -26,8 +31,8 @@ cat > "$app/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>nerdr dev</string>
-  <key>CFBundleIdentifier</key><string>io.github.nicolayro.nerdr.dev</string>
+  <key>CFBundleName</key><string>$navn</string>
+  <key>CFBundleIdentifier</key><string>io.github.nicolayro.$id</string>
   <key>CFBundleExecutable</key><string>nerdr</string>
   <key>CFBundleIconFile</key><string>nerdr</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -56,4 +61,4 @@ rm -rf "$(dirname "$ikoner")"
 # Finder og Dock husker ikonet til en app de har sett, til den registreres på nytt.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
 touch "$app"
-echo "Laget $app mot kjernen $kjerne. Start med: open -a \"nerdr dev\""
+echo "Laget $app mot kjernen $kjerne. Start med: open -a \"$navn\""

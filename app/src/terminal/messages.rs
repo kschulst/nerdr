@@ -50,6 +50,7 @@ impl TerminalView {
                             let ids: HashSet<&str> = self.terminals.iter().map(|c| c.id.as_str()).collect();
                             self.diffs.retain(|id, _| ids.contains(id.as_str()));
                             self.diff_shown.retain(|id| ids.contains(id.as_str()));
+                            self.send_queued_comments();
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
