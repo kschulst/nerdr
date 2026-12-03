@@ -119,6 +119,7 @@ impl Render for TerminalView {
             .flex_col()
             .child(body)
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
+            .children(self.task.as_ref().map(|t| crate::task::render_popup(self, t, cx)))
     }
 }
 

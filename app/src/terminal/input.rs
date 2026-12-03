@@ -14,11 +14,22 @@ impl TerminalView {
         let k = &e.keystroke;
         if k.modifiers.platform {
             match k.key.as_str() {
+                "v" if self.task.is_some() => {
+                    if let (Some(t), Some(text)) = (&mut self.task, cx.read_from_clipboard().and_then(|c| c.text())) {
+                        t.paste(&text);
+                    }
+                }
                 "v" => self.paste(cx),
                 "q" => cx.quit(),
                 "w" => window.remove_window(),
                 key => self.command_key(key, window, cx),
             }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.task.is_some() {
+            self.task_key(k, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -114,6 +125,10 @@ impl TerminalView {
             "g" => {
                 self.toggle_color();
                 cx.notify();
+                None
+            }
+            "k" => {
+                self.open_task();
                 None
             }
             "n" | "r" => {

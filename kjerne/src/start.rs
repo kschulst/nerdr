@@ -17,7 +17,19 @@ pub fn chatmappe() -> io::Result<PathBuf> {
         .map(|d| d.join("chat"))
         .ok_or_else(|| io::Error::other("fant ikke hjemmemappa"))?;
     fs::create_dir_all(&mappe)?;
+    skriv_instruks(&mappe)?;
     Ok(mappe)
+}
+
+/// Skrives fra binæren, så instruksen følger versjonen av nerdr som starter chatten.
+const INSTRUKS: &str = include_str!("chat.md");
+
+fn skriv_instruks(mappe: &Path) -> io::Result<()> {
+    let fil = mappe.join("CLAUDE.md");
+    if fs::read_to_string(&fil).ok().as_deref() != Some(INSTRUKS) {
+        fs::write(fil, INSTRUKS)?;
+    }
+    Ok(())
 }
 
 /// Navnet en ny sesjon ber om. Kjernen legger på `-2`, `-3` når det er tatt.
@@ -111,6 +123,16 @@ pub fn skallkommando() -> Vec<String> {
 #[cfg(test)]
 mod tester {
     use super::*;
+
+    #[test]
+    fn chat_mappa_får_instruksen_som_er_bygget_inn() {
+        let mappe = env::temp_dir().join(format!("nerdr-chat-{}", std::process::id()));
+        fs::create_dir_all(&mappe).unwrap();
+        fs::write(mappe.join("CLAUDE.md"), "gammel").unwrap();
+        skriv_instruks(&mappe).unwrap();
+        assert_eq!(fs::read_to_string(mappe.join("CLAUDE.md")).unwrap(), INSTRUKS);
+        fs::remove_dir_all(mappe).unwrap();
+    }
 
     #[test]
     fn sesjonsnavnet_er_mappenavnet() {

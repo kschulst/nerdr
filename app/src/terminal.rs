@@ -59,9 +59,10 @@ pub struct TerminalView {
     sent_size: Option<(u16, u16)>,
     origin: Point<Pixels>,
     title: String,
-    error: Option<String>,
+    pub(crate) error: Option<String>,
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
+    pub task: Option<crate::task::Task>,
     pub list_width: f32,
     pub list_hidden: bool,
     /// Two lines for the active ones; otherwise all are one line, as tabs.
@@ -117,6 +118,7 @@ impl TerminalView {
             error: None,
             marked: None,
             picker: None,
+            task: None,
             list_width: agents::WIDTH,
             list_hidden: false,
             two_lines: saved("list").as_deref() != Some("tabs"),
@@ -170,7 +172,7 @@ impl TerminalView {
     }
 
     /// Right after the app starts, the shell's environment can take a second more.
-    fn start(&mut self, params: StartParams, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn start(&mut self, params: StartParams, window: &Window, cx: &mut Context<Self>) {
         let (cols, rows) = self.fits(window.viewport_size());
         let params = StartParams { cols: Some(cols), rows: Some(rows), ..params };
         cx.spawn(async move |this, cx| {
@@ -216,6 +218,7 @@ impl TerminalView {
                 }
             }
         }));
+        self.task = None;
         self.picker = Some(velger);
     }
 
