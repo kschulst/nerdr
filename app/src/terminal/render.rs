@@ -79,7 +79,7 @@ impl Render for TerminalView {
                         .flex_col()
                         .flex_none()
                         .child(topbar::render(self, true, cx))
-                        .child(div().flex().flex_1().min_h_0().child(agents::render(self, cx)))
+                        .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
                         .children(topbar::build_tag(self).map(|tag| div().px(px(12.0)).py(px(8.0)).child(tag))),
                 )
                 .child(frame)
@@ -91,7 +91,7 @@ impl Render for TerminalView {
             .size_full()
             .relative()
             .bg(hsla(self.panel()))
-            .when(self.color, |d| d.child(agents::backdrop(self)))
+            .when(self.color, |d| d.child(agents::backdrop(self, window)))
             .text_color(hsla(self.theme.foreground))
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)

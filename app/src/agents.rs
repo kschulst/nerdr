@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div,
+    AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 use nerdr_core_protocol::terminal::ListResult;
@@ -134,6 +134,7 @@ fn ago(since: u64, now: u64) -> String {
 
 struct Look {
     now: u64,
+    scale: f32,
     dim: Hsla,
     panel_top: Hsla,
     panel_bottom: Hsla,
@@ -147,11 +148,12 @@ struct Look {
 }
 
 impl Look {
-    fn new(view: &TerminalView) -> Look {
+    fn new(view: &TerminalView, scale: f32) -> Look {
         let theme = view.theme;
         let panel = view.panel();
         Look {
             now: nerdr_kjerne::nå_ms(),
+            scale,
             dim: hsla(theme.dim()),
             panel_top: hsla(mix(panel, BLACK, 0.45)),
             panel_bottom: hsla(mix(panel, BLACK, 0.6)),
@@ -195,8 +197,10 @@ fn phase(now: u64, period: u64) -> f32 {
 }
 
 /// A circle of its own behind the dot, because a shadow keeps the corners of the dot and
-/// turns square as it spreads.
-fn halo(color: Hsla, spread: f32, alpha: f32) -> Div {
+/// turns square as it spreads. The spread is whole device pixels, or the layers are rounded
+/// apart on a screen at scale 1.
+fn halo(color: Hsla, spread: f32, alpha: f32, scale: f32) -> Div {
+    let spread = (spread * scale).round() / scale;
     div()
         .absolute()
         .left(px(-spread))
@@ -211,6 +215,7 @@ fn halo(color: Hsla, spread: f32, alpha: f32) -> Div {
 /// done ones are hollow.
 fn status_dot(c: &Card, l: &Look) -> AnyElement {
     let dot = |color: Hsla| div().absolute().size(px(DOT)).rounded_full().bg(color);
+    let halo = |color, spread, alpha| halo(color, spread, alpha, l.scale);
     let ring = halo(gpui::black(), 1.5, 0.6);
     let base = div().relative().flex_none().size(px(DOT));
     match (c.merke, l.accent(c.merke)) {
@@ -219,7 +224,7 @@ fn status_dot(c: &Card, l: &Look) -> AnyElement {
             base.child(halo(color, 3.0 + 2.0 * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
         }
         (Some(Merke::Starter), Some(color)) => base.child(dot(color)).into_any_element(),
-        (_, Some(color)) => base.child(halo(color, 3.5, 0.3)).child(ring).child(dot(color)).into_any_element(),
+        (_, Some(color)) => base.child(halo(color, 2.5, 0.22)).child(ring).child(dot(color)).into_any_element(),
         (_, None) => base.child(dot(gpui::transparent_black()).border(px(1.5)).border_color(l.quiet)).into_any_element(),
     }
 }
@@ -234,8 +239,8 @@ fn own_row(line: Div) -> Div {
     div().flex().child(line.flex_1())
 }
 
-pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoElement {
-    let look = Look::new(view);
+pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
+    let look = Look::new(view, window.scale_factor());
     let now = nerdr_kjerne::nå_ms();
     let current = view.current();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
@@ -293,8 +298,8 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
 
 /// Behind the whole window with `color`: almost black, with a glow in two corners of the
 /// list. The terminal keeps its own background over it.
-pub fn backdrop(view: &TerminalView) -> Div {
-    let look = Look::new(view);
+pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
+    let look = Look::new(view, window.scale_factor());
     div()
         .absolute()
         .inset_0()
