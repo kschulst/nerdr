@@ -19,8 +19,8 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
   `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
   etter hva som utløser dem. `tegn.rs` er tegningen, delt etter flate i
   `tegn/`. Resten er én fil per tema, og `//!` øverst sier hva den har.
-- `app/` er nerdr-app, GUI-klienten i GPUI. Den er på engelsk, også teksten i
-  vinduet, og `app/README.md` sier hvordan den bygges og testes.
+- `app/` er nerdr-app, GUI-klienten i GPUI. Teksten i vinduet er norsk, og
+  `app/README.md` sier hvordan den bygges og testes.
 
 ## Begreper
 
@@ -52,7 +52,8 @@ bruker `NERDR_CORE_SESSION` og en kort temp-mappe, aldri `default`.
 ## Konvensjoner
 
 - Norsk i `kjerne/` og `tui/`: navn, kommentarer og tekst i TUI-en, med æ, ø og
-  å. `core/` og `app/` er på engelsk. Commit-meldinger er norske overalt.
+  å. `core/` er på engelsk. I `app/` er navn og kommentarer på engelsk, men
+  teksten i vinduet er norsk. Commit-meldinger er norske overalt.
 - Kommentarer forklarer hvorfor, ikke hva.
 - Få avhengigheter, ingen nettverkskall og ingen automatisk oppdatering.
 - JSON fra kommandoene har `versjon`. Felt legges til, men endres ikke.

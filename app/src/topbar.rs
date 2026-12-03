@@ -25,7 +25,6 @@ impl AssetSource for Icons {
         let bytes: &'static [u8] = match path {
             "list-shown.svg" => include_bytes!("../icons/list-shown.svg"),
             "list-hidden.svg" => include_bytes!("../icons/list-hidden.svg"),
-            "new.svg" => include_bytes!("../icons/new.svg"),
             "list-full.svg" => include_bytes!("../icons/list-full.svg"),
             "list-compact.svg" => include_bytes!("../icons/list-compact.svg"),
             _ => return Ok(None),
@@ -80,14 +79,6 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
                 cx.notify();
             }),
         );
-    let new = look.button("new", "new.svg").on_mouse_down(
-        MouseButton::Left,
-        cx.listener(|view, _: &MouseDownEvent, _, cx| {
-            view.open_picker(false, cx);
-            cx.stop_propagation();
-            cx.notify();
-        }),
-    );
     let layout = look.button("layout", if view.two_lines { "list-full.svg" } else { "list-compact.svg" }).on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
@@ -108,7 +99,6 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         .font_family(UI_FONT)
         .text_size(px(12.5))
         .child(toggle)
-        .child(new)
         .child(layout)
         .when(over_list, |d| d.pr(px(18.0)).child(div().flex_1()))
         .child(logo(theme))

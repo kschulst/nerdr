@@ -238,7 +238,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> impl IntoE
     let look = Look::new(view);
     let now = nerdr_kjerne::nå_ms();
     let current = view.current();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0));
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
     for (key, title) in [(ACTIVE, "Active"), (DONE, "Done")] {
         let members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c) == key).collect();
         if members.is_empty() {
@@ -313,6 +313,38 @@ fn glow(color: u32, strength: f32, reach: f32) -> Div {
         shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach),
         shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach),
     ])
+}
+
+/// The same as Cmd+N. Shaped as a field, since a search that can also start a Claude is
+/// meant to take its place.
+fn new_task(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    div()
+        .id("new-task")
+        .flex()
+        .items_center()
+        .gap(px(9.0))
+        .px(px(10.0))
+        .py(px(7.0))
+        .mt(px(2.0))
+        .mb(px(2.0))
+        .rounded(px(9.0))
+        .bg(l.glass(0.03))
+        .border_1()
+        .border_color(l.glass(0.07))
+        .text_color(l.quiet)
+        .cursor_pointer()
+        .hover(|s| s.bg(l.glass(0.06)).text_color(l.dim))
+        .child(div().w(px(DOT)).flex_none().child("+"))
+        .child(div().flex_1().child("New task…"))
+        .child(div().flex_none().text_size(px(11.0)).text_color(l.quiet).child("⌘N"))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                view.open_picker(false, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
 }
 
 /// Also how the settings file names them, so they cannot change.
