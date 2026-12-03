@@ -131,8 +131,18 @@ fn start_kjernen(binær: &Path, socket: Option<&Path>) -> io::Result<()> {
 /// lesertråden. `start` styrer om en kjerne som ikke lytter, startes. Uten
 /// `start` er svaret `Ok(None)` når ingen kjerne lytter.
 pub fn forbindelse(start: bool) -> io::Result<Option<Connection>> {
+    forbindelse_med(&binær(), start)
+}
+
+pub fn forbindelse_med(binær: &Path, start: bool) -> io::Result<Option<Connection>> {
     let socket = paths::socket_path().map_err(io::Error::other)?;
-    koble_eller_start(&socket, &binær(), false, start, |socket| koble_med_hello(socket).map(|(_, c)| c))
+    koble_eller_start(&socket, binær, false, start, |socket| koble_med_hello(socket).map(|(_, c)| c))
+}
+
+/// Kjernen som kom med denne nerdr, også når `NERDR_CORE` peker på en annen,
+/// så en oppgradering ikke starter den gamle igjen.
+pub fn medfølgende_binær() -> PathBuf {
+    binær_fra(None, std::env::current_exe().ok().as_deref(), std::env::var_os("PATH"))
 }
 
 /// Lesetidsgrensen står igjen på strømmen, så et kall mot en kjerne som henger,

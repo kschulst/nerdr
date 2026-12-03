@@ -104,7 +104,8 @@ pub fn tekst() -> String {
          nerdr ny --chat                   start en Claude uten prosjekt\n       \
          nerdr ny --fortsett <id> [mappe]  fortsett en samtale, i mappa den hørte til\n       \
          nerdr ny … --navn <navn>          med et navn, som claude -n\n       \
-         nerdr ny … -- <prompt>            med den første meldingen\n\n  \
+         nerdr ny … -- <prompt>            med den første meldingen\n       \
+         nerdr oppgrader [--ja]            bytt til kjernen som kom med nerdr, og start Claude-ene på nytt\n\n  \
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
          -h, --help     denne hjelpen\n  \
          -v, --version  versjonen\n\n\

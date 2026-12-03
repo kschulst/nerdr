@@ -28,9 +28,9 @@ use nerdr_kjerne::tekst::{mappenavn, varighet};
 const VERSJON: u32 = 1;
 
 /// En Claude i kjernen, med det `liste` viser om den.
-struct Oppføring<'a> {
-    terminal: &'a Terminal,
-    claude: Claude,
+pub(crate) struct Oppføring<'a> {
+    pub(crate) terminal: &'a Terminal,
+    pub(crate) claude: Claude,
     merke: Merke,
     /// Da Claude-en kom inn i delen, som i TUI-et.
     siden: Option<u64>,
@@ -156,11 +156,11 @@ pub fn skriv(tekst: &str) -> io::Result<()> {
     }
 }
 
-fn registeret() -> PathBuf {
+pub(crate) fn registeret() -> PathBuf {
     konfigkatalog().join("sessions")
 }
 
-fn kjernefeil(feil: nerdr_core_protocol::Error) -> io::Error {
+pub(crate) fn kjernefeil(feil: nerdr_core_protocol::Error) -> io::Error {
     io::Error::other(format!("kjernen svarte med feil: {feil}"))
 }
 
@@ -173,14 +173,14 @@ fn terminaler_uten_start() -> io::Result<Option<Vec<Terminal>>> {
     forbindelse(false)?.map(|mut c| terminaler_fra(&mut c)).transpose()
 }
 
-fn terminaler_fra(c: &mut Connection) -> io::Result<Vec<Terminal>> {
+pub(crate) fn terminaler_fra(c: &mut Connection) -> io::Result<Vec<Terminal>> {
     let svar = c.request("terminal.list", json!({})).map_err(kjernefeil)?;
     let liste: ListResult = serde_json::from_value(svar).map_err(io::Error::other)?;
     Ok(liste.terminals.iter().map(|t| terminaler::fra_kjernen(t, &liste.sessions)).collect())
 }
 
 /// Claude-ene som kjører, uten dem som har avsluttet.
-fn oppføringer<'a>(alle: &'a [Terminal], registeret: &Path) -> Vec<Oppføring<'a>> {
+pub(crate) fn oppføringer<'a>(alle: &'a [Terminal], registeret: &Path) -> Vec<Oppføring<'a>> {
     alle.iter()
         .filter(|t| t.claude && t.avsluttet.is_none())
         .filter_map(|t| {

@@ -9,6 +9,7 @@ mod kommandoer;
 mod kopimodus;
 mod markering;
 mod omverden;
+mod oppgrader;
 mod palett;
 mod popup;
 mod taster;
@@ -109,6 +110,7 @@ fn main() {
     };
     let json = ta_flagg(&mut args, "--json");
     let chat = ta_flagg(&mut args, "--chat");
+    let ja = ta_flagg(&mut args, "--ja");
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let valg = start::Valg {
         samtale: fortsett.as_deref(),
@@ -122,6 +124,7 @@ fn main() {
         ["liste"] if !flagg_for_ny => kommandoer::liste(json),
         ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
         ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
+        ["oppgrader"] if !json && !flagg_for_ny => oppgrader::oppgrader(ja),
         ["ny"] if chat && valg.samtale.is_none() => kommandoer::ny_chat(valg, json),
         ["ny"] if valg.samtale.is_some() && !chat => kommandoer::ny(None, valg, json),
         ["ny", mappe] if !chat => kommandoer::ny(Some(mappe), valg, json),
@@ -143,7 +146,7 @@ fn main() {
 
 fn bruk() -> ! {
     eprintln!(
-        "bruk: nerdr [liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | forklar] [--json], eller nerdr --help\n      \
+        "bruk: nerdr [liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
          nerdr ny tar også --navn <navn> og -- <prompt>"
     );
     std::process::exit(2);
