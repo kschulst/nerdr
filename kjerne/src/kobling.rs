@@ -7,6 +7,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
@@ -151,10 +152,25 @@ fn koble_med_hello(socket: &Path) -> io::Result<(UnixStream, Connection)> {
     let strøm = UnixStream::connect(socket)?;
     strøm.set_read_timeout(Some(HELLO_TIMEOUT))?;
     let mut forbindelse = Connection::new(strøm.try_clone()?)?;
-    forbindelse
+    let hei = forbindelse
         .hello()
         .map_err(|e| io::Error::other(format!("hello mot kjernen feilet: {e}")))?;
+    if let Some(tekst) = versjonsbeskjed(&hei.core_version, env!("CARGO_PKG_VERSION")) {
+        let _ = ANNEN_VERSJON.set(tekst);
+    }
     Ok((strøm, forbindelse))
+}
+
+static ANNEN_VERSJON: OnceLock<String> = OnceLock::new();
+
+/// En kjerne som kjører, står igjen når nerdr oppdateres, og noe nytt kan
+/// feile mot den til den er byttet.
+pub fn annen_versjon() -> Option<&'static str> {
+    ANNEN_VERSJON.get().map(String::as_str)
+}
+
+fn versjonsbeskjed(kjernen: &str, nerdr: &str) -> Option<String> {
+    (kjernen != nerdr).then(|| format!("Kjernen er {kjernen} og nerdr {nerdr}. Kjør nerdr oppgrader."))
 }
 
 fn koble(socket: &Path) -> io::Result<(Kobling, Receiver<Melding>)> {
@@ -294,6 +310,15 @@ mod tester {
         assert!(
             matches!(&meldinger[..], [Melding::Svar { id: 3, svar: Err(e) }]
             if e.data.kind == nerdr_core_protocol::ErrorKind::NotFound)
+        );
+    }
+
+    #[test]
+    fn en_kjerne_fra_en_annen_versjon_gir_beskjed_om_oppgrader() {
+        assert_eq!(versjonsbeskjed("0.15.1", "0.15.1"), None);
+        assert_eq!(
+            versjonsbeskjed("0.15.0", "0.15.1").as_deref(),
+            Some("Kjernen er 0.15.0 og nerdr 0.15.1. Kjør nerdr oppgrader.")
         );
     }
 

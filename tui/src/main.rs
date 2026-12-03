@@ -196,6 +196,9 @@ fn kjør() -> io::Result<()> {
     let mut terminal = ratatui::init();
     execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste, EnableFocusChange)?;
     let mut app = App::ny(Box::new(Kjerne::ny(kobling, konfigkatalog())), prosjekter_tx);
+    if let Some(tekst) = kobling::annen_versjon() {
+        app.beskjed(tekst.into());
+    }
     let res = app.løkke(&mut terminal, &rx);
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste, DisableFocusChange, SetCursorStyle::DefaultUserShape);
     ratatui::restore();

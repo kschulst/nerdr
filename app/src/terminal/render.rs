@@ -81,6 +81,9 @@ impl Render for TerminalView {
                         .flex_none()
                         .child(topbar::render(self, true, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
+                        .children(nerdr_kjerne::kobling::annen_versjon().map(|text| {
+                            div().px(px(12.0)).pt(px(8.0)).text_size(px(11.5)).text_color(hsla(self.theme.accent)).child(text)
+                        }))
                         .children(topbar::build_tag(self).map(|tag| div().px(px(12.0)).py(px(8.0)).child(tag))),
                 )
                 .child(frame)
