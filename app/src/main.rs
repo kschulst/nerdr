@@ -6,6 +6,7 @@ mod grid;
 mod keys;
 mod links;
 mod picker;
+mod popup;
 mod task;
 mod shell_env;
 mod terminal;

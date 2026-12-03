@@ -67,6 +67,7 @@ bundelen.
 - `element.rs`: tegningen (bakgrunner, rammetegn, tekst, markør) og IME.
 - `grid.rs`: deler en rad i biter som formes hver for seg på riktig kolonne.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
+- `popup.rs`: det popupene har felles: bakgrunnen, panelet, feltet og linja nederst med tastene.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+K).
 - `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `kjerne::ny`, det
   samme som i TUI-en.

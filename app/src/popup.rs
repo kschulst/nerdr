@@ -1,0 +1,137 @@
+//! What the popups over the terminal share: the dimmed backdrop, the panel, the big
+//! field and the line at the bottom with the status and the keys.
+
+use gpui::{AnyElement, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, div, prelude::*, px};
+
+use crate::terminal::TerminalView;
+use crate::theme::{Theme, UI_FONT, hsla, mix};
+
+const WIDTH: f32 = 620.0;
+pub const FIELD_SIZE: f32 = 20.0;
+
+pub struct Look {
+    pub fg: Hsla,
+    pub dim: Hsla,
+    pub ghost: Hsla,
+    pub faint: Hsla,
+    pub line: Hsla,
+    pub selected: Hsla,
+    pub accent: Hsla,
+    pub surround: Hsla,
+    key_bg: Hsla,
+}
+
+impl Look {
+    pub fn new(theme: &Theme) -> Look {
+        Look {
+            fg: hsla(theme.foreground),
+            dim: hsla(theme.dim()),
+            ghost: hsla(mix(theme.foreground, theme.background, 0.65)),
+            faint: hsla(mix(theme.foreground, theme.background, 0.8)),
+            line: hsla(mix(theme.foreground, theme.background, 0.88)),
+            selected: hsla(mix(theme.background, theme.foreground, 0.08)),
+            accent: hsla(theme.accent),
+            surround: hsla(theme.surround),
+            key_bg: hsla(mix(theme.background, theme.foreground, 0.04)),
+        }
+    }
+
+    pub fn cursor(&self) -> Div {
+        div().flex_none().w(px(1.5)).h(px(FIELD_SIZE + 4.0)).bg(self.accent)
+    }
+
+    pub fn placeholder(&self, text: &'static str) -> Div {
+        div().pl(px(2.0)).text_color(self.ghost).child(text)
+    }
+
+    pub fn key(&self, label: &'static str) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(px(20.0))
+            .h(px(18.0))
+            .px(px(5.0))
+            .rounded(px(5.0))
+            .border_1()
+            .border_b_2()
+            .border_color(self.faint)
+            .bg(self.key_bg)
+            .text_size(px(11.0))
+            .child(label)
+    }
+
+    /// The keys, then what they do. The one Enter does is brighter.
+    pub fn hint(&self, keys: &[&'static str], verb: &'static str, primary: bool) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .text_color(if primary { self.fg } else { self.dim })
+            .children(keys.iter().map(|k| self.key(k)))
+            .child(verb)
+            .into_any_element()
+    }
+
+    pub fn field(&self) -> Div {
+        div().flex().items_center().gap(px(10.0)).px(px(16.0)).py(px(14.0))
+    }
+
+    pub fn field_text(&self) -> Div {
+        div().text_size(px(FIELD_SIZE)).font_weight(FontWeight::LIGHT)
+    }
+
+    pub fn meta(&self, status: impl IntoElement, hints: Vec<AnyElement>) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(14.0))
+            .px(px(14.0))
+            .py(px(9.0))
+            .border_t_1()
+            .border_color(self.line)
+            .text_size(px(11.5))
+            .text_color(self.dim)
+            .child(status)
+            .child(div().flex_1())
+            .children(hints)
+    }
+
+    pub fn panel(&self, theme: &Theme) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .w(px(WIDTH))
+            .overflow_hidden()
+            .rounded(px(14.0))
+            .bg(hsla(theme.background))
+            .border_1()
+            .border_color(self.faint)
+            .shadow_lg()
+            .font_family(UI_FONT)
+            .text_size(px(13.0))
+            .text_color(self.fg)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    }
+}
+
+/// Over the terminal, and a click beside the panel closes it.
+pub fn overlay(theme: &Theme, panel: Div, close: fn(&mut TerminalView), cx: &mut Context<TerminalView>) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .justify_center()
+        .items_start()
+        .pt(px(110.0))
+        .bg(Hsla { a: 0.45, ..hsla(theme.surround) })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                close(view);
+                cx.notify();
+            }),
+        )
+        .child(panel)
+}

@@ -59,7 +59,14 @@ impl TerminalView {
                             }
                         }
                     }
-                    (Some(p), Err(e)) => self.error = Some(format!("{p:?} failed: {e}")),
+                    (Some(p), Err(e)) => {
+                        let what = match p {
+                            Pending::Start => "startet terminalen",
+                            Pending::Attach => "koblet til terminalen",
+                            Pending::List => "hentet terminalene",
+                        };
+                        self.error = Some(format!("Fikk ikke {what}: {e}"));
+                    }
                     (None, Err(e)) => eprintln!("nerdr-app: {e}"),
                     (None, Ok(_)) => {}
                 },

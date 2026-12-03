@@ -132,7 +132,13 @@ impl TerminalView {
                 None
             }
             "n" | "r" => {
-                self.open_picker(key == "r", cx);
+                let resume = key == "r";
+                match &mut self.picker {
+                    // Keeps what is typed, so the search can be tried in the other list.
+                    Some(p) if p.fortsett != resume => p.bytt(),
+                    Some(_) => {}
+                    None => self.open_picker(resume, cx),
+                }
                 None
             }
             "up" | "down" => {

@@ -5,6 +5,7 @@ use nerdr_core_protocol::input::MouseAction;
 
 use crate::agents;
 use crate::picker;
+use crate::popup::Look;
 use crate::topbar;
 use crate::element::TerminalElement;
 use crate::theme::{UI_FONT, hsla, mix};
@@ -147,7 +148,11 @@ impl TerminalView {
                     .text_color(hsla(self.theme.foreground))
                     .bg(hsla(mix(self.theme.background, self.theme.foreground, 0.08)))
                     .hover(|s| s.bg(hsla(mix(self.theme.background, self.theme.foreground, 0.14))))
-                    .child("Ny sesjon  ⌘N")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child("Ny sesjon")
+                    .child(Look::new(self.theme).key("⌘N"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {
