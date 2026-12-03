@@ -16,6 +16,7 @@ const REMOVED: &[&str] = &[
     "__CFBundleIdentifier",
     "CLAUDE_PID",
     "AI_AGENT",
+    "NERDR_CORE",
 ];
 
 const REMOVED_PREFIXES: &[&str] = &[
@@ -86,6 +87,7 @@ mod tests {
             "__CFBundleIdentifier",
             "CLAUDE_PID",
             "AI_AGENT",
+            "NERDR_CORE",
         ] {
             assert!(removed(OsStr::new(name)), "{name}");
         }

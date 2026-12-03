@@ -118,7 +118,7 @@ variables that describe the place it was started from:
   contradict the answer to OSC 11), `LC_TERMINAL`, `LC_TERMINAL_VERSION`,
   `TERM_SESSION_ID`, `TERM_FEATURES`, `TERMINFO_DIRS`, `__CFBundleIdentifier`
 - `CLAUDE_PID`, `AI_AGENT`
-- `NERDR_CORE_*`
+- `NERDR_CORE` and `NERDR_CORE_*`
 
 `CLAUDE_EFFORT` and `CLAUDE_TEAM_*` may be the user's own, so they stay.
 
