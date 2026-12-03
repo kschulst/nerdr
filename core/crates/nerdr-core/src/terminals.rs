@@ -179,8 +179,15 @@ impl Terminals {
         }
     }
 
+    /// A terminal id renames its session, so an agent can name its own session
+    /// from `NERDR_CORE_TERMINAL` without looking the session up first.
     pub fn rename_session(&mut self, params: RenameParams) -> Result<Session, RpcError> {
-        let (session, changed) = self.sessions.rename(&params.id, &params.name)?;
+        let id = if params.id.starts_with('t') {
+            self.entry(&params.id)?.1.info.session.clone()
+        } else {
+            params.id
+        };
+        let (session, changed) = self.sessions.rename(&id, &params.name)?;
         if changed {
             self.subscribers.emit::<EventSession>(&session);
         }

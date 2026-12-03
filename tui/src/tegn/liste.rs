@@ -197,6 +197,7 @@ pub(super) fn kort_for(app: &App, terminal: &Terminal, merke: Merke) -> Vec<kort
             Some(Agent::Rest) => Some(format!("{} kjører", terminal.fanenavn())),
             _ => None,
         }
+        .or_else(|| nerdr_kjerne::tekst::eget_navn(terminal, repo).map(str::to_string))
         .or_else(|| terminal.oppgave().map(str::to_string)),
         navn: terminal.sesjonsnavn.clone(),
         sted: app.sted(terminal),

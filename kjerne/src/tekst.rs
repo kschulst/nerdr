@@ -40,9 +40,39 @@ pub fn sted(terminal: &Terminal, repo: Option<&Repo>) -> String {
     repo.map_or_else(|| mappenavn(&terminal.mappe), |repo| repo.navn.clone())
 }
 
+/// Sesjonsnavnet når noen har gitt det, med `nerdr ny --navn`, «gi nytt navn»
+/// eller `nerdr-core rename`. Det går foran tittelen Claude Code setter, for
+/// den settes tidlig og blir stående når oppgaven bytter.
+pub fn eget_navn<'a>(terminal: &'a Terminal, repo: Option<&Repo>) -> Option<&'a str> {
+    let navn = terminal.sesjonsnavn.as_str();
+    let uten_nummer = navn
+        .rsplit_once('-')
+        .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        .map_or(navn, |(foran, _)| foran);
+    let standard = [mappenavn(&terminal.mappe), sted(terminal, repo), "claude".into()];
+    (!navn.is_empty() && navn != terminal.sesjon && !standard.iter().any(|s| s == navn || s == uten_nummer)).then_some(navn)
+}
+
 #[cfg(test)]
 mod tester {
     use super::*;
+
+    #[test]
+    fn eget_navn_er_et_navn_som_ikke_er_mappa_eller_repoet() {
+        let navngitt = |navn: &str| Terminal {
+            sesjonsnavn: navn.into(),
+            mappe: "/h/nerdr/.claude/worktrees/fiks".into(),
+            ..crate::terminaler::prøve("t1")
+        };
+        let repo = Repo { navn: "nerdr".into(), branch: None, rot: "/h/nerdr".into() };
+        for standard in ["nerdr", "nerdr-2", "fiks", "claude", "s1", ""] {
+            let t = Terminal { sesjon: "s1".into(), ..navngitt(standard) };
+            assert_eq!(eget_navn(&t, Some(&repo)), None, "{standard}");
+        }
+        let t = navngitt("Fiks reconnect");
+        assert_eq!(eget_navn(&t, Some(&repo)), Some("Fiks reconnect"));
+        assert_eq!(eget_navn(&navngitt("nerdr-beta"), Some(&repo)), Some("nerdr-beta"));
+    }
 
     #[test]
     fn varighet_i_minutter_timer_og_døgn() {

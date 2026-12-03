@@ -24,7 +24,7 @@ pub const USAGE: &str = "usage: nerdr-core server
        nerdr-core label [--json] <id> [key=value]... [--remove key]...
        nerdr-core wait [--json] <id> --status idle[,done...] [--timeout SECONDS] [--since-input]
        nerdr-core sessions [--json]
-       nerdr-core rename [--json] <session id> <name>
+       nerdr-core rename [--json] <session or terminal id> <name>
        nerdr-core events
        nerdr-core --version";
 
@@ -193,7 +193,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
         }
         "rename" => match <[String; 2]>::try_from(positional) {
             Ok([id, name]) => Cmd::Rename(RenameParams { id, name }),
-            Err(_) => return usage("rename takes a session id and a name"),
+            Err(_) => return usage("rename takes a session or terminal id and a name"),
         },
         "read" => Cmd::Read(ReadParams {
             id: one_id(positional)?,

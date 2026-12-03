@@ -101,7 +101,11 @@ fn card(t: &Terminal, current: bool) -> Card {
     let status_title = t.status.as_ref().and_then(|s| s.title.clone()).filter(|s| !s.is_empty());
     Card {
         id: t.id.clone(),
-        title: task(t).or(status_title).unwrap_or_else(|| t.fanenavn().to_string()),
+        title: nerdr_kjerne::tekst::eget_navn(t, repo.as_ref())
+            .map(str::to_string)
+            .or_else(|| task(t))
+            .or(status_title)
+            .unwrap_or_else(|| t.fanenavn().to_string()),
         merke,
         idle: merke.is_none_or(|m| m == Merke::Sett),
         listed_idle: false,
