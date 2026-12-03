@@ -86,6 +86,8 @@ pub struct TerminalView {
     editor: Option<(String, String)>,
     /// Comments for a Claude that asks, sent when it no longer does.
     queued_comments: std::collections::HashMap<String, Vec<String>>,
+    /// When `nerdr diff` last asked each terminal, `None` until the first list.
+    diff_asked: Option<std::collections::HashMap<String, u64>>,
     /// The link under the mouse while Cmd is held.
     link: Option<links::Link>,
     _picker_reader: Option<gpui::Task<()>>,
@@ -142,6 +144,7 @@ impl TerminalView {
             editor_from: None,
             editor: None,
             queued_comments: Default::default(),
+            diff_asked: None,
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
@@ -349,28 +352,70 @@ impl TerminalView {
             return;
         }
         if !self.diffs.contains_key(&id) {
-            let Some(folder) = self.terminals.iter().find(|c| c.id == id).map(|c| c.folder.clone()) else { return };
-            let diff = crate::diff::open(&folder, cx);
-            if let Ok(view) = &diff {
-                cx.subscribe_in(view, window, |v, _, e: &jetdiff_ui::OpenSource, window, cx| v.open_editor(e, window, cx)).detach();
-                let terminal = id.clone();
-                cx.subscribe(view, move |v, _, e: &jetdiff_ui::CommentWritten, _| v.send_comment(&terminal, e)).detach();
-            }
-            self.diffs.insert(id.clone(), diff);
+            self.open_diff(&id, window, cx);
         }
         self.diff_shown.insert(id);
+    }
+
+    /// What `nerdr diff` asked for since the last list. What it asked before the app
+    /// started, waits for Cmd+D.
+    pub(super) fn show_asked_diffs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let asked: std::collections::HashMap<String, u64> =
+            self.terminals.iter().filter_map(|c| Some((c.id.clone(), c.diff.as_ref()?.bedt))).collect();
+        let Some(seen) = self.diff_asked.replace(asked.clone()) else { return };
+        for (id, _) in asked.into_iter().filter(|(id, bedt)| seen.get(id) != Some(bedt)) {
+            self.open_diff(&id, window, cx);
+            self.diff_shown.insert(id);
+        }
+    }
+
+    /// The source `nerdr diff` asked for in the terminal, or else its folder.
+    fn open_diff(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.terminals.iter().find(|c| c.id == id) else { return };
+        let Some(nerdr_kjerne::terminaler::Diffkilde { mappe, pr: Some(url), bedt }) = card.diff.clone() else {
+            let folder = card.diff.as_ref().map_or(&card.folder, |d| &d.mappe).clone();
+            let diff = crate::diff::open(&folder, cx);
+            self.set_diff(id.to_string(), diff, window, cx);
+            return;
+        };
+        self.diffs.insert(id.to_string(), Err(format!("Henter {url} …")));
+        let terminal = id.to_string();
+        cx.spawn_in(window, async move |this, cx| {
+            let repo = cx.background_executor().spawn(async move { crate::diff::fetch_pull_request(&mappe, &url) }).await;
+            let _ = this.update_in(cx, |v, window, cx| {
+                let still_asked = v.terminals.iter().find(|c| c.id == terminal).and_then(|c| c.diff.as_ref()).map(|d| d.bedt);
+                if still_asked != Some(bedt) {
+                    return;
+                }
+                let diff = repo.and_then(|repo| crate::diff::pull_request(repo, cx));
+                v.set_diff(terminal, diff, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn set_diff(&mut self, id: String, diff: crate::diff::Diff, window: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(view) = &diff {
+            cx.subscribe_in(view, window, |v, _, e: &jetdiff_ui::OpenSource, window, cx| v.open_editor(e, window, cx)).detach();
+            let terminal = id.clone();
+            cx.subscribe(view, move |v, _, e: &jetdiff_ui::CommentWritten, _| v.send_comment(&terminal, e)).detach();
+        }
+        self.diffs.insert(id, diff);
     }
 
     fn send_comment(&mut self, terminal: &str, e: &jetdiff_ui::CommentWritten) {
         // Enter in a shell would run the comment.
         let Some(card) = self.terminals.iter().find(|c| c.id == terminal && c.claude_pid.is_some()) else { return };
         let path = std::path::Path::new(&e.path);
-        let path = path.strip_prefix(&card.folder).unwrap_or(path);
+        let path = path.strip_prefix(card.diff.as_ref().map_or(&card.folder, |d| &d.mappe)).unwrap_or(path);
         let version = match e.side {
             jetdiff_viewmodel::Side::Left => "gammel kode",
             jetdiff_viewmodel::Side::Right => "ny kode",
         };
-        let text = format!("Kommentar på {}:{} ({version}), `{}`:\n{}", path.display(), e.line, e.code.trim(), e.text);
+        let pr = card.diff.as_ref().and_then(|d| crate::diff::pr_number(d.pr.as_deref()?));
+        let pr = pr.map(|n| format!("PR #{n}, ")).unwrap_or_default();
+        let text = format!("Kommentar på {pr}{}:{} ({version}), `{}`:\n{}", path.display(), e.line, e.code.trim(), e.text);
         // In a question, Enter would pick what is selected, often Yes.
         if card.asks() {
             self.queued_comments.entry(terminal.to_string()).or_default().push(text);

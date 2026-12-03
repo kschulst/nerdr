@@ -46,6 +46,30 @@ pub fn les(mappe: &Path) -> Option<Repo> {
     Some(Repo { navn: navn.strip_suffix(".git").unwrap_or(&navn).to_string(), branch: branch(&git), rot })
 }
 
+/// `eier/repo` på GitHub for `origin` i repoet med roten `rot`.
+pub fn github(rot: &Path) -> Option<String> {
+    let config = fs::read_to_string(rot.join(".git/config")).ok()?;
+    let mut i_origin = false;
+    for linje in config.lines().map(str::trim) {
+        if linje.starts_with('[') {
+            i_origin = linje == r#"[remote "origin"]"#;
+        } else if i_origin && let Some(url) = linje.strip_prefix("url").map(str::trim_start).and_then(|l| l.strip_prefix('=')) {
+            return github_slug(url.trim());
+        }
+    }
+    None
+}
+
+/// Fra `git@github.com:eier/repo.git`, `https://github.com/eier/repo` og
+/// `ssh://git@github.com/eier/repo`.
+pub fn github_slug(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("github.com")?;
+    let rest = rest.strip_prefix([':', '/'])?.trim_end_matches('/');
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let (eier, repo) = rest.split_once('/')?;
+    (!eier.is_empty() && !repo.is_empty() && !repo.contains('/')).then(|| format!("{eier}/{repo}"))
+}
+
 fn branch(git: &Path) -> Option<String> {
     let head = fs::read_to_string(git.join("HEAD")).ok()?;
     let head = head.trim();
@@ -58,6 +82,25 @@ fn branch(git: &Path) -> Option<String> {
 #[cfg(test)]
 mod tester {
     use super::*;
+
+    #[test]
+    fn github_slug_fra_ssh_https_og_ssh_url() {
+        for url in ["git@github.com:eier/repo.git", "https://github.com/eier/repo", "ssh://git@github.com/eier/repo.git/"] {
+            assert_eq!(github_slug(url).as_deref(), Some("eier/repo"), "{url}");
+        }
+        assert_eq!(github_slug("git@gitlab.com:eier/repo.git"), None);
+        assert_eq!(github_slug("https://github.com/eier"), None);
+    }
+
+    #[test]
+    fn github_leser_origin_og_ikke_andre_remotes() {
+        let rot = std::env::temp_dir().join(format!("nerdr-github-{}", std::process::id()));
+        fs::create_dir_all(rot.join(".git")).unwrap();
+        let config = "[core]\n\tbare = false\n[remote \"fork\"]\n\turl = git@github.com:meg/repo.git\n[remote \"origin\"]\n\turl = git@github.com:eier/repo.git\n";
+        fs::write(rot.join(".git/config"), config).unwrap();
+        assert_eq!(github(&rot).as_deref(), Some("eier/repo"));
+        fs::remove_dir_all(&rot).unwrap();
+    }
 
     #[test]
     fn leser_repo_og_branch_i_repo_worktree_og_løsrevet_head() {

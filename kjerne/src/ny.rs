@@ -325,7 +325,7 @@ pub fn mapper_fra(verdi: Option<String>) -> String {
 }
 
 /// Stier som ikke er absolutte, regnes fra `hjem`, med eller uten `~/` foran.
-fn røtter(mapper: &str, hjem: &Path) -> Vec<PathBuf> {
+pub fn røtter(mapper: &str, hjem: &Path) -> Vec<PathBuf> {
     mapper
         .split(':')
         .map(str::trim)

@@ -133,6 +133,11 @@ Merkene i agentlista:
 - `nerdr liste --json` viser Claude-ene. `merke` er `spør` når en spør om noe,
   `ulest` når den er ferdig og venter, `starter` når nerdr nettopp har startet
   den og den ikke har meldt noen status, og `jobber` eller `sett` ellers.
+- `nerdr diff` viser endringene i mappa du står i, i nerdr-app i stedet for
+  terminalen din. `nerdr diff <mappe>` viser en annen mappe, og
+  `nerdr diff <lenke til en PR på GitHub>` viser PR-en fra en lokal klone.
+  Kommentarene brukeren skriver i diffen, kommer til deg som meldinger. Bruk
+  det når brukeren vil se over endringene eller reviewe en PR sammen med deg.
 - Endre ikke skallets oppstartsfil uten å spørre brukeren.
 
 ## Feil og ønsker

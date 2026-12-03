@@ -319,6 +319,7 @@ mod tester {
             status: None,
             startet: nå_ms(),
             pid: 0,
+            diff: None,
         }
     }
 

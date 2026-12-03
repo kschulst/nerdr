@@ -105,6 +105,7 @@ pub fn tekst() -> String {
          nerdr ny --fortsett <id> [mappe]  fortsett en samtale, i mappa den hørte til\n       \
          nerdr ny … --navn <navn>          med et navn, som claude -n\n       \
          nerdr ny … -- <prompt>            med den første meldingen\n       \
+         nerdr diff [mappe | pr-lenke]     vis diffen i nerdr-app, med kommentarer til Claude-en her\n       \
          nerdr oppgrader [--ja]            bytt til kjernen som kom med nerdr, og start Claude-ene på nytt\n\n  \
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
          -h, --help     denne hjelpen\n  \

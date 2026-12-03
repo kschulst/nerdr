@@ -14,6 +14,12 @@ pub const STARTET: &str = "nerdr.startet";
 pub const SETT: &str = "nerdr.sett";
 /// Terminalen er startet for en Claude, også før den har meldt noen status.
 pub const CLAUDE: &str = "nerdr.claude";
+/// Mappa `nerdr diff` ba om å vise diffen til.
+pub const DIFF: &str = "nerdr.diff";
+/// PR-en `nerdr diff` ba om, i et lokalt repo i `DIFF`.
+pub const DIFF_PR: &str = "nerdr.diff.pr";
+/// Da `nerdr diff` sist ble kjørt, så samme kilde to ganger viser den på nytt.
+pub const DIFF_BEDT: &str = "nerdr.diff.bedt";
 
 const CLAUDE_CODE: &str = "claude-code";
 
@@ -44,6 +50,23 @@ pub struct Terminal {
     /// Forgrunnens pid når kjernen vet den, ellers terminalens egen. Claude
     /// Code skriver registerfila på sin egen pid.
     pub pid: u32,
+    pub diff: Option<Diffkilde>,
+}
+
+/// Det `nerdr diff` sist ba appen vise i terminalen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diffkilde {
+    pub mappe: PathBuf,
+    pub pr: Option<String>,
+    pub bedt: u64,
+}
+
+fn diffkilde(etiketter: &std::collections::BTreeMap<String, String>) -> Option<Diffkilde> {
+    Some(Diffkilde {
+        mappe: PathBuf::from(etiketter.get(DIFF)?),
+        pr: etiketter.get(DIFF_PR).cloned(),
+        bedt: etiketter.get(DIFF_BEDT).and_then(|s| s.parse().ok()).unwrap_or(0),
+    })
 }
 
 /// Kjernen teller opp id-en for hver ny terminal, så tallet sier hvilken som ble
@@ -72,6 +95,7 @@ pub fn fra_kjernen(t: &kjernen::Terminal, sesjoner: &[Session]) -> Terminal {
         status: t.status.clone(),
         startet: t.started,
         pid: t.foreground.as_ref().map_or(t.pid, |p| p.pid),
+        diff: diffkilde(&t.labels),
     }
 }
 
@@ -159,6 +183,7 @@ pub(crate) fn prøve(id: &str) -> Terminal {
         status: None,
         startet: 0,
         pid: 0,
+        diff: None,
     }
 }
 

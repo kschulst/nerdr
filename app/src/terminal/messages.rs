@@ -51,6 +51,7 @@ impl TerminalView {
                             self.diffs.retain(|id, _| ids.contains(id.as_str()));
                             self.diff_shown.retain(|id| ids.contains(id.as_str()));
                             self.send_queued_comments();
+                            self.show_asked_diffs(window, cx);
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();

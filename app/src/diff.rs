@@ -113,6 +113,22 @@ pub fn open(folder: &Path, cx: &mut App) -> Diff {
     Ok(cx.new(|cx| RepoView::new(source, Some(commits), cx)))
 }
 
+/// `gh` and `git fetch` take seconds, so this runs in the background.
+pub fn fetch_pull_request(folder: &Path, url: &str) -> Result<jetdiff_git::Repo, String> {
+    let pr = jetdiff_git::PullRequest::parse(url).ok_or_else(|| format!("{url} er ikke en PR"))?;
+    jetdiff_git::Repo::pull_request(folder, &pr).map_err(|e| format!("Fikk ikke hentet {url}: {e}"))
+}
+
+pub fn pull_request(repo: jetdiff_git::Repo, cx: &mut App) -> Diff {
+    let source = jetdiff_app::RepoSource::pull_request(repo).map_err(|e| format!("Ingen diff for PR-en: {e}"))?;
+    Ok(cx.new(|cx| RepoView::new(source, None, cx)))
+}
+
+/// `#12` from a link to the PR.
+pub fn pr_number(url: &str) -> Option<u32> {
+    jetdiff_git::PullRequest::parse(url).map(|pr| pr.number)
+}
+
 /// GPUI takes one asset source, and both nerdr and jetdiff have icons.
 pub struct Assets;
 

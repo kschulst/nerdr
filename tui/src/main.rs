@@ -1,5 +1,6 @@
 mod app;
 mod bokser;
+mod diff;
 mod forklar;
 mod grupper;
 mod handlinger;
@@ -125,6 +126,8 @@ fn main() {
         ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
         ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
         ["oppgrader"] if !json && !flagg_for_ny => oppgrader::oppgrader(ja),
+        ["diff"] if !json && !flagg_for_ny => diff::diff(None),
+        ["diff", kilde] if !json && !flagg_for_ny => diff::diff(Some(kilde)),
         ["ny"] if chat && valg.samtale.is_none() => kommandoer::ny_chat(valg, json),
         ["ny"] if valg.samtale.is_some() && !chat => kommandoer::ny(None, valg, json),
         ["ny", mappe] if !chat => kommandoer::ny(Some(mappe), valg, json),
@@ -146,7 +149,7 @@ fn main() {
 
 fn bruk() -> ! {
     eprintln!(
-        "bruk: nerdr [liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
+        "bruk: nerdr [liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
          nerdr ny tar også --navn <navn> og -- <prompt>"
     );
     std::process::exit(2);

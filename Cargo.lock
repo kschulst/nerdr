@@ -3183,6 +3183,7 @@ dependencies = [
  "futures",
  "gpui",
  "jetdiff-app",
+ "jetdiff-git",
  "jetdiff-ui",
  "jetdiff-viewmodel",
  "nerdr-core-protocol",

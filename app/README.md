@@ -38,7 +38,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+K | ny chat med oppgaven du skriver, der Claude finner mappene selv |
 | Cmd+R | fortsett en tidligere samtale |
 | Cmd+T | nytt skall i mappa og sesjonen du står i |
-| Cmd+D | diffen til mappa, fra jetdiff, eller tilbake til terminalen |
+| Cmd+D | diffen til mappa, eller det `nerdr diff` sist ba om, fra jetdiff, eller tilbake til terminalen |
 | c eller dobbeltklikk | i diffen: kommentar på linja, som Claude-en får når du trykker Enter |
 | Cmd+↓ eller F4 | i diffen: Neovim på linja, i samme sesjon. Når du går ut, er du tilbake i diffen |
 | Cmd+B | skjul eller vis lista |
@@ -49,6 +49,10 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 
 Bredden på lista endres ved å dra i kanten. Krysset på kortet stopper terminalen.
+
+`nerdr diff`, `nerdr diff <mappe>` eller `nerdr diff <lenke til en PR>` i en terminal viser
+diffen der, med kommentarene til Claude-en i terminalen. En PR hentes i en lokal klone: repoet
+du står i, eller et i `NERDR_MAPPER`.
 
 `NERDR_FONT` og `NERDR_FONT_SIZE` overstyrer JetBrains Mono NL 13. Den er bygget inn i
 appen fra `app/fonts/`, med lisensen (OFL) i `OFL.txt`, som `pakk-app.sh` legger i

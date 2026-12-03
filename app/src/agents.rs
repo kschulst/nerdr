@@ -35,6 +35,7 @@ pub struct Card {
     pub folder: std::path::PathBuf,
     pub claude_pid: Option<u32>,
     pub session: String,
+    pub diff: Option<terminaler::Diffkilde>,
 }
 
 #[derive(Clone, Copy)]
@@ -113,6 +114,7 @@ fn card(t: &Terminal, current: bool) -> Card {
         folder: t.mappe.clone(),
         claude_pid: t.claude.then_some(t.pid),
         session: t.sesjon.clone(),
+        diff: t.diff.clone(),
     }
 }
 
