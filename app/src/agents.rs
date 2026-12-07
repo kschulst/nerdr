@@ -59,6 +59,14 @@ impl Card {
         Place { idle: self.idle, since: self.since }
     }
 
+    pub fn merke(&self) -> Option<Merke> {
+        self.merke
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
     /// Whether the terminal is the agent's or one of the shells with it.
     pub fn has(&self, id: &str) -> bool {
         self.id == id || self.shells.iter().any(|s| s == id)
@@ -332,6 +340,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         .font_family(UI_FONT)
         .text_size(px(13.0))
         .child(div().id("cards").flex_1().min_h_0().overflow_y_scroll().pb(px(10.0)).child(list))
+        .children(crate::update::render(view, cx))
         .child(
             div()
                 .absolute()

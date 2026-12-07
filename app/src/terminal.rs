@@ -85,6 +85,12 @@ pub struct TerminalView {
     /// The sections in the list that are folded, by name.
     pub folded: std::collections::HashSet<String>,
     pub hovered_section: Option<String>,
+    pub update: Option<crate::update::Update>,
+    /// Whether to ask GitHub for new releases, and nothing until you have answered.
+    pub updates: Option<bool>,
+    pub skipped: Option<String>,
+    /// The release the card was shown for, so «Senere» and «Lukk» do not bring it back.
+    pub announced: Option<String>,
     /// The link under the mouse while Cmd is held.
     link: Option<links::Link>,
     _picker_reader: Option<gpui::Task<()>>,
@@ -140,6 +146,10 @@ impl TerminalView {
             resizing: false,
             folded: saved("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
             hovered_section: None,
+            update: None,
+            updates: saved("updates").map(|v| v == "on"),
+            skipped: saved("skipped"),
+            announced: None,
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
@@ -170,6 +180,7 @@ impl TerminalView {
                 }
             }),
         };
+        crate::update::start(&mut view, cx);
         view.refresh_list();
         match target {
             Target::Existing(id) => view.attach(id),
@@ -401,7 +412,7 @@ impl TerminalView {
         !self.folded.contains(agents::section_of(c, self.by_state)) || self.current().is_some_and(|id| c.has(id))
     }
 
-    fn save_settings(&self) {
+    pub fn save_settings(&self) {
         if let Some(file) = settings_file() {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
             let groups = if self.by_state { "state" } else { "done" };
@@ -409,7 +420,14 @@ impl TerminalView {
             let said = if self.replies_shown { "on" } else { "off" };
             let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
             folded.sort();
-            let _ = std::fs::write(file, format!("groups={groups}\nlook={look}\nsaid={said}\nfolded={}\n", folded.join(",")));
+            let mut text = format!("groups={groups}\nlook={look}\nsaid={said}\nfolded={}\n", folded.join(","));
+            if let Some(on) = self.updates {
+                text += &format!("updates={}\n", if on { "on" } else { "off" });
+            }
+            if let Some(v) = &self.skipped {
+                text += &format!("skipped={v}\n");
+            }
+            let _ = std::fs::write(file, text);
         }
     }
 
