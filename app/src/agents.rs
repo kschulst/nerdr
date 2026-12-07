@@ -283,13 +283,18 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
     let current = view.current();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
     let sections: &[(&str, &str)] = if view.by_state {
-        &[(WORKING, "Jobber"), (WAITING, "Venter"), (IDLE, "Ledige")]
+        &[(WAITING, "Venter"), (WORKING, "Jobber"), (IDLE, "Ledige")]
     } else {
         &[(ACTIVE, "Aktive"), (DONE, "Ferdige")]
     };
     for &(key, title) in sections {
-        let members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c, view.by_state) == key).collect();
-        if members.is_empty() {
+        let mut members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c, view.by_state) == key).collect();
+        // What waits for you stays put: it is always there, and a new one goes in under
+        // the one you were about to click.
+        let waiting = key == WAITING;
+        if waiting {
+            members.sort_by_key(|c| c.since);
+        } else if members.is_empty() {
             continue;
         }
         let folded = view.folded.contains(key);
@@ -311,6 +316,9 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 }),
             );
             rows = rows.child(item);
+        }
+        if waiting && members.is_empty() && !folded {
+            rows = rows.child(div().py(px(7.0)).pl(px(10.0 + DOT + 9.0)).line_height(px(20.0)).text_color(look.quiet).child("Ingenting venter"));
         }
         // Open, the rows show how many there are; folded, the count stands in for them.
         let label = if folded { format!("{} {}", members.len(), title.to_lowercase()) } else { title.to_string() };
