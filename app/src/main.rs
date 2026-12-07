@@ -8,6 +8,7 @@ mod keys;
 mod links;
 mod picker;
 mod popup;
+mod scale;
 mod task;
 mod shell_env;
 mod terminal;

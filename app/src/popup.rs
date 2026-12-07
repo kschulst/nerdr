@@ -1,7 +1,9 @@
 //! What the popups over the terminal share: the dimmed backdrop, the panel, the big
 //! field and the line at the bottom with the status and the keys.
 
-use gpui::{AnyElement, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, div, prelude::*, px};
+use gpui::{AnyElement, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, div, prelude::*};
+
+use crate::scale::px;
 
 use crate::terminal::TerminalView;
 use crate::theme::{Theme, UI_FONT, hsla, mix};

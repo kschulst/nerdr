@@ -892,6 +892,7 @@
       "RenameParams": {
         "properties": {
           "id": {
+            "description": "A session, or a terminal whose session gets the name.",
             "type": "string"
           },
           "name": {
@@ -2152,6 +2153,7 @@
           "name": "id",
           "required": true,
           "schema": {
+            "description": "A session, or a terminal whose session gets the name.",
             "type": "string"
           }
         },

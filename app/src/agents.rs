@@ -2,8 +2,10 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px,
+    linear_color_stop, linear_gradient, point, prelude::*,
 };
+
+use crate::scale::px;
 use nerdr_core_protocol::terminal::ListResult;
 use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
@@ -36,6 +38,8 @@ pub struct Card {
     pub claude_pid: Option<u32>,
     pub session: String,
     pub diff: Option<terminaler::Diffkilde>,
+    /// The other terminals in the session, which go with the agent instead of having rows.
+    pub shells: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +61,11 @@ impl Card {
     pub fn place(&self) -> Place {
         Place { idle: self.idle, since: self.since }
     }
+
+    /// Whether the terminal is the agent's or one of the shells with it.
+    pub fn has(&self, id: &str) -> bool {
+        self.id == id || self.shells.iter().any(|s| s == id)
+    }
 }
 
 /// The exited terminals, and cards for the running ones: active first and idle under, the
@@ -67,9 +76,15 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
     let session = |t: &Terminal| t.sesjon.trim_start_matches('s').parse::<u64>().unwrap_or(u64::MAX);
     all.sort_by_key(|t| (session(t), terminaler::nummer(&t.id)));
     let (exited, running): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| t.avsluttet.is_some());
-    let mut cards: Vec<Card> = running.iter().map(|t| card(t, current == Some(t.id.as_str()))).collect();
+    let mut cards: Vec<Card> = agents(&running)
+        .into_iter()
+        .map(|(t, shells)| Card {
+            shells: shells.into_iter().map(|s| s.id.clone()).collect(),
+            ..card(t, current == Some(t.id.as_str()))
+        })
+        .collect();
     // Stable, so equal times keep the order above.
-    if let Some(c) = cards.iter().find(|c| current == Some(c.id.as_str()))
+    if let Some(c) = cards.iter().find(|c| current.is_some_and(|id| c.has(id)))
         && pinned.as_ref().is_none_or(|(id, _)| *id != c.id)
     {
         *pinned = Some((c.id.clone(), c.place()));
@@ -93,6 +108,20 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
     (exited, cards)
 }
 
+/// Each Claude is an agent, and so is a session without one, on the first terminal that
+/// runs a program. The rest of the session goes with its first agent. `running` is in
+/// session order.
+fn agents(running: &[Terminal]) -> Vec<(&Terminal, Vec<&Terminal>)> {
+    let mut out = Vec::new();
+    for session in running.chunk_by(|a, b| a.sesjon == b.sesjon) {
+        let claudes: Vec<&Terminal> = session.iter().filter(|t| t.claude).collect();
+        let lead = claudes.first().copied().or_else(|| session.iter().find(|t| t.kjører_program())).unwrap_or(&session[0]);
+        out.push((lead, session.iter().filter(|t| !t.claude && t.id != lead.id).collect()));
+        out.extend(claudes.into_iter().skip(1).map(|t| (t, Vec::new())));
+    }
+    out
+}
+
 fn card(t: &Terminal, current: bool) -> Card {
     let claude = t.claude(None);
     let merke = nerdr_kjerne::agent::agent(t, None, false).map(|a| match a.merke(t.sett.unwrap_or(0)) {
@@ -104,7 +133,11 @@ fn card(t: &Terminal, current: bool) -> Card {
     let status_title = t.status.as_ref().and_then(|s| s.title.clone()).filter(|s| !s.is_empty());
     Card {
         id: t.id.clone(),
-        title: task(t).or(status_title).unwrap_or_else(|| t.fanenavn().to_string()),
+        title: nerdr_kjerne::tekst::eget_navn(t, repo.as_ref())
+            .map(str::to_string)
+            .or_else(|| task(t))
+            .or(status_title)
+            .unwrap_or_else(|| t.fanenavn().to_string()),
         merke,
         idle: merke.is_none_or(|m| m == Merke::Sett),
         listed_idle: false,
@@ -115,6 +148,7 @@ fn card(t: &Terminal, current: bool) -> Card {
         claude_pid: t.claude.then_some(t.pid),
         session: t.sesjon.clone(),
         diff: t.diff.clone(),
+        shells: Vec::new(),
     }
 }
 
@@ -140,7 +174,9 @@ fn ago(since: u64, now: u64) -> String {
 
 struct Look {
     now: u64,
+    mono: SharedString,
     scale: f32,
+    zoom: f32,
     dim: Hsla,
     panel_top: Hsla,
     panel_bottom: Hsla,
@@ -159,7 +195,9 @@ impl Look {
         let panel = view.panel();
         Look {
             now: nerdr_kjerne::nå_ms(),
-            scale,
+            mono: view.metrics.regular.family.clone(),
+            scale: scale * view.zoom(),
+            zoom: view.zoom(),
             dim: hsla(theme.dim()),
             panel_top: hsla(mix(panel, BLACK, 0.45)),
             panel_bottom: hsla(mix(panel, BLACK, 0.6)),
@@ -250,17 +288,32 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
     let now = nerdr_kjerne::nå_ms();
     let current = view.current();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
-    for (key, title) in [(ACTIVE, "Aktive"), (DONE, "Ferdige")] {
-        let members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c) == key).collect();
-        if members.is_empty() {
+    let sections: &[(&str, &str)] = if view.by_state {
+        &[(WAITING, "Venter"), (WORKING, "Jobber"), (IDLE, "Ledige")]
+    } else {
+        &[(ACTIVE, "Aktive"), (DONE, "Ferdige")]
+    };
+    for &(key, title) in sections {
+        let mut members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c, view.by_state) == key).collect();
+        // What waits for you stays put: it is always there, and a new one goes in under
+        // the one you were about to click.
+        let waiting = key == WAITING;
+        if waiting {
+            members.sort_by_key(|c| c.since);
+        } else if members.is_empty() {
             continue;
         }
         let folded = view.folded.contains(key);
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
         for c in members.iter().filter(|c| view.shown(c)) {
+            let here = match current {
+                Some(id) if id == c.id => Here::Agent,
+                Some(id) if c.has(id) => Here::Shell,
+                _ => Here::No,
+            };
             let id = c.id.clone();
-            let item = row_view(c, current == Some(c.id.as_str()), view.two_lines, hovered, &look, now, cx).on_mouse_down(
+            let item = row_view(c, here, hovered, &look, now, cx).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _: &MouseDownEvent, window, cx| {
                     view.switch_to(id.clone(), window);
@@ -269,6 +322,9 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 }),
             );
             rows = rows.child(item);
+        }
+        if waiting && members.is_empty() && !folded {
+            rows = rows.child(div().py(px(7.0)).pl(px(10.0 + DOT + 9.0)).line_height(px(20.0)).text_color(look.quiet).child("Ingenting venter"));
         }
         // Open, the rows show how many there are; folded, the count stands in for them.
         let label = if folded { format!("{} {}", members.len(), title.to_lowercase()) } else { title.to_string() };
@@ -311,18 +367,18 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
         .inset_0()
         .overflow_hidden()
         .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
-        .child(glow(PURPLE, 1.2, 1.0).top(px(-40.0)).left(px(-20.0)))
-        .child(glow(TEAL, 1.0, 0.75).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
+        .child(glow(PURPLE, 1.2, 1.0, look.zoom).top(px(-40.0)).left(px(-20.0)))
+        .child(glow(TEAL, 1.0, 0.75, look.zoom).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
 }
 
 /// A wide faint glow with a brighter core, made of shadows since GPUI has no radial
 /// gradient. `strength` scales how strong it is, `reach` how far it spreads.
-fn glow(color: u32, strength: f32, reach: f32) -> Div {
+fn glow(color: u32, strength: f32, reach: f32, zoom: f32) -> Div {
     let color = Hsla::from(gpui::rgb(color));
     let tone = |a: f32| Hsla { a: a * strength, ..color };
     div().absolute().size(px(80.0)).rounded_full().shadow(vec![
-        shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach),
-        shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach),
+        shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach, zoom),
+        shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach, zoom),
     ])
 }
 
@@ -361,9 +417,20 @@ fn new_task(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
 /// Also how the settings file names them, so they cannot change.
 const ACTIVE: &str = "active";
 const DONE: &str = "done";
+const WORKING: &str = "working";
+const WAITING: &str = "waiting";
+const IDLE: &str = "idle";
 
-pub fn section_of(c: &Card) -> &'static str {
-    if c.listed_idle { DONE } else { ACTIVE }
+/// A question, a failure and an unread answer all wait for you, and until you look you
+/// cannot tell which of them stops the work.
+pub fn section_of(c: &Card, by_state: bool) -> &'static str {
+    match (by_state, c.listed_idle, c.merke) {
+        (false, false, _) => ACTIVE,
+        (false, true, _) => DONE,
+        (true, true, _) => IDLE,
+        (true, false, Some(Merke::Jobber | Merke::Starter)) => WORKING,
+        (true, false, _) => WAITING,
+    }
 }
 
 /// A divider that folds the rows under it, lit with them while the mouse is on it so it
@@ -439,10 +506,52 @@ fn close_button(id: &str, top: f32, l: &Look, cx: &mut Context<TerminalView>) ->
 
 const CARD: &str = "card";
 
+/// Whether you are in the card's session, and in which of its terminals.
+#[derive(Clone, Copy, PartialEq)]
+enum Here {
+    No,
+    Agent,
+    Shell,
+}
+
+/// Says the session has a shell, lights up while you are in it, and goes between the two
+/// as Cmd+T does.
+fn shell_tag(c: &Card, here: Here, l: &Look, cx: &mut Context<TerminalView>) -> Option<Stateful<Div>> {
+    let n = c.shells.len();
+    if n == 0 {
+        return None;
+    }
+    let on = here == Here::Shell;
+    let id = c.id.clone();
+    let tag = div()
+        .id(SharedString::from(format!("shell-{}", c.id)))
+        .flex_none()
+        .px(px(5.0))
+        .rounded(px(4.0))
+        .font_family(l.mono.clone())
+        .text_size(px(11.0))
+        .line_height(px(16.0))
+        .text_color(if on { l.bright } else { l.quiet })
+        .when(on, |d| d.bg(l.glass(0.16)))
+        .cursor_pointer()
+        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                view.toggle_shell(Some(&id), window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .child(if n > 1 { format!("›_{n}") } else { "›_".to_string() });
+    Some(tag)
+}
+
 /// Rows as the tabs in Arc: nothing but the one you are in has a surface, so the backdrop
-/// gets the room. With `two` the active ones have the project in their color and the time
-/// on a line above, so the task under gets the whole width.
-fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+/// gets the room. The active ones have the project in their color and the time on a line
+/// above, so the task under gets the whole width.
+fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let current = here != Here::No;
     let row = div()
         .id(SharedString::from(c.id.clone()))
         .group(CARD)
@@ -451,16 +560,16 @@ fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64,
         .px(px(10.0))
         .py(px(7.0))
         .rounded(px(8.0))
-        .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0)]))
+        .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)]))
         .when(!current, |d| d.hover(|s| s.bg(l.glass(0.05))));
-    let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet))
-        .when(!current && !faded && c.listed_idle, |d| d.text_color(l.dim));
-    if !two || c.listed_idle {
+    let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet));
+    if c.listed_idle {
         return row
             .items_center()
             .gap(px(9.0))
             .child(status_dot(c, l))
             .child(title)
+            .children(shell_tag(c, here, l, cx))
             .child(time(c, l, now))
             .child(close_button(&c.id, 8.5, l, cx));
     }
@@ -481,22 +590,71 @@ fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64,
                 .child(status_dot(c, l))
                 .child(line(c.project.clone()).flex_none().max_w(px(150.0)).font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
                 .child(line(branch.cloned().unwrap_or_default()).flex_1().text_size(px(11.0)).text_color(l.quiet))
+                .children(shell_tag(c, here, l, cx))
                 .child(time(c, l, now)),
         )
         .child(own_row(title.font_weight(FontWeight::MEDIUM)))
         .child(close_button(&c.id, 7.0, l, cx))
 }
 
-fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
+fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, zoom: f32) -> BoxShadow {
     BoxShadow {
         color,
-        offset: point(px(0.0), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
+        offset: point(gpui::px(0.0), gpui::px(y * zoom)),
+        blur_radius: gpui::px(blur * zoom),
+        spread_radius: gpui::px(spread * zoom),
     }
 }
 
 fn time(c: &Card, l: &Look, now: u64) -> Div {
     div().flex_none().text_size(px(11.0)).text_color(l.quiet).group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agents;
+    use nerdr_kjerne::terminaler::Terminal;
+
+    fn terminal(id: &str, session: &str, claude: bool, program: &str) -> Terminal {
+        Terminal {
+            id: id.into(),
+            sesjon: session.into(),
+            sesjonsnavn: session.into(),
+            tittel: String::new(),
+            forgrunn: program.into(),
+            mappe: "/".into(),
+            bredde: 80,
+            høyde: 24,
+            sett: None,
+            fra_nerdr: true,
+            claude,
+            avsluttet: None,
+            status: None,
+            startet: 0,
+            pid: 1,
+        }
+    }
+
+    fn ids<'a>(groups: &[(&'a Terminal, Vec<&'a Terminal>)]) -> Vec<(&'a str, Vec<&'a str>)> {
+        groups.iter().map(|(t, rest)| (t.id.as_str(), rest.iter().map(|r| r.id.as_str()).collect())).collect()
+    }
+
+    #[test]
+    fn shells_go_with_the_first_claude_in_their_session() {
+        let running = [
+            terminal("t1", "s1", true, "claude"),
+            terminal("t4", "s1", false, "zsh"),
+            terminal("t5", "s1", true, "claude"),
+            terminal("t6", "s1", false, "nvim"),
+            terminal("t2", "s2", true, "claude"),
+        ];
+        assert_eq!(ids(&agents(&running)), [("t1", vec!["t4", "t6"]), ("t5", vec![]), ("t2", vec![])]);
+    }
+
+    #[test]
+    fn a_session_without_a_claude_is_one_agent_on_its_first_program() {
+        let running = [terminal("t3", "s1", false, "zsh"), terminal("t4", "s1", false, "nvim"), terminal("t7", "s2", false, "-zsh")];
+        assert_eq!(ids(&agents(&running)), [("t4", vec!["t3"]), ("t7", vec![])]);
+    }
 }
 

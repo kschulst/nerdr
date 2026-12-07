@@ -19,6 +19,7 @@ pub struct SessionListResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct RenameParams {
+    /// A session, or a terminal whose session gets the name.
     pub id: String,
     /// Not blank, no control characters. `name_taken` when another session has it.
     pub name: String,

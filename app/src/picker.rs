@@ -2,8 +2,10 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, Context, Div, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, SharedString, StyledText, div,
-    prelude::*, px,
+    prelude::*,
 };
+
+use crate::scale::px;
 use nerdr_kjerne::ny::{Kandidat, Velger};
 
 use crate::popup::{self, Look};

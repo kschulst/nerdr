@@ -200,7 +200,8 @@ BETA=$(cd "$MAPPE" && kjerne start --json -- /bin/cat | grep -o '"id":"t[0-9]*"'
 ALFA=$(start_falsk "$MAPPE" status=blocked)
 kjerne label "$ALFA" nerdr.startet=1 > /dev/null
 ALFA_SESJON=$(sesjon_til "$ALFA")
-kjerne rename "$ALFA_SESJON" alfa > /dev/null
+# Kjernen kaller sesjonene etter mappa, og alfa er den tredje.
+ALFA_NAVN=nerdr-3
 
 # Fargene vertsserveren svarer nerdr med, så testen ser at terminalene får dem.
 # NERDR_TEST har bare nerdr, ikke kjernen.
@@ -212,7 +213,7 @@ vert -f /dev/null start-server \; set -g window-style 'fg=#d0d1d2,bg=#0a0b0c' \;
 
 sjekk "paner=bokser fra fila gir bokser, med versjonen og hjelp øverst i agentlista" linje_har 1 '^ nerdr [0-9].* \? hjelp │╭─+╮$'
 sjekk "så ny sesjon og sorteringen, høyrestilt" linje_har 2 '^ \+ ny sesjon +prioritert ││'
-sjekk "og navnet på sesjonen og fanen som vises, med merket og × inne i den, og lukk nerdr til høyre" linje_har 2 '││ +alfa +● +[^ ]+ × +\+ +lukk nerdr │$'
+sjekk "og navnet på sesjonen og fanen som vises, med merket og × inne i den, og lukk nerdr til høyre" linje_har 2 '││ +nerdr-3 +● +[^ ]+ × +\+ +lukk nerdr │$'
 sjekk "streken under toppen treffer streken under fanene, som er toppkanten på boksen" linje_har 3 '^─+┤├─+┤$'
 sjekk "aktive står under streken, uten egen strek" linje_har 4 '^ aktive +│'
 sjekk "alfa har ●, repoet og <1m i toppkanten" linje_har 5 '^╭─ ●  nerdr ─+ <1m ─╮'
@@ -221,6 +222,10 @@ sjekk "med musen over kortet står × i toppkanten i stedet for tiden" linje_har
 beveg 60 8
 sjekk "og tiden er tilbake når musen går" linje_har 5 '<1m ─╮'
 sjekk "så oppgaven" linje_har 6 '^│ Fiks testene +│'
+kjerne rename "$ALFA" "Ny oppgave" > /dev/null
+sjekk "et navn på sesjonen går foran oppgaven" linje_har 6 '^│ Ny oppgave +│'
+kjerne rename "$ALFA" "$ALFA_NAVN" > /dev/null
+sjekk "og mappenavnet gjør det ikke" linje_har 6 '^│ Fiks testene +│'
 sjekk "og branchen" linje_har 7 '^│ main +│'
 sjekk "gamma står under alfa, og uten oppgave er sesjonen tittelen" linje_har 10 '^│ nerdr +│'
 sjekk "◐ til gamma er grønn" gronn_glyf 9
@@ -436,20 +441,20 @@ sjekk "C-b : åpner handlingene" har '⏎ kjør · klikk · esc lukk'
 tast -l terminal
 sjekk "søket står i feltet før det klikkes på treffet" har '› terminal'
 klikk_paa 'ny terminal'
-sjekk "«ny terminal» starter et skall i sesjonen til alfa" er 2 antall_i_sesjon alfa
-sjekk "og viser det som fane to, med nummeret sitt" linje_har 2 '││ +alfa +\S+ +claude +(× +)?1 [^ ]+ +× +\+'
-sjekk "skallet står i mappa til alfa" er "$MAPPE" mappe_til_siste alfa
+sjekk "«ny terminal» starter et skall i sesjonen til alfa" er 2 antall_i_sesjon "$ALFA_NAVN"
+sjekk "og viser det som fane to, med nummeret sitt" linje_har 2 '││ +nerdr-3 +\S+ +claude +(× +)?1 [^ ]+ +× +\+'
+sjekk "skallet står i mappa til alfa" er "$MAPPE" mappe_til_siste "$ALFA_NAVN"
 tast C-b '&'
 sjekk "C-b & på en fane blant flere spør om fanen" har 'lukke fanen\?'
 tast y
-sjekk "y stopper bare skallet" er 1 antall_i_sesjon alfa
+sjekk "y stopper bare skallet" er 1 antall_i_sesjon "$ALFA_NAVN"
 tast C-b w
 sjekk "+ står sist etter fanene, før lukk nerdr" linje_har 2 '×  \+ +lukk nerdr │$'
 
 # En terminal til i sesjonen til alfa er en fane ved siden av Claude-en.
 FANE=$(cd "$MAPPE" && kjerne start --json --session "$ALFA_SESJON" -- sh -c 'echo i fane to; exec cat' | grep -o '"id":"t[0-9]*"' | cut -d'"' -f4)
 kjerne label "$FANE" nerdr.startet=1 > /dev/null
-sjekk "to faner øverst, og terminalen har nummeret sitt" linje_har 2 '││ +alfa +\S+ +[^ ]+ +(× +)?1 [^ ]+ +(× +)?\+'
+sjekk "to faner øverst, og terminalen har nummeret sitt" linje_har 2 '││ +nerdr-3 +\S+ +[^ ]+ +(× +)?1 [^ ]+ +(× +)?\+'
 tast Enter C-b n
 sjekk "C-b n viser fane to" har 'i fane to'
 tast C-b l
@@ -463,7 +468,7 @@ sjekk "klikk på fane to viser den" har 'i fane to'
 tast C-b w Enter
 sjekk "C-b w og Enter går inn i Claude-en" har 'Do you want to proceed\?'
 kjerne stop "$FANE" > /dev/null
-sjekk "bare én fane står igjen når terminalen er borte" linje_har 2 '││ +alfa +\S+ +[^ ]+ × +\+ +lukk nerdr │$'
+sjekk "bare én fane står igjen når terminalen er borte" linje_har 2 '││ +nerdr-3 +\S+ +[^ ]+ × +\+ +lukk nerdr │$'
 
 # Det som står i alfa, markeres og kopieres uten at noe går til terminalen.
 # Fokusrapportene fra bytte av terminal står foran teksten på linja, så den
@@ -617,9 +622,9 @@ sjekk "klikk på gamma går inn i den" i_panen
 tast C-b '$'
 sjekk "C-b \$ åpner feltet for nytt navn med navnet på sesjonen" har '│ › nerdr +│'
 tast C-u
-tast -l alfa
+tast -l "$ALFA_NAVN"
 tast Enter
-sjekk "et navn en annen sesjon har, gir en melding" har 'en annen sesjon heter «alfa»'
+sjekk "et navn en annen sesjon har, gir en melding" har "en annen sesjon heter «${ALFA_NAVN}»"
 sjekk "og feltet står åpent" har 'nytt navn på sesjonen'
 tast C-u
 tast -l gamma-navn

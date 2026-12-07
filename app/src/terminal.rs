@@ -15,6 +15,7 @@ use nerdr_kjerne::{ny, register, start};
 use crate::agents;
 use crate::core::{Core, Pending};
 use crate::links;
+use crate::scale;
 use crate::shell_env;
 use crate::topbar;
 use crate::theme::{NERDR, Theme, mix};
@@ -47,6 +48,10 @@ pub struct TerminalView {
     id: Option<String>,
     pub terminals: Vec<agents::Card>,
     pinned: Option<(String, agents::Place)>,
+    /// The shell Cmd+T goes back to, by the card it is under.
+    last_shell: std::collections::HashMap<String, String>,
+    /// Asked to stop, so a terminal that exits does not hand over to one on its way out.
+    stopping: HashSet<String>,
     listing: bool,
     list_stale: bool,
     replace_on_next_list: bool,
@@ -65,8 +70,8 @@ pub struct TerminalView {
     pub task: Option<crate::task::Task>,
     pub list_width: f32,
     pub list_hidden: bool,
-    /// Two lines for the active ones; otherwise all are one line, as tabs.
-    pub two_lines: bool,
+    /// Grouped by what the Claude is doing instead of active and done.
+    pub by_state: bool,
     /// Purple and teal behind the window instead of the flat panel.
     pub color: bool,
     /// The pulse stops while the window is in the background.
@@ -117,6 +122,8 @@ impl TerminalView {
             id: None,
             terminals: Vec::new(),
             pinned: None,
+            last_shell: Default::default(),
+            stopping: HashSet::new(),
             listing: false,
             list_stale: false,
             replace_on_next_list: false,
@@ -133,7 +140,7 @@ impl TerminalView {
             task: None,
             list_width: agents::WIDTH,
             list_hidden: false,
-            two_lines: saved("list").as_deref() != Some("tabs"),
+            by_state: saved("groups").as_deref() == Some("state"),
             color: saved("look").as_deref() == Some("color"),
             active: true,
             resizing: false,
@@ -249,12 +256,18 @@ impl TerminalView {
     }
 
     /// `None` goes back to the size the app started with.
-    fn zoom(&mut self, step: Option<f32>, window: &mut Window) {
+    fn set_zoom(&mut self, step: Option<f32>, window: &mut Window) {
         let size = step.map_or_else(font_size, |s| f32::from(self.metrics.size) + s).clamp(8.0, 32.0);
         self.metrics = Metrics::new(self.metrics.regular.family.clone(), size, window);
         self.cache.clear();
         self.cache.resize(self.screen.rows.len(), None);
+        window.set_rem_size(gpui::px(scale::REM * self.zoom()));
         self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
+    }
+
+    /// How much bigger the terminal is than at the start, which the rest of the window follows.
+    pub fn zoom(&self) -> f32 {
+        f32::from(self.metrics.size) / font_size()
     }
 
     /// The cell under `p`, when it is on the screen.
@@ -271,13 +284,54 @@ impl TerminalView {
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
         let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, INSET + topbar::TITLE_HEIGHT) };
-        let w = f32::from(viewport.width) - self.shown_list_width() - left - INSET - 2.0 * BORDER - 2.0 * PADDING_SIDE;
-        let h = f32::from(viewport.height) - above - INSET - 2.0 * BORDER - PADDING_TOP - PADDING_BOTTOM;
+        let z = self.zoom();
+        let w = f32::from(viewport.width) - z * (self.shown_list_width() + left + INSET + 2.0 * BORDER + 2.0 * PADDING_SIDE);
+        let h = f32::from(viewport.height) - z * (above + INSET + 2.0 * BORDER + PADDING_TOP + PADDING_BOTTOM);
         self.metrics.cells_in(w, h)
     }
 
     pub fn current(&self) -> Option<&str> {
         self.id.as_deref()
+    }
+
+    pub fn card_of(&self, id: &str) -> Option<&agents::Card> {
+        self.terminals.iter().find(|c| c.has(id))
+    }
+
+    /// The card whose session you are in.
+    pub fn here(&self) -> Option<&agents::Card> {
+        self.card_of(self.id.as_deref()?)
+    }
+
+    /// Between the agent on `card`, or the one you are with, and the shell you last used with
+    /// it, making one the first time.
+    pub fn toggle_shell(&mut self, card: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let c = match card {
+            Some(card) => self.terminals.iter().find(|c| c.id == card),
+            None => self.here(),
+        };
+        let Some(c) = c else { return };
+        let in_shell = self.id.as_deref().is_some_and(|id| id != c.id && c.has(id));
+        let next = if in_shell {
+            Some(c.id.clone())
+        } else {
+            let last = self.last_shell.get(&c.id).filter(|id| c.has(id));
+            last.cloned().or_else(|| c.shells.first().cloned())
+        };
+        match next {
+            Some(id) => self.switch_to(id, window),
+            None => {
+                let (folder, session) = (c.folder.display().to_string(), c.session.clone());
+                self.start_shell(folder, Some(session), window, cx);
+            }
+        }
+    }
+
+    fn remember_shell(&mut self) {
+        let Some(id) = self.id.clone() else { return };
+        if let Some(c) = self.card_of(&id).filter(|c| c.id != id) {
+            self.last_shell.insert(c.id.clone(), id);
+        }
     }
 
     pub fn panel(&self) -> nerdr_core_protocol::display::Rgb {
@@ -305,8 +359,8 @@ impl TerminalView {
         self.focus.focus(window);
     }
 
-    pub fn toggle_lines(&mut self) {
-        self.two_lines = !self.two_lines;
+    pub fn toggle_groups(&mut self) {
+        self.by_state = !self.by_state;
         self.save_settings();
     }
 
@@ -325,17 +379,17 @@ impl TerminalView {
     /// Whether the card has a row in the list. The one you are in stays when its section is
     /// folded, so folding does not hide where you are.
     pub fn shown(&self, c: &agents::Card) -> bool {
-        !self.folded.contains(agents::section_of(c)) || self.current() == Some(c.id.as_str())
+        !self.folded.contains(agents::section_of(c, self.by_state)) || self.current().is_some_and(|id| c.has(id))
     }
 
     fn save_settings(&self) {
         if let Some(file) = settings_file() {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-            let list = if self.two_lines { "lines" } else { "tabs" };
+            let groups = if self.by_state { "state" } else { "done" };
             let look = if self.color { "color" } else { "flat" };
             let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
             folded.sort();
-            let _ = std::fs::write(file, format!("list={list}\nlook={look}\nfolded={}\n", folded.join(",")));
+            let _ = std::fs::write(file, format!("groups={groups}\nlook={look}\nfolded={}\n", folded.join(",")));
         }
     }
 
@@ -459,8 +513,16 @@ impl TerminalView {
         self.start(params, window, cx);
     }
 
+    /// A card takes its shells with it; a shell goes alone.
     pub fn close(&mut self, id: &str) {
-        self.core.call::<TerminalStop>(IdParams { id: id.to_string() }, None);
+        let mut ids = vec![id.to_string()];
+        if let Some(c) = self.terminals.iter().find(|c| c.id == id) {
+            ids.extend(c.shells.iter().cloned());
+        }
+        for id in ids {
+            self.stopping.insert(id.clone());
+            self.core.call::<TerminalStop>(IdParams { id }, None);
+        }
     }
 }
 

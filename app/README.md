@@ -37,7 +37,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+N | ny Claude i en mappe |
 | Cmd+K | ny chat med oppgaven du skriver, der Claude finner mappene selv |
 | Cmd+R | fortsett en tidligere samtale |
-| Cmd+T | nytt skall i mappa og sesjonen du står i |
+| Cmd+T | mellom agenten og skallet i sesjonen, som lages første gang |
 | Cmd+D | diffen til mappa, eller det `nerdr diff` sist ba om, fra jetdiff, eller tilbake til terminalen |
 | c eller dobbeltklikk | i diffen: kommentar på linja, som Claude-en får når du trykker Enter |
 | Cmd+↓ eller F4 | i diffen: Neovim på linja, i samme sesjon. Når du går ut, er du tilbake i diffen |
@@ -60,8 +60,8 @@ bundelen.
 
 ## Filene
 
-- `topbar.rs`: linja over lista, med knappene for lista, ny sesjon og full eller kompakt
-  visning av kortene, og tittelen øverst i rammen rundt terminalen.
+- `topbar.rs`: linja over lista, med knappene for lista, ny sesjon og
+  grupperingen av kortene, og tittelen øverst i rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
 - `diff.rs`: jetdiff i stedet for terminalen, i fargene til appen. Eksperiment: jetdiff hentes
   fra en lokal klone på branchen `nerdr` i `~/git/jetdiff`, med Rust 1.99.

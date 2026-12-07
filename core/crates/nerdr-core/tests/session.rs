@@ -107,6 +107,23 @@ fn a_terminal_joins_a_session_by_its_id() {
 }
 
 #[test]
+fn a_terminal_id_renames_its_session() {
+    let core = core();
+    let mut conn = core.connect();
+    let a = start(&mut conn, None, Some("api"));
+    let renamed = rename(&mut conn, &a.id, "backend").unwrap();
+    assert_eq!(
+        (renamed.id.as_str(), renamed.name.as_str()),
+        (a.session.as_str(), "backend")
+    );
+    assert_eq!(
+        kind(rename(&mut conn, "t999", "x").unwrap_err()),
+        ErrorKind::NotFound
+    );
+    stop(&mut conn, &a.id);
+}
+
+#[test]
 fn a_subscriber_sees_a_session_made_renamed_and_gone_with_its_last_terminal() {
     let core = core();
     let mut watcher = core.connect();

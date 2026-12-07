@@ -52,6 +52,7 @@ impl TerminalView {
                             self.diff_shown.retain(|id| ids.contains(id.as_str()));
                             self.send_queued_comments();
                             self.show_asked_diffs(window, cx);
+                            self.remember_shell();
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
@@ -114,10 +115,11 @@ impl TerminalView {
                         None
                     }
                 };
+                let next = back.or_else(|| self.next_in_session());
                 self.id = None;
                 self.attached = false;
-                match back {
-                    Some(back) => self.switch_to(back, window),
+                match next {
+                    Some(id) => self.switch_to(id, window),
                     None => self.replace_on_next_list = true,
                 }
                 self.refresh_list();
@@ -162,14 +164,29 @@ impl TerminalView {
             self.core.call::<TerminalDetach>(IdParams { id: old }, None);
         }
         self.mark_seen(&id);
-        // The place it has now, before going in marks it as seen.
-        self.pinned = self.terminals.iter().find(|c| c.id == id).map(|c| (id.clone(), c.place()));
+        // The place it has now, before going in marks it as seen. Going between the agent
+        // and its shells keeps the place it had when you came.
+        if let Some(c) = self.card_of(&id)
+            && self.pinned.as_ref().is_none_or(|(p, _)| *p != c.id)
+        {
+            self.pinned = Some((c.id.clone(), c.place()));
+        }
         self.screen = Screen::default();
         self.cache.clear();
         self.attached = false;
         self.sent_size = None;
         self.marked = None;
         self.attach(id);
+        self.remember_shell();
+    }
+
+    /// Where to go when the terminal you are in ends: from a shell back to the agent, and
+    /// from the agent to a shell it leaves behind.
+    fn next_in_session(&self) -> Option<String> {
+        let id = self.id.as_deref()?;
+        let c = self.card_of(id)?;
+        let mut rest = std::iter::once(&c.id).chain(&c.shells);
+        rest.find(|other| *other != id && !self.stopping.contains(*other)).cloned()
     }
 
     /// The same label the TUI sets, so both agree on what you have seen.

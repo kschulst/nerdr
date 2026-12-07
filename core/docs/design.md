@@ -364,14 +364,14 @@ because screen state needs no byte streams or credit-based flow control.
 | `terminal.read {id, lines}` | screen and history as text, for CLI and agents; wrapped lines come back as one line |
 | `terminal.wait {id, status, timeout_ms, since_input}` → `Terminal` | wait for one of the states in `status`, so agents stop polling |
 | `session.list` → `{sessions}` | `Session`: id, name |
-| `session.rename {id, name}` → `Session` | new name; `name_taken` if another session has it |
+| `session.rename {id, name}` → `Session` | new name; a terminal id renames its session; `name_taken` if another session has it |
 | `events.subscribe` → `{terminals, sessions}` | notifications for every terminal and session from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `foreground`, `bell`, `status`, `labels` (all labels after the change), `size`, `session` (the whole `Session`, made or renamed) and `session_removed`. The others carry the id and what changed. The reply lists the terminals and sessions as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
 
 ### CLI
 
 `nerdr-core server | ls | start | read | send | stop | label | wait | sessions | rename`.
 `ls` shows each terminal's session by name, `sessions` the ids and names, and
-`rename <session id> <name>` gives a session a new name. `start [--session ID |
+`rename <session or terminal id> <name>` gives a session a new name. `start [--session ID |
 --session-name NAME] [--env]` joins or names a session, and `--env` gives the
 core the environment of the shell it runs in. `wait <id> --status
 idle[,done...] [--timeout SECONDS] [--since-input]` prints the status it reached; use

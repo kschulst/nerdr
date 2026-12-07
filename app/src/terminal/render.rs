@@ -1,10 +1,11 @@
 //! The terminal view, and the screen without a terminal.
 
-use gpui::{Context, Focusable, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div, px, prelude::*};
+use gpui::{Context, Focusable, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div, prelude::*};
 use nerdr_core_protocol::input::MouseAction;
 
 use crate::agents;
 use crate::picker;
+use crate::scale::px;
 use crate::popup::Look;
 use crate::topbar;
 use crate::element::TerminalElement;
@@ -127,7 +128,7 @@ impl Render for TerminalView {
                     return;
                 }
                 if e.pressed_button == Some(MouseButton::Left) {
-                    v.list_width = f32::from(e.position.x).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
+                    v.list_width = (f32::from(e.position.x) / v.zoom()).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
                 } else {
                     v.resizing = false;
                 }
