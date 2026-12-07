@@ -265,7 +265,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
     let body = match update {
         Update::Ask => column()
             .child(heading(l.accent, "Si fra om nye versjoner?", &l))
-            .child(detail("nerdr spør GitHub én gang i timen. Det er det eneste den spør nettet om.", &l))
+            .child(detail("nerdr spør GitHub én gang i timen.", &l))
             .child(buttons(("Ja", |v, cx| answer(v, true, cx)), ("Nei", |v, cx| answer(v, false, cx)), &l, cx)),
         Update::Available { release, notes } => {
             let has_notes = !release.notater.is_empty();
