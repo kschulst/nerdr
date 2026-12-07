@@ -37,7 +37,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+N | ny Claude i en mappe |
 | Cmd+K | ny chat med oppgaven du skriver, der Claude finner mappene selv |
 | Cmd+R | fortsett en tidligere samtale |
-| Cmd+T | nytt skall i mappa og sesjonen du står i |
+| Cmd+T | mellom agenten og skallet i sesjonen, som lages første gang |
 | Cmd+B | skjul eller vis lista |
 | Cmd+G | flatt eller lilla og turkis bak vinduet |
 | Cmd+↑ / Cmd+↓ | kortet over eller under |

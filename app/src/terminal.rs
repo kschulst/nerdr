@@ -48,6 +48,10 @@ pub struct TerminalView {
     id: Option<String>,
     pub terminals: Vec<agents::Card>,
     pinned: Option<(String, agents::Place)>,
+    /// The shell Cmd+T goes back to, by the card it is under.
+    last_shell: std::collections::HashMap<String, String>,
+    /// Asked to stop, so a terminal that exits does not hand over to one on its way out.
+    stopping: HashSet<String>,
     listing: bool,
     list_stale: bool,
     replace_on_next_list: bool,
@@ -106,6 +110,8 @@ impl TerminalView {
             id: None,
             terminals: Vec::new(),
             pinned: None,
+            last_shell: Default::default(),
+            stopping: HashSet::new(),
             listing: false,
             list_stale: false,
             replace_on_next_list: false,
@@ -270,6 +276,46 @@ impl TerminalView {
         self.id.as_deref()
     }
 
+    pub fn card_of(&self, id: &str) -> Option<&agents::Card> {
+        self.terminals.iter().find(|c| c.has(id))
+    }
+
+    /// The card whose session you are in.
+    pub fn here(&self) -> Option<&agents::Card> {
+        self.card_of(self.id.as_deref()?)
+    }
+
+    /// Between the agent on `card`, or the one you are with, and the shell you last used with
+    /// it, making one the first time.
+    pub fn toggle_shell(&mut self, card: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let c = match card {
+            Some(card) => self.terminals.iter().find(|c| c.id == card),
+            None => self.here(),
+        };
+        let Some(c) = c else { return };
+        let in_shell = self.id.as_deref().is_some_and(|id| id != c.id && c.has(id));
+        let next = if in_shell {
+            Some(c.id.clone())
+        } else {
+            let last = self.last_shell.get(&c.id).filter(|id| c.has(id));
+            last.cloned().or_else(|| c.shells.first().cloned())
+        };
+        match next {
+            Some(id) => self.switch_to(id, window),
+            None => {
+                let (folder, session) = (c.folder.display().to_string(), c.session.clone());
+                self.start_shell(folder, Some(session), window, cx);
+            }
+        }
+    }
+
+    fn remember_shell(&mut self) {
+        let Some(id) = self.id.clone() else { return };
+        if let Some(c) = self.card_of(&id).filter(|c| c.id != id) {
+            self.last_shell.insert(c.id.clone(), id);
+        }
+    }
+
     pub fn panel(&self) -> nerdr_core_protocol::display::Rgb {
         mix(self.theme.surround, self.theme.background, 0.2)
     }
@@ -315,7 +361,7 @@ impl TerminalView {
     /// Whether the card has a row in the list. The one you are in stays when its section is
     /// folded, so folding does not hide where you are.
     pub fn shown(&self, c: &agents::Card) -> bool {
-        !self.folded.contains(agents::section_of(c)) || self.current() == Some(c.id.as_str())
+        !self.folded.contains(agents::section_of(c)) || self.current().is_some_and(|id| c.has(id))
     }
 
     fn save_settings(&self) {
@@ -329,8 +375,16 @@ impl TerminalView {
         }
     }
 
+    /// A card takes its shells with it; a shell goes alone.
     pub fn close(&mut self, id: &str) {
-        self.core.call::<TerminalStop>(IdParams { id: id.to_string() }, None);
+        let mut ids = vec![id.to_string()];
+        if let Some(c) = self.terminals.iter().find(|c| c.id == id) {
+            ids.extend(c.shells.iter().cloned());
+        }
+        for id in ids {
+            self.stopping.insert(id.clone());
+            self.core.call::<TerminalStop>(IdParams { id }, None);
+        }
     }
 }
 

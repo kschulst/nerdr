@@ -37,6 +37,8 @@ pub struct Card {
     pub folder: std::path::PathBuf,
     pub claude_pid: Option<u32>,
     pub session: String,
+    /// The other terminals in the session, which go with the agent instead of having rows.
+    pub shells: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +56,11 @@ impl Card {
     pub fn place(&self) -> Place {
         Place { idle: self.idle, since: self.since }
     }
+
+    /// Whether the terminal is the agent's or one of the shells with it.
+    pub fn has(&self, id: &str) -> bool {
+        self.id == id || self.shells.iter().any(|s| s == id)
+    }
 }
 
 /// The exited terminals, and cards for the running ones: active first and idle under, the
@@ -64,9 +71,15 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
     let session = |t: &Terminal| t.sesjon.trim_start_matches('s').parse::<u64>().unwrap_or(u64::MAX);
     all.sort_by_key(|t| (session(t), terminaler::nummer(&t.id)));
     let (exited, running): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| t.avsluttet.is_some());
-    let mut cards: Vec<Card> = running.iter().map(|t| card(t, current == Some(t.id.as_str()))).collect();
+    let mut cards: Vec<Card> = agents(&running)
+        .into_iter()
+        .map(|(t, shells)| Card {
+            shells: shells.into_iter().map(|s| s.id.clone()).collect(),
+            ..card(t, current == Some(t.id.as_str()))
+        })
+        .collect();
     // Stable, so equal times keep the order above.
-    if let Some(c) = cards.iter().find(|c| current == Some(c.id.as_str()))
+    if let Some(c) = cards.iter().find(|c| current.is_some_and(|id| c.has(id)))
         && pinned.as_ref().is_none_or(|(id, _)| *id != c.id)
     {
         *pinned = Some((c.id.clone(), c.place()));
@@ -88,6 +101,20 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
         }
     }
     (exited, cards)
+}
+
+/// Each Claude is an agent, and so is a session without one, on the first terminal that
+/// runs a program. The rest of the session goes with its first agent. `running` is in
+/// session order.
+fn agents(running: &[Terminal]) -> Vec<(&Terminal, Vec<&Terminal>)> {
+    let mut out = Vec::new();
+    for session in running.chunk_by(|a, b| a.sesjon == b.sesjon) {
+        let claudes: Vec<&Terminal> = session.iter().filter(|t| t.claude).collect();
+        let lead = claudes.first().copied().or_else(|| session.iter().find(|t| t.kjører_program())).unwrap_or(&session[0]);
+        out.push((lead, session.iter().filter(|t| !t.claude && t.id != lead.id).collect()));
+        out.extend(claudes.into_iter().skip(1).map(|t| (t, Vec::new())));
+    }
+    out
 }
 
 fn card(t: &Terminal, current: bool) -> Card {
@@ -115,6 +142,7 @@ fn card(t: &Terminal, current: bool) -> Card {
         folder: t.mappe.clone(),
         claude_pid: t.claude.then_some(t.pid),
         session: t.sesjon.clone(),
+        shells: Vec::new(),
     }
 }
 
@@ -140,6 +168,7 @@ fn ago(since: u64, now: u64) -> String {
 
 struct Look {
     now: u64,
+    mono: SharedString,
     scale: f32,
     zoom: f32,
     dim: Hsla,
@@ -160,6 +189,7 @@ impl Look {
         let panel = view.panel();
         Look {
             now: nerdr_kjerne::nå_ms(),
+            mono: view.metrics.regular.family.clone(),
             scale: scale * view.zoom(),
             zoom: view.zoom(),
             dim: hsla(theme.dim()),
@@ -261,8 +291,13 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
         for c in members.iter().filter(|c| view.shown(c)) {
+            let here = match current {
+                Some(id) if id == c.id => Here::Agent,
+                Some(id) if c.has(id) => Here::Shell,
+                _ => Here::No,
+            };
             let id = c.id.clone();
-            let item = row_view(c, current == Some(c.id.as_str()), view.two_lines, hovered, &look, now, cx).on_mouse_down(
+            let item = row_view(c, here, view.two_lines, hovered, &look, now, cx).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _: &MouseDownEvent, window, cx| {
                     view.switch_to(id.clone(), window);
@@ -441,10 +476,52 @@ fn close_button(id: &str, top: f32, l: &Look, cx: &mut Context<TerminalView>) ->
 
 const CARD: &str = "card";
 
+/// Whether you are in the card's session, and in which of its terminals.
+#[derive(Clone, Copy, PartialEq)]
+enum Here {
+    No,
+    Agent,
+    Shell,
+}
+
+/// Says the session has a shell, lights up while you are in it, and goes between the two
+/// as Cmd+T does.
+fn shell_tag(c: &Card, here: Here, l: &Look, cx: &mut Context<TerminalView>) -> Option<Stateful<Div>> {
+    let n = c.shells.len();
+    if n == 0 {
+        return None;
+    }
+    let on = here == Here::Shell;
+    let id = c.id.clone();
+    let tag = div()
+        .id(SharedString::from(format!("shell-{}", c.id)))
+        .flex_none()
+        .px(px(5.0))
+        .rounded(px(4.0))
+        .font_family(l.mono.clone())
+        .text_size(px(11.0))
+        .line_height(px(16.0))
+        .text_color(if on { l.bright } else { l.quiet })
+        .when(on, |d| d.bg(l.glass(0.16)))
+        .cursor_pointer()
+        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                view.toggle_shell(Some(&id), window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .child(if n > 1 { format!("›_{n}") } else { "›_".to_string() });
+    Some(tag)
+}
+
 /// Rows as the tabs in Arc: nothing but the one you are in has a surface, so the backdrop
 /// gets the room. With `two` the active ones have the project in their color and the time
 /// on a line above, so the task under gets the whole width.
-fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+fn row_view(c: &Card, here: Here, two: bool, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let current = here != Here::No;
     let row = div()
         .id(SharedString::from(c.id.clone()))
         .group(CARD)
@@ -463,6 +540,7 @@ fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64,
             .gap(px(9.0))
             .child(status_dot(c, l))
             .child(title)
+            .children(shell_tag(c, here, l, cx))
             .child(time(c, l, now))
             .child(close_button(&c.id, 8.5, l, cx));
     }
@@ -483,6 +561,7 @@ fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64,
                 .child(status_dot(c, l))
                 .child(line(c.project.clone()).flex_none().max_w(px(150.0)).font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
                 .child(line(branch.cloned().unwrap_or_default()).flex_1().text_size(px(11.0)).text_color(l.quiet))
+                .children(shell_tag(c, here, l, cx))
                 .child(time(c, l, now)),
         )
         .child(own_row(title.font_weight(FontWeight::MEDIUM)))
@@ -500,5 +579,53 @@ fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, zoom: f32) -> BoxShadow {
 
 fn time(c: &Card, l: &Look, now: u64) -> Div {
     div().flex_none().text_size(px(11.0)).text_color(l.quiet).group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agents;
+    use nerdr_kjerne::terminaler::Terminal;
+
+    fn terminal(id: &str, session: &str, claude: bool, program: &str) -> Terminal {
+        Terminal {
+            id: id.into(),
+            sesjon: session.into(),
+            sesjonsnavn: session.into(),
+            tittel: String::new(),
+            forgrunn: program.into(),
+            mappe: "/".into(),
+            bredde: 80,
+            høyde: 24,
+            sett: None,
+            fra_nerdr: true,
+            claude,
+            avsluttet: None,
+            status: None,
+            startet: 0,
+            pid: 1,
+        }
+    }
+
+    fn ids<'a>(groups: &[(&'a Terminal, Vec<&'a Terminal>)]) -> Vec<(&'a str, Vec<&'a str>)> {
+        groups.iter().map(|(t, rest)| (t.id.as_str(), rest.iter().map(|r| r.id.as_str()).collect())).collect()
+    }
+
+    #[test]
+    fn shells_go_with_the_first_claude_in_their_session() {
+        let running = [
+            terminal("t1", "s1", true, "claude"),
+            terminal("t4", "s1", false, "zsh"),
+            terminal("t5", "s1", true, "claude"),
+            terminal("t6", "s1", false, "nvim"),
+            terminal("t2", "s2", true, "claude"),
+        ];
+        assert_eq!(ids(&agents(&running)), [("t1", vec!["t4", "t6"]), ("t5", vec![]), ("t2", vec![])]);
+    }
+
+    #[test]
+    fn a_session_without_a_claude_is_one_agent_on_its_first_program() {
+        let running = [terminal("t3", "s1", false, "zsh"), terminal("t4", "s1", false, "nvim"), terminal("t7", "s2", false, "-zsh")];
+        assert_eq!(ids(&agents(&running)), [("t4", vec!["t3"]), ("t7", vec![])]);
+    }
 }
 

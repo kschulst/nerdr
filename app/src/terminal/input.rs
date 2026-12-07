@@ -104,7 +104,6 @@ impl TerminalView {
 
     /// Temporary keys until the prefix keys come.
     pub(super) fn command_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let at = self.terminals.iter().position(|c| self.id.as_deref() == Some(c.id.as_str()));
         let target = match key {
             "=" | "+" => {
                 self.set_zoom(Some(1.0), window);
@@ -143,7 +142,7 @@ impl TerminalView {
             }
             "up" | "down" => {
                 let shown: Vec<&str> = self.terminals.iter().filter(|c| self.shown(c)).map(|c| c.id.as_str()).collect();
-                let at = shown.iter().position(|id| self.id.as_deref() == Some(*id));
+                let at = self.here().and_then(|here| shown.iter().position(|id| *id == here.id));
                 let next = if key == "up" { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
                 let id = next.and_then(|i| shown.get(i)).map(|id| id.to_string());
                 if let Some(id) = id {
@@ -153,13 +152,11 @@ impl TerminalView {
                 None
             }
             "t" => {
-                if let Some(c) = at.map(|i| &self.terminals[i]) {
-                    self.start_shell(c.folder.display().to_string(), Some(c.session.clone()), window, cx);
-                }
+                self.toggle_shell(None, window, cx);
                 None
             }
             "d" => {
-                if let Some(c) = at.map(|i| &self.terminals[i]) {
+                if let Some(c) = self.here() {
                     let folder = c.folder.clone();
                     self.open_differ(&folder);
                 }
