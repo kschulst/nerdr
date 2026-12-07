@@ -282,8 +282,13 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
     let now = nerdr_kjerne::nå_ms();
     let current = view.current();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
-    for (key, title) in [(ACTIVE, "Aktive"), (DONE, "Ferdige")] {
-        let members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c) == key).collect();
+    let sections: &[(&str, &str)] = if view.by_state {
+        &[(WORKING, "Jobber"), (WAITING, "Venter"), (IDLE, "Ledige")]
+    } else {
+        &[(ACTIVE, "Aktive"), (DONE, "Ferdige")]
+    };
+    for &(key, title) in sections {
+        let members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c, view.by_state) == key).collect();
         if members.is_empty() {
             continue;
         }
@@ -297,7 +302,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 _ => Here::No,
             };
             let id = c.id.clone();
-            let item = row_view(c, here, view.two_lines, hovered, &look, now, cx).on_mouse_down(
+            let item = row_view(c, here, hovered, &look, now, cx).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _: &MouseDownEvent, window, cx| {
                     view.switch_to(id.clone(), window);
@@ -398,9 +403,20 @@ fn new_task(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
 /// Also how the settings file names them, so they cannot change.
 const ACTIVE: &str = "active";
 const DONE: &str = "done";
+const WORKING: &str = "working";
+const WAITING: &str = "waiting";
+const IDLE: &str = "idle";
 
-pub fn section_of(c: &Card) -> &'static str {
-    if c.listed_idle { DONE } else { ACTIVE }
+/// A question, a failure and an unread answer all wait for you, and until you look you
+/// cannot tell which of them stops the work.
+pub fn section_of(c: &Card, by_state: bool) -> &'static str {
+    match (by_state, c.listed_idle, c.merke) {
+        (false, false, _) => ACTIVE,
+        (false, true, _) => DONE,
+        (true, true, _) => IDLE,
+        (true, false, Some(Merke::Jobber | Merke::Starter)) => WORKING,
+        (true, false, _) => WAITING,
+    }
 }
 
 /// A divider that folds the rows under it, lit with them while the mouse is on it so it
@@ -518,9 +534,9 @@ fn shell_tag(c: &Card, here: Here, l: &Look, cx: &mut Context<TerminalView>) -> 
 }
 
 /// Rows as the tabs in Arc: nothing but the one you are in has a surface, so the backdrop
-/// gets the room. With `two` the active ones have the project in their color and the time
-/// on a line above, so the task under gets the whole width.
-fn row_view(c: &Card, here: Here, two: bool, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+/// gets the room. The active ones have the project in their color and the time on a line
+/// above, so the task under gets the whole width.
+fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let current = here != Here::No;
     let row = div()
         .id(SharedString::from(c.id.clone()))
@@ -532,9 +548,8 @@ fn row_view(c: &Card, here: Here, two: bool, faded: bool, l: &Look, now: u64, cx
         .rounded(px(8.0))
         .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)]))
         .when(!current, |d| d.hover(|s| s.bg(l.glass(0.05))));
-    let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet))
-        .when(!current && !faded && c.listed_idle, |d| d.text_color(l.dim));
-    if !two || c.listed_idle {
+    let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet));
+    if c.listed_idle {
         return row
             .items_center()
             .gap(px(9.0))

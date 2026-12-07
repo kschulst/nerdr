@@ -70,8 +70,8 @@ pub struct TerminalView {
     pub task: Option<crate::task::Task>,
     pub list_width: f32,
     pub list_hidden: bool,
-    /// Two lines for the active ones; otherwise all are one line, as tabs.
-    pub two_lines: bool,
+    /// Grouped by what the Claude is doing instead of active and done.
+    pub by_state: bool,
     /// Purple and teal behind the window instead of the flat panel.
     pub color: bool,
     /// The pulse stops while the window is in the background.
@@ -128,7 +128,7 @@ impl TerminalView {
             task: None,
             list_width: agents::WIDTH,
             list_hidden: false,
-            two_lines: saved("list").as_deref() != Some("tabs"),
+            by_state: saved("groups").as_deref() == Some("state"),
             color: saved("look").as_deref() == Some("color"),
             active: true,
             resizing: false,
@@ -341,8 +341,8 @@ impl TerminalView {
         self.focus.focus(window);
     }
 
-    pub fn toggle_lines(&mut self) {
-        self.two_lines = !self.two_lines;
+    pub fn toggle_groups(&mut self) {
+        self.by_state = !self.by_state;
         self.save_settings();
     }
 
@@ -361,17 +361,17 @@ impl TerminalView {
     /// Whether the card has a row in the list. The one you are in stays when its section is
     /// folded, so folding does not hide where you are.
     pub fn shown(&self, c: &agents::Card) -> bool {
-        !self.folded.contains(agents::section_of(c)) || self.current().is_some_and(|id| c.has(id))
+        !self.folded.contains(agents::section_of(c, self.by_state)) || self.current().is_some_and(|id| c.has(id))
     }
 
     fn save_settings(&self) {
         if let Some(file) = settings_file() {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-            let list = if self.two_lines { "lines" } else { "tabs" };
+            let groups = if self.by_state { "state" } else { "done" };
             let look = if self.color { "color" } else { "flat" };
             let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
             folded.sort();
-            let _ = std::fs::write(file, format!("list={list}\nlook={look}\nfolded={}\n", folded.join(",")));
+            let _ = std::fs::write(file, format!("groups={groups}\nlook={look}\nfolded={}\n", folded.join(",")));
         }
     }
 

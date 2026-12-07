@@ -1,5 +1,5 @@
 //! The bar along the top of the window: the traffic lights, the buttons for the list, a
-//! new session and the layout of the cards, the name, and the title of the terminal you are in.
+//! new session and the grouping of the cards, the name, and the title of the terminal you are in.
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
@@ -26,8 +26,8 @@ impl AssetSource for Icons {
         let bytes: &'static [u8] = match path {
             "list-shown.svg" => include_bytes!("../icons/list-shown.svg"),
             "list-hidden.svg" => include_bytes!("../icons/list-hidden.svg"),
-            "list-full.svg" => include_bytes!("../icons/list-full.svg"),
-            "list-compact.svg" => include_bytes!("../icons/list-compact.svg"),
+            "groups-two.svg" => include_bytes!("../icons/groups-two.svg"),
+            "groups-three.svg" => include_bytes!("../icons/groups-three.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -80,10 +80,10 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
                 cx.notify();
             }),
         );
-    let layout = look.button("layout", if view.two_lines { "list-full.svg" } else { "list-compact.svg" }).on_mouse_down(
+    let groups = look.button("groups", if view.by_state { "groups-three.svg" } else { "groups-two.svg" }).on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
-            view.toggle_lines();
+            view.toggle_groups();
             cx.stop_propagation();
             cx.notify();
         }),
@@ -100,7 +100,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         .font_family(UI_FONT)
         .text_size(px(12.5))
         .child(toggle)
-        .child(layout)
+        .child(groups)
         .when(over_list, |d| d.pr(px(18.0)).child(div().flex_1()))
         .child(logo(theme))
         .when(over_list, |d| d.w(px(view.list_width)))

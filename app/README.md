@@ -53,8 +53,8 @@ bundelen.
 
 ## Filene
 
-- `topbar.rs`: linja over lista, med knappene for lista, ny sesjon og full eller kompakt
-  visning av kortene, og tittelen øverst i rammen rundt terminalen.
+- `topbar.rs`: linja over lista, med knappene for lista, ny sesjon og
+  grupperingen av kortene, og tittelen øverst i rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
 - `shell_env.rs`: miljøet fra login-skallet.
