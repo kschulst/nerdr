@@ -68,6 +68,8 @@ pub struct TerminalView {
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub task: Option<crate::task::Task>,
+    /// By conversation: the file, when it was changed and the last reply in it.
+    replies: std::collections::HashMap<String, (std::path::PathBuf, std::time::SystemTime, Option<String>)>,
     pub list_width: f32,
     pub list_hidden: bool,
     /// Grouped by what the Claude is doing instead of active and done.
@@ -126,6 +128,7 @@ impl TerminalView {
             marked: None,
             picker: None,
             task: None,
+            replies: Default::default(),
             list_width: agents::WIDTH,
             list_hidden: false,
             by_state: saved("groups").as_deref() == Some("state"),
@@ -194,6 +197,26 @@ impl TerminalView {
         let params =
             StartParams { command: start::skallkommando(), cwd, labels: start::etiketter(false), session, ..StartParams::default() };
         self.start(params, window, cx);
+    }
+
+    /// Only a file that has changed is read again, since the list comes on every change in
+    /// the core.
+    pub(crate) fn read_replies(&mut self) {
+        let konfig = nerdr_kjerne::konfigkatalog();
+        let mut kept = std::collections::HashMap::new();
+        for c in &mut self.terminals {
+            let Some(id) = c.claude_pid.and_then(|pid| register::samtale(&konfig.join("sessions"), pid)).map(|r| r.id) else { continue };
+            let file = match self.replies.remove(&id) {
+                Some((file, changed, said)) => Some((file, changed, said)),
+                None => nerdr_kjerne::samtaler::fil(&konfig.join("projects"), &id).map(|f| (f, std::time::UNIX_EPOCH, None)),
+            };
+            let Some((file, changed, said)) = file else { continue };
+            let now = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(changed);
+            let said = if now != changed { nerdr_kjerne::samtaler::siste_svar(&file) } else { said };
+            c.said = said.clone();
+            kept.insert(id, (file, now, said));
+        }
+        self.replies = kept;
     }
 
     /// Reading the folders and conversations takes up to seconds, so the picker opens

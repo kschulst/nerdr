@@ -78,6 +78,33 @@ pub fn finn(katalog: &Path, id: &str) -> Option<Samtale> {
     })
 }
 
+/// Fila til samtalen med `id`, i hvilken som helst prosjektmappe.
+pub fn fil(katalog: &Path, id: &str) -> Option<PathBuf> {
+    if !gyldig_id(id) {
+        return None;
+    }
+    fs::read_dir(katalog).ok()?.flatten().map(|p| p.path().join(format!("{id}.jsonl"))).find(|s| s.is_file())
+}
+
+/// Første linje av det siste Claude skrev til deg, uten markdown-tegnene.
+/// Agenter Claude har startet, skriver i samme fil, men det er ikke til deg.
+pub fn siste_svar(sti: &Path) -> Option<String> {
+    let tekst = hale(sti)?;
+    let svar = tekst.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find_map(|v| {
+        if v["type"] != "assistant" || v["isSidechain"] == true {
+            return None;
+        }
+        v["message"]["content"].as_array()?.iter().rev().find(|c| c["type"] == "text")?["text"].as_str().map(str::to_string)
+    })?;
+    svar.lines().map(uten_markdown).find(|l| !l.is_empty())
+}
+
+fn uten_markdown(linje: &str) -> String {
+    let linje = linje.trim().trim_start_matches('#').trim_start();
+    let linje = ["- ", "* ", "> "].iter().find_map(|p| linje.strip_prefix(p)).unwrap_or(linje);
+    linje.replace("**", "").replace('`', "").trim().to_string()
+}
+
 fn samtale(sti: &Path, id: String, endret: SystemTime) -> Option<Samtale> {
     let (mappe, tittel) = tolk(&hale(sti)?)?;
     mappe.is_dir().then_some(Samtale { id, mappe, tittel, endret })
@@ -161,6 +188,26 @@ mod tester {
         assert_eq!(tolk(r#"{"type":"ai-title","aiTitle":"Uten mappe"}"#), None);
         assert_eq!(tolk(r#"{"type":"user","cwd":"/a"}
 {"type":"last-prompt"}"#), None);
+    }
+
+    #[test]
+    fn siste_svar_er_første_linje_av_siste_tekst_fra_claude() {
+        let rot = std::env::temp_dir().join(format!("nerdr-svar-{}", std::process::id()));
+        let prosjekt = rot.join("-a-nerdr");
+        fs::create_dir_all(&prosjekt).unwrap();
+        let sti = prosjekt.join("abc.jsonl");
+        let linjer = [
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Gammelt svar"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"\n## **Ferdig**: `cargo test` er grønn\nMer"},{"type":"tool_use"}]}}"#,
+            r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"Fra en agent"}]}}"#,
+            r#"{"type":"user","message":{"content":"halla"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}"#,
+        ];
+        fs::write(&sti, linjer.join("\n")).unwrap();
+        assert_eq!(fil(&rot, "abc"), Some(sti.clone()));
+        assert_eq!(fil(&rot, "../abc"), None);
+        assert_eq!(siste_svar(&sti).as_deref(), Some("Ferdig: cargo test er grønn"));
+        fs::remove_dir_all(rot).unwrap();
     }
 
     #[test]

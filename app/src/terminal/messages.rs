@@ -42,6 +42,7 @@ impl TerminalView {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
                             }
                             self.terminals = running;
+                            self.read_replies();
                             self.remember_shell();
                         }
                         if std::mem::take(&mut self.list_stale) {

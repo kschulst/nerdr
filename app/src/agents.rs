@@ -39,6 +39,8 @@ pub struct Card {
     pub session: String,
     /// The other terminals in the session, which go with the agent instead of having rows.
     pub shells: Vec<String>,
+    /// The first line of what the Claude last said, filled in by the view.
+    pub said: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -143,6 +145,7 @@ fn card(t: &Terminal, current: bool) -> Card {
         claude_pid: t.claude.then_some(t.pid),
         session: t.sesjon.clone(),
         shells: Vec::new(),
+        said: None,
     }
 }
 
@@ -553,15 +556,19 @@ fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Cont
         .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)]))
         .when(!current, |d| d.hover(|s| s.bg(l.glass(0.05))));
     let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet));
+    let said = |indent: f32| {
+        c.said.as_ref().map(|s| own_row(line(s.clone()).text_size(px(12.0)).line_height(px(17.0)).text_color(l.quiet)).pl(px(indent)))
+    };
     if c.listed_idle {
-        return row
+        let top = div()
+            .flex()
             .items_center()
             .gap(px(9.0))
             .child(status_dot(c, l))
             .child(title)
             .children(shell_tag(c, here, l, cx))
-            .child(time(c, l, now))
-            .child(close_button(&c.id, 8.5, l, cx));
+            .child(time(c, l, now));
+        return row.flex_col().child(top).children(said(DOT + 9.0)).child(close_button(&c.id, 8.5, l, cx));
     }
     let project = match c.merke {
         Some(Merke::Starter) => None,
@@ -584,6 +591,7 @@ fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Cont
                 .child(time(c, l, now)),
         )
         .child(own_row(title.font_weight(FontWeight::MEDIUM)))
+        .children(said(0.0))
         .child(close_button(&c.id, 7.0, l, cx))
 }
 
