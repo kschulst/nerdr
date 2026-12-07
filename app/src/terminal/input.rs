@@ -121,6 +121,11 @@ impl TerminalView {
                 self.toggle_list(window);
                 None
             }
+            "i" => {
+                self.toggle_replies();
+                cx.notify();
+                None
+            }
             "g" => {
                 self.toggle_color();
                 cx.notify();

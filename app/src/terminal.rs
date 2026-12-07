@@ -74,6 +74,8 @@ pub struct TerminalView {
     pub list_hidden: bool,
     /// Grouped by what the Claude is doing instead of active and done.
     pub by_state: bool,
+    /// The first line of what the Claude last said, under the title.
+    pub replies_shown: bool,
     /// Purple and teal behind the window instead of the flat panel.
     pub color: bool,
     /// The pulse stops while the window is in the background.
@@ -133,6 +135,7 @@ impl TerminalView {
             list_hidden: false,
             by_state: saved("groups").as_deref() == Some("state"),
             color: saved("look").as_deref() == Some("color"),
+            replies_shown: saved("said").as_deref() == Some("on"),
             active: true,
             resizing: false,
             folded: saved("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
@@ -202,6 +205,11 @@ impl TerminalView {
     /// Only a file that has changed is read again, since the list comes on every change in
     /// the core.
     pub(crate) fn read_replies(&mut self) {
+        if !self.replies_shown {
+            self.replies.clear();
+            self.terminals.iter_mut().for_each(|c| c.said = None);
+            return;
+        }
         let konfig = nerdr_kjerne::konfigkatalog();
         let mut kept = std::collections::HashMap::new();
         for c in &mut self.terminals {
@@ -374,6 +382,12 @@ impl TerminalView {
         self.save_settings();
     }
 
+    pub fn toggle_replies(&mut self) {
+        self.replies_shown = !self.replies_shown;
+        self.read_replies();
+        self.save_settings();
+    }
+
     pub fn toggle_section(&mut self, key: &str) {
         if !self.folded.remove(key) {
             self.folded.insert(key.to_string());
@@ -392,9 +406,10 @@ impl TerminalView {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
             let groups = if self.by_state { "state" } else { "done" };
             let look = if self.color { "color" } else { "flat" };
+            let said = if self.replies_shown { "on" } else { "off" };
             let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
             folded.sort();
-            let _ = std::fs::write(file, format!("groups={groups}\nlook={look}\nfolded={}\n", folded.join(",")));
+            let _ = std::fs::write(file, format!("groups={groups}\nlook={look}\nsaid={said}\nfolded={}\n", folded.join(",")));
         }
     }
 

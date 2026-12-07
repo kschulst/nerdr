@@ -40,6 +40,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+T | mellom agenten og skallet i sesjonen, som lages første gang |
 | Cmd+B | skjul eller vis lista |
 | Cmd+G | flatt eller lilla og turkis bak vinduet |
+| Cmd+I | vis eller skjul det Claude sa sist, under tittelen på kortet |
 | Cmd+↑ / Cmd+↓ | kortet over eller under |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
