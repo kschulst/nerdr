@@ -289,13 +289,12 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
     };
     for &(key, title) in sections {
         let mut members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c, view.by_state) == key).collect();
-        // What waits for you stays put: it is always there, and a new one goes in under
-        // the one you were about to click.
-        let waiting = key == WAITING;
-        if waiting {
-            members.sort_by_key(|c| c.since);
-        } else if members.is_empty() {
+        if members.is_empty() {
             continue;
+        }
+        // A new one goes in under the one you were about to click.
+        if key == WAITING {
+            members.sort_by_key(|c| c.since);
         }
         let folded = view.folded.contains(key);
         let hovered = view.hovered_section.as_deref() == Some(key);
@@ -316,9 +315,6 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 }),
             );
             rows = rows.child(item);
-        }
-        if waiting && members.is_empty() && !folded {
-            rows = rows.child(div().py(px(7.0)).pl(px(10.0 + DOT + 9.0)).line_height(px(20.0)).text_color(look.quiet).child("Ingenting venter"));
         }
         // Open, the rows show how many there are; folded, the count stands in for them.
         let label = if folded { format!("{} {}", members.len(), title.to_lowercase()) } else { title.to_string() };
