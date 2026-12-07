@@ -15,8 +15,9 @@ curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer
 ```
 
 Du trenger macOS og [Claude Code](https://claude.com/claude-code). Kjør den samme
-kommandoen for å oppdatere. Sier nerdr etterpå at kjernen er en annen versjon,
-bytter `nerdr oppgrader` til den nye. Claude-ene fortsetter samtalen sin.
+kommandoen for å oppdatere, eller si ja til varselet i appen, som gjør det for deg.
+Er kjernen en annen versjon etterpå, bytter `nerdr oppgrader` eller «Bytt kjerne» i
+appen til den nye. Claude-ene fortsetter samtalen sin.
 
 ## Kom i gang
 
@@ -56,7 +57,8 @@ Krysset på et kort stopper Claude-en med en gang, uten å spørre.
 - nerdr ser bare Claude-er som er startet i nerdr.
 - Mappevelgeren søker i mappene du har brukt Claude i og under `~`.
   `NERDR_MAPPER=~/git:~/kode` i skallets oppstartsfil gjør at den bare søker der.
-- nerdr gjør ingen nettverkskall og oppdaterer seg ikke selv.
+- Det eneste nettverkskallet er at appen spør GitHub om siste release én gang i
+  timen, og bare når du har sagt ja. nerdr oppdaterer seg ikke uten at du ber om det.
 
 ## I terminalen
 

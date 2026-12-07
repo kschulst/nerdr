@@ -25,6 +25,11 @@ Fra Dock leser appen miljøet fra `$SHELL -l -i` i bakgrunnen mens vinduet åpne
 terminalene, velgeren og differen får det. `NERDR_FONT` og `NERDR_FONT_SIZE` trengs før
 det, så de leses bare fra miljøet appen startes med.
 
+Kortet nederst i lista sier fra om en ny release og om en kjerne fra en annen versjon
+(`update.rs`). Det spør bare i appen fra `installer.sh`, og
+`NERDR_MOCK_OPPDATERING=1` (eller `=app`, uten ny kjerne) viser flyten i et bygg
+uten å installere eller bytte noe.
+
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 `cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`.
 
