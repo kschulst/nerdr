@@ -15,6 +15,7 @@ use nerdr_kjerne::{ny, register, start};
 use crate::agents;
 use crate::core::{Core, Pending};
 use crate::links;
+use crate::scale;
 use crate::shell_env;
 use crate::topbar;
 use crate::theme::{NERDR, Theme, mix};
@@ -231,12 +232,18 @@ impl TerminalView {
     }
 
     /// `None` goes back to the size the app started with.
-    fn zoom(&mut self, step: Option<f32>, window: &mut Window) {
+    fn set_zoom(&mut self, step: Option<f32>, window: &mut Window) {
         let size = step.map_or_else(font_size, |s| f32::from(self.metrics.size) + s).clamp(8.0, 32.0);
         self.metrics = Metrics::new(self.metrics.regular.family.clone(), size, window);
         self.cache.clear();
         self.cache.resize(self.screen.rows.len(), None);
+        window.set_rem_size(gpui::px(scale::REM * self.zoom()));
         self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
+    }
+
+    /// How much bigger the terminal is than at the start, which the rest of the window follows.
+    pub fn zoom(&self) -> f32 {
+        f32::from(self.metrics.size) / font_size()
     }
 
     /// The cell under `p`, when it is on the screen.
@@ -253,8 +260,9 @@ impl TerminalView {
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
         let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, INSET + topbar::TITLE_HEIGHT) };
-        let w = f32::from(viewport.width) - self.shown_list_width() - left - INSET - 2.0 * BORDER - 2.0 * PADDING_SIDE;
-        let h = f32::from(viewport.height) - above - INSET - 2.0 * BORDER - PADDING_TOP - PADDING_BOTTOM;
+        let z = self.zoom();
+        let w = f32::from(viewport.width) - z * (self.shown_list_width() + left + INSET + 2.0 * BORDER + 2.0 * PADDING_SIDE);
+        let h = f32::from(viewport.height) - z * (above + INSET + 2.0 * BORDER + PADDING_TOP + PADDING_BOTTOM);
         self.metrics.cells_in(w, h)
     }
 

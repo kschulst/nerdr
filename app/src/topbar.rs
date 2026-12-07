@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use gpui::{
-    AssetSource, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div, prelude::*,
-    px, svg,
+    AssetSource, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div, prelude::*, svg,
 };
+
+use crate::scale::px;
 
 use crate::terminal::TerminalView;
 use crate::theme::{Theme, UI_FONT, hsla, mix};

@@ -107,15 +107,15 @@ impl TerminalView {
         let at = self.terminals.iter().position(|c| self.id.as_deref() == Some(c.id.as_str()));
         let target = match key {
             "=" | "+" => {
-                self.zoom(Some(1.0), window);
+                self.set_zoom(Some(1.0), window);
                 None
             }
             "-" => {
-                self.zoom(Some(-1.0), window);
+                self.set_zoom(Some(-1.0), window);
                 None
             }
             "0" => {
-                self.zoom(None, window);
+                self.set_zoom(None, window);
                 None
             }
             "b" => {

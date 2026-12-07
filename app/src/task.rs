@@ -1,7 +1,9 @@
 //! A task written before the Claude starts (Cmd+K): it starts in the chat folder with the
 //! task as its first message, and finds the folders itself.
 
-use gpui::{Context, Div, Keystroke, Window, div, prelude::*, px};
+use gpui::{Context, Div, Keystroke, Window, div, prelude::*};
+
+use crate::scale::px;
 use nerdr_kjerne::start;
 
 use crate::popup::{self, FIELD_SIZE, Look};

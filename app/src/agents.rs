@@ -2,8 +2,10 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px,
+    linear_color_stop, linear_gradient, point, prelude::*,
 };
+
+use crate::scale::px;
 use nerdr_core_protocol::terminal::ListResult;
 use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
@@ -135,6 +137,7 @@ fn ago(since: u64, now: u64) -> String {
 struct Look {
     now: u64,
     scale: f32,
+    zoom: f32,
     dim: Hsla,
     panel_top: Hsla,
     panel_bottom: Hsla,
@@ -153,7 +156,8 @@ impl Look {
         let panel = view.panel();
         Look {
             now: nerdr_kjerne::nå_ms(),
-            scale,
+            scale: scale * view.zoom(),
+            zoom: view.zoom(),
             dim: hsla(theme.dim()),
             panel_top: hsla(mix(panel, BLACK, 0.45)),
             panel_bottom: hsla(mix(panel, BLACK, 0.6)),
@@ -305,18 +309,18 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
         .inset_0()
         .overflow_hidden()
         .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
-        .child(glow(PURPLE, 1.2, 1.0).top(px(-40.0)).left(px(-20.0)))
-        .child(glow(TEAL, 1.0, 0.75).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
+        .child(glow(PURPLE, 1.2, 1.0, look.zoom).top(px(-40.0)).left(px(-20.0)))
+        .child(glow(TEAL, 1.0, 0.75, look.zoom).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
 }
 
 /// A wide faint glow with a brighter core, made of shadows since GPUI has no radial
 /// gradient. `strength` scales how strong it is, `reach` how far it spreads.
-fn glow(color: u32, strength: f32, reach: f32) -> Div {
+fn glow(color: u32, strength: f32, reach: f32, zoom: f32) -> Div {
     let color = Hsla::from(gpui::rgb(color));
     let tone = |a: f32| Hsla { a: a * strength, ..color };
     div().absolute().size(px(80.0)).rounded_full().shadow(vec![
-        shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach),
-        shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach),
+        shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach, zoom),
+        shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach, zoom),
     ])
 }
 
@@ -445,7 +449,7 @@ fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64,
         .px(px(10.0))
         .py(px(7.0))
         .rounded(px(8.0))
-        .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0)]))
+        .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)]))
         .when(!current, |d| d.hover(|s| s.bg(l.glass(0.05))));
     let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet))
         .when(!current && !faded && c.listed_idle, |d| d.text_color(l.dim));
@@ -481,12 +485,12 @@ fn row_view(c: &Card, current: bool, two: bool, faded: bool, l: &Look, now: u64,
         .child(close_button(&c.id, 7.0, l, cx))
 }
 
-fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
+fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, zoom: f32) -> BoxShadow {
     BoxShadow {
         color,
-        offset: point(px(0.0), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
+        offset: point(gpui::px(0.0), gpui::px(y * zoom)),
+        blur_radius: gpui::px(blur * zoom),
+        spread_radius: gpui::px(spread * zoom),
     }
 }
 
