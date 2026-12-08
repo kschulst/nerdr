@@ -14,6 +14,7 @@ mod shell_env;
 mod terminal;
 mod theme;
 mod topbar;
+mod update;
 
 use std::borrow::Cow;
 

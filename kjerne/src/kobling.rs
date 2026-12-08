@@ -155,13 +155,20 @@ fn koble_med_hello(socket: &Path) -> io::Result<(UnixStream, Connection)> {
     let hei = forbindelse
         .hello()
         .map_err(|e| io::Error::other(format!("hello mot kjernen feilet: {e}")))?;
-    if let Some(tekst) = versjonsbeskjed(&hei.core_version, env!("CARGO_PKG_VERSION")) {
+    if let Some(tekst) = versjonsbeskjed(&hei.core_version, nerdr_core_protocol::CORE_VERSION) {
         let _ = ANNEN_VERSJON.set(tekst);
+        let _ = KJERNEVERSJON.set(hei.core_version);
     }
     Ok((strøm, forbindelse))
 }
 
 static ANNEN_VERSJON: OnceLock<String> = OnceLock::new();
+static KJERNEVERSJON: OnceLock<String> = OnceLock::new();
+
+/// Versjonen til kjernen når den er en annen enn den som følger med nerdr.
+pub fn annen_kjerneversjon() -> Option<&'static str> {
+    KJERNEVERSJON.get().map(String::as_str)
+}
 
 /// En kjerne som kjører, står igjen når nerdr oppdateres, og noe nytt kan
 /// feile mot den til den er byttet.
@@ -169,8 +176,8 @@ pub fn annen_versjon() -> Option<&'static str> {
     ANNEN_VERSJON.get().map(String::as_str)
 }
 
-fn versjonsbeskjed(kjernen: &str, nerdr: &str) -> Option<String> {
-    (kjernen != nerdr).then(|| format!("Kjernen er {kjernen} og nerdr {nerdr}. Kjør nerdr oppgrader."))
+fn versjonsbeskjed(kjernen: &str, medfølgende: &str) -> Option<String> {
+    (kjernen != medfølgende).then(|| format!("Kjernen er {kjernen}, og nerdr har {medfølgende}. Kjør nerdr oppgrader."))
 }
 
 fn koble(socket: &Path) -> io::Result<(Kobling, Receiver<Melding>)> {
@@ -318,7 +325,7 @@ mod tester {
         assert_eq!(versjonsbeskjed("0.15.1", "0.15.1"), None);
         assert_eq!(
             versjonsbeskjed("0.15.0", "0.15.1").as_deref(),
-            Some("Kjernen er 0.15.0 og nerdr 0.15.1. Kjør nerdr oppgrader.")
+            Some("Kjernen er 0.15.0, og nerdr har 0.15.1. Kjør nerdr oppgrader.")
         );
     }
 

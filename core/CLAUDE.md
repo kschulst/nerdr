@@ -13,6 +13,8 @@ before changing behavior, and update it when a decision changes.
 - Nothing under `core/` depends on the nerdr crates. `nerdr-core-protocol` depends only on `serde`
   and `serde_json`, so clients build without Zig.
 - All crates `publish = false`. No crates.io.
+- The crates here share a version of their own. `scripts/release.sh` raises it only
+  when `core/` changed, and clients compare it with the running core's.
 - Few dependencies. Plain threads, no async runtime.
 - The API only grows: add fields and methods, never change or remove them.
   Regenerate the schema when the types change:

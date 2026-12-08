@@ -12,6 +12,7 @@ pub mod git;
 pub mod kobling;
 pub mod merke;
 pub mod ny;
+pub mod oppdatering;
 pub mod register;
 pub mod rydd;
 pub mod samtaler;

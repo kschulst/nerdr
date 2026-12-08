@@ -3,7 +3,7 @@
 //! resten stoppes.
 
 use std::fs::File;
-use std::io::{self, BufRead, IsTerminal};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -92,6 +92,8 @@ fn spør_om_lov() -> io::Result<bool> {
         return Err(io::Error::other("kjør med --ja for å oppgradere uten å bli spurt"));
     }
     skriv("\nFortsette? [j/N] ")?;
+    // stdout tømmes ved linjeskift, og spørsmålet har ikke noe.
+    io::stdout().flush()?;
     let mut svar = String::new();
     io::stdin().lock().read_line(&mut svar)?;
     Ok(matches!(svar.trim(), "j" | "J" | "ja" | "y"))

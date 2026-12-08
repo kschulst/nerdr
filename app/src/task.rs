@@ -1,7 +1,7 @@
 //! A task written before the Claude starts (Cmd+K): it starts in the chat folder with the
 //! task as its first message, and finds the folders itself.
 
-use gpui::{Context, Div, Keystroke, Window, div, prelude::*};
+use gpui::{Context, Div, HighlightStyle, Keystroke, SharedString, StyledText, Window, div, prelude::*};
 
 use crate::scale::px;
 use nerdr_kjerne::start;
@@ -10,6 +10,9 @@ use crate::popup::{self, FIELD_SIZE, Look};
 use crate::terminal::TerminalView;
 
 const PLACEHOLDER: &str = "Chat";
+/// A glyph at the end of the text instead of an element beside it, so it follows the
+/// text when a long line wraps.
+const CURSOR: &str = "▏";
 
 #[derive(Default)]
 pub struct Task {
@@ -91,21 +94,25 @@ impl TerminalView {
     }
 }
 
-/// The text with a cursor after it, line by line, or the placeholder.
+/// The text with a cursor after it, or the placeholder. Each line wraps at the edge of
+/// the field.
 fn text(task: &Task, l: &Look) -> Div {
     if task.text.is_empty() {
         return div().flex().items_center().gap(px(1.0)).child(l.cursor()).child(l.placeholder(PLACEHOLDER));
     }
+    let height = px(FIELD_SIZE + 8.0);
     let lines: Vec<&str> = task.text.split('\n').collect();
     let last = lines.len() - 1;
-    div().flex().flex_col().min_w_0().children(lines.into_iter().enumerate().map(|(i, line)| {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .min_h(px(FIELD_SIZE + 8.0))
-            .child(div().min_w_0().child(line.to_string()))
-            .when(i == last, |d| d.child(l.cursor()))
+    div().flex().flex_col().w_full().line_height(height).children(lines.into_iter().enumerate().map(|(i, line)| {
+        let text = if i == last {
+            let shown = format!("{line}{CURSOR}");
+            let cursor = HighlightStyle { color: Some(l.accent), ..Default::default() };
+            StyledText::new(SharedString::from(shown)).with_highlights([(line.len()..line.len() + CURSOR.len(), cursor)])
+        } else {
+            StyledText::new(SharedString::from(line.to_string()))
+        };
+        // In a row of its own, or GPUI measures the text before it has the width to wrap in.
+        div().flex().min_h(height).child(div().flex_1().min_w_0().child(text))
     }))
 }
 

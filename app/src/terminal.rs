@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::rc::Rc;
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -7,7 +6,6 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Context, FocusHandle, Focusable, Pixels, Point, Size, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
 use nerdr_core_protocol::methods::{DisplaySet, EventsSubscribe, Empty, TerminalInput, TerminalStart, TerminalStop};
-use nerdr_core_protocol::screen::Screen;
 use nerdr_core_protocol::terminal::{IdParams, StartParams};
 use nerdr_kjerne::kobling::Melding;
 use nerdr_kjerne::{ny, register, start};
@@ -23,10 +21,12 @@ use crate::theme::{NERDR, Theme, mix};
 mod input;
 mod messages;
 mod paint;
+mod pane;
 mod render;
 
 pub use paint::{Frame, Metrics};
-use paint::{RowPaint, display};
+use paint::display;
+use pane::Pane;
 
 pub const PADDING_TOP: f32 = 8.0;
 pub const PADDING_SIDE: f32 = 14.0;
@@ -34,6 +34,14 @@ pub const PADDING_BOTTOM: f32 = 10.0;
 /// Between the terminal's frame and the edges of the window and the list.
 const INSET: f32 = 10.0;
 const BORDER: f32 = 1.0;
+
+/// What a session had on the screen when you left it, so it is there when you come back.
+struct Space {
+    panes: Vec<(String, bool)>,
+    focused: String,
+    split: f32,
+    zoomed: bool,
+}
 
 pub enum Target {
     New,
@@ -45,11 +53,28 @@ pub struct TerminalView {
     focus: FocusHandle,
     pub metrics: Metrics,
     pub theme: &'static Theme,
-    id: Option<String>,
+    /// The terminals shown side by side, which are the rows marked in the list.
+    panes: Vec<Pane>,
+    focused: usize,
+    /// How much of the width the first pane has.
+    split: f32,
+    /// The line between the panes is being dragged.
+    pub splitting: bool,
+    /// Only the pane with the keys is on the screen; the rest stay marked in the list.
+    zoomed: bool,
+    /// The pane being moved to another place.
+    dragging: Option<usize>,
+    /// The pane and the edge of it the one being moved lands on.
+    drop_target: Option<(usize, pane::Edge)>,
+    /// The core session on the screen, and the key in `spaces`, so a Claude started in one of
+    /// its shells stays in it with a card of its own. A new terminal not in the list yet has
+    /// its id in its place.
+    space: Option<String>,
+    spaces: std::collections::HashMap<String, Space>,
+    /// A shell is being started to go beside the ones shown.
+    start_beside: bool,
     pub terminals: Vec<agents::Card>,
     pinned: Option<(String, agents::Place)>,
-    /// The shell Cmd+T goes back to, by the card it is under.
-    last_shell: std::collections::HashMap<String, String>,
     /// Asked to stop, so a terminal that exits does not hand over to one on its way out.
     stopping: HashSet<String>,
     listing: bool,
@@ -58,20 +83,18 @@ pub struct TerminalView {
     /// Started without a terminal: the first list picks the top card, and only an
     /// empty core gets a new shell, so every start does not leave one behind.
     choosing: bool,
-    attached: bool,
-    screen: Screen,
-    cache: Vec<Option<Rc<RowPaint>>>,
-    sent_size: Option<(u16, u16)>,
-    origin: Point<Pixels>,
-    title: String,
     pub(crate) error: Option<String>,
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub task: Option<crate::task::Task>,
+    /// By conversation: the file, when it was changed and the last reply in it.
+    replies: std::collections::HashMap<String, (std::path::PathBuf, std::time::SystemTime, Option<String>)>,
     pub list_width: f32,
     pub list_hidden: bool,
     /// Grouped by what the Claude is doing instead of active and done.
     pub by_state: bool,
+    /// The first line of what the Claude last said, under the title.
+    pub replies_shown: bool,
     /// Purple and teal behind the window instead of the flat panel.
     pub color: bool,
     /// The pulse stops while the window is in the background.
@@ -93,8 +116,14 @@ pub struct TerminalView {
     queued_comments: std::collections::HashMap<String, Vec<String>>,
     /// When `nerdr diff` last asked each terminal, `None` until the first list.
     diff_asked: Option<std::collections::HashMap<String, u64>>,
-    /// The link under the mouse while Cmd is held.
-    link: Option<links::Link>,
+    pub update: Option<crate::update::Update>,
+    /// Whether to ask GitHub for new releases, and nothing until you have answered.
+    pub updates: Option<bool>,
+    pub skipped: Option<String>,
+    /// The release the card was shown for, so «Senere» and «Lukk» do not bring it back.
+    pub announced: Option<String>,
+    /// The link under the mouse while Cmd is held, and the pane it is in.
+    link: Option<(usize, links::Link)>,
     _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
@@ -119,29 +148,33 @@ impl TerminalView {
             focus: cx.focus_handle(),
             metrics,
             theme,
-            id: None,
+            panes: Vec::new(),
+            focused: 0,
+            split: 0.5,
+            splitting: false,
+            zoomed: false,
+            dragging: None,
+            drop_target: None,
+            space: None,
+            spaces: Default::default(),
+            start_beside: false,
             terminals: Vec::new(),
             pinned: None,
-            last_shell: Default::default(),
             stopping: HashSet::new(),
             listing: false,
             list_stale: false,
             replace_on_next_list: false,
             choosing: false,
-            attached: false,
-            screen: Screen::default(),
-            cache: Vec::new(),
-            sent_size: None,
-            origin: Point::default(),
-            title: String::new(),
             error: None,
             marked: None,
             picker: None,
             task: None,
+            replies: Default::default(),
             list_width: agents::WIDTH,
             list_hidden: false,
             by_state: saved("groups").as_deref() == Some("state"),
             color: saved("look").as_deref() == Some("color"),
+            replies_shown: saved("said").as_deref() == Some("on"),
             active: true,
             resizing: false,
             folded: saved("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
@@ -152,6 +185,10 @@ impl TerminalView {
             editor: None,
             queued_comments: Default::default(),
             diff_asked: None,
+            update: None,
+            updates: saved("updates").map(|v| v == "on"),
+            skipped: saved("skipped"),
+            announced: None,
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
@@ -182,14 +219,16 @@ impl TerminalView {
                 }
             }),
         };
+        crate::update::start(&mut view, cx);
         view.refresh_list();
         match target {
-            Target::Existing(id) => view.attach(id),
+            Target::Existing(id) => view.show(vec![id.clone()], &id, window),
             Target::New => view.choosing = true,
         }
         cx.observe_window_activation(window, |view, window, cx| {
             view.active = window.is_window_active();
-            view.send(vec![InputEvent::Focus { focused: view.active }]);
+            let focused = view.active;
+            view.send(vec![InputEvent::Focus { focused }]);
             cx.notify();
         })
         .detach();
@@ -199,6 +238,7 @@ impl TerminalView {
     /// Right after the app starts, the shell's environment can take a second more.
     pub(crate) fn start(&mut self, params: StartParams, window: &Window, cx: &mut Context<Self>) {
         let (cols, rows) = self.fits(window.viewport_size());
+        let cols = if self.start_beside { cols / (self.panes.len() as u16 + 1) } else { cols };
         let params = StartParams { cols: Some(cols), rows: Some(rows), ..params };
         cx.spawn(async move |this, cx| {
             let env = cx.background_executor().spawn(async { shell_env::vars() }).await;
@@ -212,6 +252,31 @@ impl TerminalView {
         let params =
             StartParams { command: start::skallkommando(), cwd, labels: start::etiketter(false), session, ..StartParams::default() };
         self.start(params, window, cx);
+    }
+
+    /// Only a file that has changed is read again, since the list comes on every change in
+    /// the core.
+    pub(crate) fn read_replies(&mut self) {
+        if !self.replies_shown {
+            self.replies.clear();
+            self.terminals.iter_mut().for_each(|c| c.said = None);
+            return;
+        }
+        let konfig = nerdr_kjerne::konfigkatalog();
+        let mut kept = std::collections::HashMap::new();
+        for c in &mut self.terminals {
+            let Some(id) = c.claude_pid.and_then(|pid| register::samtale(&konfig.join("sessions"), pid)).map(|r| r.id) else { continue };
+            let file = match self.replies.remove(&id) {
+                Some((file, changed, said)) => Some((file, changed, said)),
+                None => nerdr_kjerne::samtaler::fil(&konfig.join("projects"), &id).map(|f| (f, std::time::UNIX_EPOCH, None)),
+            };
+            let Some((file, changed, said)) = file else { continue };
+            let now = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(changed);
+            let said = if now != changed { nerdr_kjerne::samtaler::siste_svar(&file) } else { said };
+            c.said = said.clone();
+            kept.insert(id, (file, now, said));
+        }
+        self.replies = kept;
     }
 
     /// Reading the folders and conversations takes up to seconds, so the picker opens
@@ -259,8 +324,7 @@ impl TerminalView {
     fn set_zoom(&mut self, step: Option<f32>, window: &mut Window) {
         let size = step.map_or_else(font_size, |s| f32::from(self.metrics.size) + s).clamp(8.0, 32.0);
         self.metrics = Metrics::new(self.metrics.regular.family.clone(), size, window);
-        self.cache.clear();
-        self.cache.resize(self.screen.rows.len(), None);
+        self.panes.iter_mut().for_each(Pane::forget_paint);
         window.set_rem_size(gpui::px(scale::REM * self.zoom()));
         self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
     }
@@ -270,20 +334,79 @@ impl TerminalView {
         f32::from(self.metrics.size) / font_size()
     }
 
-    /// The cell under `p`, when it is on the screen.
-    fn cell_under(&self, p: Point<Pixels>) -> Option<(usize, usize)> {
-        let (x, y) = self.metrics.cells_at(p - self.origin);
-        let inside = x >= 0.0 && y >= 0.0 && x < f32::from(self.screen.cols) && y < self.screen.rows.len() as f32;
-        inside.then_some((x as usize, y as usize))
+    fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
+        self.panes.iter().enumerate().find_map(|(i, pane)| {
+            let (col, row) = pane.cell_under(&self.metrics, p)?;
+            links::at(&pane.screen.rows, col, row).map(|l| (i, l))
+        })
     }
 
-    fn link_at(&self, p: Point<Pixels>) -> Option<links::Link> {
-        let (col, row) = self.cell_under(p)?;
-        links::at(&self.screen.rows, col, row)
+    fn pane(&self) -> Option<&Pane> {
+        self.panes.get(self.focused)
+    }
+
+    fn pane_of(&self, id: &str) -> Option<usize> {
+        self.panes.iter().position(|p| p.id == id)
+    }
+
+    /// On the screen now: with zoom only the one with the keys.
+    pub fn showing(&self, id: &str) -> bool {
+        self.pane_of(id).is_some_and(|i| !self.zoomed || i == self.focused)
+    }
+
+    pub fn focused_pane(&self) -> usize {
+        self.focused
+    }
+
+    pub fn split_panes(&self) -> bool {
+        self.panes.len() > 1
+    }
+
+    pub fn in_space(&self, c: &agents::Card) -> bool {
+        self.space.as_deref().is_some_and(|s| s == c.session || s == c.id)
+    }
+
+    /// Zoom on pane `i`, or back to all of them when it is the one zoomed.
+    pub fn zoom_pane(&mut self, i: usize, window: &mut Window) {
+        let off = self.zoomed && i == self.focused;
+        self.focus_pane(i, window);
+        self.zoomed = !off && self.panes.len() > 1;
+    }
+
+    pub fn zoomed(&self) -> bool {
+        self.zoomed
+    }
+
+    pub fn toggle_zoom(&mut self) {
+        self.zoomed = !self.zoomed && self.panes.len() > 1;
+    }
+
+    /// The panes on the screen, column by column from the left, each from the top.
+    fn columns(&self) -> Vec<Vec<usize>> {
+        if self.zoomed && !self.panes.is_empty() {
+            return vec![vec![self.focused]];
+        }
+        let mut columns: Vec<Vec<usize>> = Vec::new();
+        for (i, pane) in self.panes.iter().enumerate() {
+            match columns.last_mut() {
+                Some(column) if pane.stacked => column.push(i),
+                _ => columns.push(vec![i]),
+            }
+        }
+        columns
+    }
+
+    pub(crate) fn drag_split(&mut self, x: Pixels) {
+        let (Some(first), Some(last)) = (self.panes.first(), self.panes.last()) else { return };
+        let pad = self.zoom() * (PADDING_SIDE + BORDER);
+        let (left, right) = (f32::from(first.bounds.left()) - pad, f32::from(last.bounds.right()) + pad);
+        if right > left {
+            self.split = ((f32::from(x) - left) / (right - left)).clamp(0.15, 0.85);
+        }
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, INSET + topbar::TITLE_HEIGHT) };
+        let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, topbar::HEIGHT + topbar::TITLE_HEIGHT) };
         let z = self.zoom();
         let w = f32::from(viewport.width) - z * (self.shown_list_width() + left + INSET + 2.0 * BORDER + 2.0 * PADDING_SIDE);
         let h = f32::from(viewport.height) - z * (above + INSET + 2.0 * BORDER + PADDING_TOP + PADDING_BOTTOM);
@@ -291,7 +414,7 @@ impl TerminalView {
     }
 
     pub fn current(&self) -> Option<&str> {
-        self.id.as_deref()
+        self.pane().map(|p| p.id.as_str())
     }
 
     pub fn card_of(&self, id: &str) -> Option<&agents::Card> {
@@ -300,38 +423,23 @@ impl TerminalView {
 
     /// The card whose session you are in.
     pub fn here(&self) -> Option<&agents::Card> {
-        self.card_of(self.id.as_deref()?)
+        self.card_of(self.current()?)
     }
 
-    /// Between the agent on `card`, or the one you are with, and the shell you last used with
-    /// it, making one the first time.
-    pub fn toggle_shell(&mut self, card: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let c = match card {
-            Some(card) => self.terminals.iter().find(|c| c.id == card),
-            None => self.here(),
+    /// A new shell beside the ones shown, in the session you are in.
+    pub fn new_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (folder, session) = match self.here() {
+            Some(c) => (c.folder.display().to_string(), Some(c.session.clone())),
+            None => (std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into()), None),
         };
-        let Some(c) = c else { return };
-        let in_shell = self.id.as_deref().is_some_and(|id| id != c.id && c.has(id));
-        let next = if in_shell {
-            Some(c.id.clone())
-        } else {
-            let last = self.last_shell.get(&c.id).filter(|id| c.has(id));
-            last.cloned().or_else(|| c.shells.first().cloned())
-        };
-        match next {
-            Some(id) => self.switch_to(id, window),
-            None => {
-                let (folder, session) = (c.folder.display().to_string(), c.session.clone());
-                self.start_shell(folder, Some(session), window, cx);
-            }
-        }
+        self.start_beside = true;
+        self.start_shell(folder, session, window, cx);
     }
 
-    fn remember_shell(&mut self) {
-        let Some(id) = self.id.clone() else { return };
-        if let Some(c) = self.card_of(&id).filter(|c| c.id != id) {
-            self.last_shell.insert(c.id.clone(), id);
-        }
+    /// Every row in the list in order, the agents with their shells under them.
+    pub fn rows(&self) -> Vec<String> {
+        let shown = self.terminals.iter().filter(|c| self.shown(c));
+        shown.flat_map(|c| std::iter::once(c.id.clone()).chain(c.shells.iter().map(|s| s.id.clone()))).collect()
     }
 
     pub fn panel(&self) -> nerdr_core_protocol::display::Rgb {
@@ -343,11 +451,11 @@ impl TerminalView {
     }
 
     fn terminal_bg(&self) -> nerdr_core_protocol::display::Rgb {
-        self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video)
+        self.pane().map_or(self.theme.background, |p| p.background(self.theme))
     }
 
     pub fn title(&self) -> &str {
-        &self.title
+        self.pane().map_or("", |p| p.title.as_str())
     }
 
     pub fn shown_list_width(&self) -> f32 {
@@ -369,6 +477,12 @@ impl TerminalView {
         self.save_settings();
     }
 
+    pub fn toggle_replies(&mut self) {
+        self.replies_shown = !self.replies_shown;
+        self.read_replies();
+        self.save_settings();
+    }
+
     pub fn toggle_section(&mut self, key: &str) {
         if !self.folded.remove(key) {
             self.folded.insert(key.to_string());
@@ -382,25 +496,36 @@ impl TerminalView {
         !self.folded.contains(agents::section_of(c, self.by_state)) || self.current().is_some_and(|id| c.has(id))
     }
 
-    fn save_settings(&self) {
+    pub fn save_settings(&self) {
         if let Some(file) = settings_file() {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
             let groups = if self.by_state { "state" } else { "done" };
             let look = if self.color { "color" } else { "flat" };
+            let said = if self.replies_shown { "on" } else { "off" };
             let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
             folded.sort();
-            let _ = std::fs::write(file, format!("groups={groups}\nlook={look}\nfolded={}\n", folded.join(",")));
+            let mut text = format!("groups={groups}\nlook={look}\nsaid={said}\nfolded={}\n", folded.join(","));
+            if let Some(on) = self.updates {
+                text += &format!("updates={}\n", if on { "on" } else { "off" });
+            }
+            if let Some(v) = &self.skipped {
+                text += &format!("skipped={v}\n");
+            }
+            let _ = std::fs::write(file, text);
         }
     }
 
     /// The diff the terminal you are in shows instead of its screen.
     pub(crate) fn diff(&self) -> Option<&crate::diff::Diff> {
-        let id = self.id.as_ref().filter(|id| self.diff_shown.contains(*id))?;
-        self.diffs.get(id)
+        self.diff_of(self.current()?)
+    }
+
+    fn diff_of(&self, id: &str) -> Option<&crate::diff::Diff> {
+        self.diff_shown.contains(id).then(|| self.diffs.get(id)).flatten()
     }
 
     pub(crate) fn toggle_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.id.clone() else { return };
+        let Some(id) = self.current().map(str::to_string) else { return };
         if self.diff_shown.remove(&id) {
             self.focus.focus(window);
             return;
@@ -425,7 +550,7 @@ impl TerminalView {
 
     /// The source `nerdr diff` asked for in the terminal, or else its folder.
     fn open_diff(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(card) = self.terminals.iter().find(|c| c.id == id) else { return };
+        let Some(card) = self.card_of(id) else { return };
         let Some(nerdr_kjerne::terminaler::Diffkilde { mappe, pr: Some(url), bedt }) = card.diff.clone() else {
             let folder = card.diff.as_ref().map_or(&card.folder, |d| &d.mappe).clone();
             let diff = crate::diff::open(&folder, cx);
@@ -437,7 +562,7 @@ impl TerminalView {
         cx.spawn_in(window, async move |this, cx| {
             let repo = cx.background_executor().spawn(async move { crate::diff::fetch_pull_request(&mappe, &url) }).await;
             let _ = this.update_in(cx, |v, window, cx| {
-                let still_asked = v.terminals.iter().find(|c| c.id == terminal).and_then(|c| c.diff.as_ref()).map(|d| d.bedt);
+                let still_asked = v.card_of(&terminal).and_then(|c| c.diff.as_ref()).map(|d| d.bedt);
                 if still_asked != Some(bedt) {
                     return;
                 }
@@ -499,9 +624,10 @@ impl TerminalView {
         }
     }
 
-    /// Neovim in the agent's session, in place of the diff, which is there again when it exits.
+    /// Neovim beside the diff, in the agent's session, and back to the diff when it exits.
     fn open_editor(&mut self, e: &jetdiff_ui::OpenSource, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(card) = self.terminals.iter().find(|c| Some(&c.id) == self.id.as_ref()) else { return };
+        let Some(from) = self.current().map(str::to_string) else { return };
+        let Some(card) = self.card_of(&from) else { return };
         let params = StartParams {
             command: vec!["nvim".into(), format!("+{}", e.line), e.path.display().to_string()],
             cwd: card.folder.display().to_string(),
@@ -509,15 +635,29 @@ impl TerminalView {
             session: Some(card.session.clone()),
             ..StartParams::default()
         };
-        self.editor_from = Some(card.id.clone());
+        self.editor_from = Some(from);
+        self.start_beside = true;
         self.start(params, window, cx);
+    }
+
+    /// Cmd+W, as `×` on the card: not on the agent, so it does not stop the Claude.
+    pub fn close_focused(&mut self) {
+        let Some(id) = self.current().map(str::to_string) else { return };
+        if !self.is_agent(&id) {
+            self.close(&id);
+        }
+    }
+
+    /// The agent of a space, as against a terminal beside it.
+    pub fn is_agent(&self, id: &str) -> bool {
+        self.terminals.iter().any(|c| c.id == id) || self.space.as_deref() == Some(id)
     }
 
     /// A card takes its shells with it; a shell goes alone.
     pub fn close(&mut self, id: &str) {
         let mut ids = vec![id.to_string()];
         if let Some(c) = self.terminals.iter().find(|c| c.id == id) {
-            ids.extend(c.shells.iter().cloned());
+            ids.extend(c.shells.iter().map(|s| s.id.clone()));
         }
         for id in ids {
             self.stopping.insert(id.clone());

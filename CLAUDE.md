@@ -49,13 +49,20 @@ trenger tmux som vert, og kjører mot en isolert kjerne. Er `NERDR_CORE` ikke
 satt, bygges kjernen i `target/kjerne`. Alt som starter en kjerne i en test,
 bruker `NERDR_CORE_SESSION` og en kort temp-mappe, aldri `default`.
 
+## Release
+
+`scripts/release.sh patch|minor` fra main. Kratene under `core/` har sin egen
+versjon, som scriptet bare øker når `core/` er endret, og som avgjør om nerdr ber
+om `nerdr oppgrader`.
+
 ## Konvensjoner
 
 - Norsk i `kjerne/` og `tui/`: navn, kommentarer og tekst i TUI-en, med æ, ø og
   å. `core/` er på engelsk. I `app/` er navn og kommentarer på engelsk, men
   teksten i vinduet er norsk. Commit-meldinger er norske overalt.
 - Kommentarer forklarer hvorfor, ikke hva.
-- Få avhengigheter, ingen nettverkskall og ingen automatisk oppdatering.
+- Få avhengigheter og ingen automatisk oppdatering. Det eneste nettverkskallet er
+  `kjerne::oppdatering`, som appen gjør én gang i timen når brukeren har sagt ja.
 - JSON fra kommandoene har `versjon`. Felt legges til, men endres ikke.
 
 ## Formatene til Claude Code

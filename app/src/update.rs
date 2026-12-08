@@ -1,0 +1,461 @@
+//! The card at the foot of the list about a new release and a core to swap.
+//! `NERDR_MOCK_OPPDATERING=1` pretends there is a release that changes the core,
+//! `=app` one that does not, and installs and swaps nothing.
+
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use gpui::{Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div, prelude::*};
+use nerdr_kjerne::merke::Merke;
+use nerdr_kjerne::oppdatering::{self, Release};
+
+use crate::scale::px;
+use crate::terminal::TerminalView;
+use crate::theme::{hsla, mix};
+
+/// GitHub allows 60 calls an hour without a token, so this stays far under it.
+const EVERY: Duration = Duration::from_secs(60 * 60);
+
+pub enum Update {
+    Ask,
+    Available { release: Release, notes: bool },
+    Installing,
+    CoreNeeded { core: String, app: String },
+    SwappingCore,
+    Failed(String),
+    Done(String),
+    /// Shrunk to a line by «Senere», which opens it again.
+    Later(Box<Update>),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mock {
+    No,
+    App,
+    Core,
+}
+
+fn mock() -> Mock {
+    match std::env::var("NERDR_MOCK_OPPDATERING").as_deref() {
+        Ok("app") => Mock::App,
+        Ok(_) => Mock::Core,
+        Err(_) => Mock::No,
+    }
+}
+
+/// Only the app that `installer.sh` put in place can be updated by it.
+fn bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(PathBuf::from)
+}
+
+pub fn start(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    let mock = mock();
+    if mock == Mock::No
+        && let Some(core) = nerdr_kjerne::kobling::annen_kjerneversjon()
+    {
+        view.update = Some(Update::CoreNeeded { core: core.into(), app: nerdr_core_protocol::CORE_VERSION.into() });
+    }
+    if mock == Mock::No && bundle().is_none() {
+        return;
+    }
+    match view.updates {
+        Some(true) => check(cx),
+        None if view.update.is_none() => view.update = Some(Update::Ask),
+        _ => {}
+    }
+}
+
+fn check(cx: &mut Context<TerminalView>) {
+    cx.spawn(async move |this, cx| loop {
+        let found = if mock() == Mock::No {
+            cx.background_executor().spawn(async { oppdatering::siste() }).await.ok()
+        } else {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            Some(Release {
+                versjon: "0.16.0".into(),
+                notater: vec!["Varsel om ny versjon i appen".into(), "Venter vises bare når noe venter".into()],
+            })
+        };
+        let alive = this.update(cx, |view, cx| {
+            let Some(release) = found else { return };
+            let new = oppdatering::nyere(&release.versjon, env!("CARGO_PKG_VERSION"));
+            let seen = [&view.skipped, &view.announced].iter().any(|v| v.as_deref() == Some(release.versjon.as_str()));
+            if new && !seen && view.update.is_none() {
+                view.announced = Some(release.versjon.clone());
+                view.update = Some(Update::Available { release, notes: false });
+                cx.notify();
+            }
+        });
+        if alive.is_err() {
+            break;
+        }
+        cx.background_executor().timer(EVERY).await;
+    })
+    .detach();
+}
+
+fn answer(view: &mut TerminalView, yes: bool, cx: &mut Context<TerminalView>) {
+    view.updates = Some(yes);
+    view.save_settings();
+    view.update = None;
+    if yes {
+        check(cx);
+    }
+}
+
+fn later(cx: &mut Context<TerminalView>, secs: u64, f: impl FnOnce(&mut TerminalView, &mut Context<TerminalView>) + 'static) {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(Duration::from_secs(secs)).await;
+        let _ = this.update(cx, |view, cx| {
+            f(view, cx);
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+fn done(view: &mut TerminalView, cx: &mut Context<TerminalView>, text: String) {
+    view.update = Some(Update::Done(text));
+    later(cx, 5, |view, _| {
+        if matches!(view.update, Some(Update::Done(_))) {
+            view.update = None;
+        }
+    });
+}
+
+/// In the background, so the window does not wait, with what it prints in a log.
+fn run(
+    cx: &mut Context<TerminalView>,
+    mut command: Command,
+    log: &'static str,
+    then: impl FnOnce(&mut TerminalView, &mut Context<TerminalView>) + 'static,
+) {
+    let path = nerdr_kjerne::datamappe().map(|d| d.join(log));
+    cx.spawn(async move |this, cx| {
+        let file = path.clone();
+        let result = cx
+            .background_executor()
+            .spawn(async move {
+                let out = file.as_ref().and_then(|p| {
+                    let _ = std::fs::create_dir_all(p.parent()?);
+                    std::fs::File::create(p).ok()
+                });
+                let (stdout, stderr) = match out.as_ref().and_then(|f| Some((f.try_clone().ok()?, f.try_clone().ok()?))) {
+                    Some((o, e)) => (Stdio::from(o), Stdio::from(e)),
+                    None => (Stdio::null(), Stdio::null()),
+                };
+                // Its own group, so quitting the app on the way does not stop it.
+                command.envs(crate::shell_env::vars()).stdin(Stdio::null()).stdout(stdout).stderr(stderr).process_group(0).status()
+            })
+            .await;
+        let _ = this.update(cx, |view, cx| {
+            match result {
+                Ok(s) if s.success() => then(view, cx),
+                _ => {
+                    let shown = path.map(|p| nerdr_kjerne::tekst::med_tilde(&p)).unwrap_or_default();
+                    view.update = Some(Update::Failed(format!("Se {shown}")));
+                }
+            }
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// The terminals live in the core, so the window can go and come back without them.
+fn relaunch(cx: &mut Context<TerminalView>) {
+    let mut command = match bundle() {
+        Some(app) => {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", "sleep 1; open \"$0\""]).arg(app);
+            c
+        }
+        None => match std::env::current_exe() {
+            Ok(exe) => Command::new(exe),
+            Err(_) => return,
+        },
+    };
+    if command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().is_ok() {
+        cx.quit();
+    }
+}
+
+fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    let Some(Update::Available { release, .. }) = &view.update else { return };
+    let version = release.versjon.clone();
+    view.update = Some(Update::Installing);
+    match mock() {
+        Mock::No => {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", &oppdatering::installer_kommando()]);
+            run(cx, c, "oppdater.log", |_, cx| relaunch(cx));
+        }
+        m => later(cx, 3, move |view, cx| {
+            if m == Mock::Core {
+                view.update = Some(Update::CoreNeeded { core: nerdr_core_protocol::CORE_VERSION.into(), app: version });
+            } else {
+                done(view, cx, format!("Oppdatert til {version}"));
+            }
+        }),
+    }
+}
+
+fn swap_core(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    let n = claudes(view).len();
+    view.update = Some(Update::SwappingCore);
+    match mock() {
+        Mock::No => {
+            let mut c = Command::new("nerdr");
+            c.args(["oppgrader", "--ja"]);
+            run(cx, c, "oppgrader.log", |_, cx| relaunch(cx));
+        }
+        _ => later(cx, 3, move |view, cx| done(view, cx, format!("Kjernen er byttet, og {n} Claude-er er startet igjen"))),
+    }
+}
+
+fn claudes(view: &TerminalView) -> Vec<&crate::agents::Card> {
+    view.terminals.iter().filter(|c| c.claude_pid.is_some()).collect()
+}
+
+fn busy(view: &TerminalView) -> Vec<&crate::agents::Card> {
+    view.terminals.iter().filter(|c| matches!(c.merke(), Some(Merke::Jobber | Merke::Spør))).collect()
+}
+
+struct Look {
+    bright: Hsla,
+    dim: Hsla,
+    quiet: Hsla,
+    accent: Hsla,
+    warn: Hsla,
+}
+
+impl Look {
+    fn glass(&self, a: f32) -> Hsla {
+        Hsla { a, ..self.bright }
+    }
+}
+
+fn heading(color: Hsla, text: impl Into<SharedString>, l: &Look) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(dot(color))
+        .child(div().flex_1().font_weight(FontWeight::MEDIUM).text_color(l.bright).child(text.into()))
+}
+
+fn detail(text: impl Into<SharedString>, l: &Look) -> Div {
+    div().pl(px(16.0)).text_size(px(12.0)).text_color(l.dim).child(text.into())
+}
+
+pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div> {
+    let update = view.update.as_ref()?;
+    let t = view.theme;
+    let l = Look {
+        bright: hsla(t.foreground),
+        dim: hsla(t.dim()),
+        quiet: hsla(mix(t.foreground, t.background, 0.65)),
+        accent: hsla(t.ansi[4]),
+        warn: hsla(t.accent),
+    };
+    let column = || div().flex().flex_col().gap(px(6.0));
+    let body = match update {
+        Update::Ask => column()
+            .child(heading(l.accent, "Si fra om nye versjoner?", &l))
+            .child(detail("nerdr spør GitHub én gang i timen.", &l))
+            .child(buttons(("Ja", |v, cx| answer(v, true, cx)), ("Nei", |v, cx| answer(v, false, cx)), &l, cx)),
+        Update::Available { release, notes } => {
+            let has_notes = !release.notater.is_empty();
+            let notes = *notes && has_notes;
+            column()
+                .child(heading(l.accent, format!("nerdr {} er ute", release.versjon), &l).when(has_notes, |d| {
+                    d.child(link("notes", if notes { "Skjul" } else { "Hva er nytt" }, &l, cx, |view, _| {
+                        if let Some(Update::Available { notes, .. }) = &mut view.update {
+                            *notes = !*notes;
+                        }
+                    }))
+                }))
+                .when(notes, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .pl(px(16.0))
+                            .text_size(px(12.0))
+                            .text_color(l.dim)
+                            .children(release.notater.iter().take(8).map(|n| format!("· {n}"))),
+                    )
+                })
+                .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx))
+        }
+        Update::Installing => working("Oppdaterer …", &l),
+        Update::CoreNeeded { core, app } => {
+            let busy = busy(view);
+            let all = claudes(view).len();
+            let say = match busy.len() {
+                0 => format!("Kjernen er {core} og appen {app}. Alle {all} Claude-er startes igjen med samtalen."),
+                n => format!(
+                    "Kjernen er {core} og appen {app}. {n} av {all} Claude-er holder på og blir avbrutt. Alle startes igjen med samtalen."
+                ),
+            };
+            column()
+                .child(heading(l.warn, "Kjernen må byttes", &l))
+                .child(detail(say, &l))
+                .children((!busy.is_empty()).then(|| {
+                    div().flex().flex_col().pl(px(16.0)).text_size(px(11.5)).text_color(l.quiet).children(
+                        busy.iter()
+                            .take(4)
+                            .map(|c| div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("· {}", c.title()))),
+                    )
+                }))
+                .child(buttons(("Bytt kjerne", swap_core), ("Senere", shrink), &l, cx))
+        }
+        Update::SwappingCore => working("Bytter kjerne …", &l),
+        Update::Failed(text) => column()
+            .child(heading(hsla(t.ansi[1]), "Det gikk ikke", &l))
+            .child(detail(text.clone(), &l))
+            .child(div().pl(px(16.0)).child(link("close", "Lukk", &l, cx, |view, _| view.update = None))),
+        Update::Done(text) => div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .text_color(l.dim)
+            .child(div().w(px(8.0)).text_color(l.accent).child("✓"))
+            .child(div().flex_1().child(text.clone())),
+        Update::Later(inner) => return Some(later_line(inner, &l, cx)),
+    };
+    Some(
+        div()
+            .flex_none()
+            .mx(px(8.0))
+            .mb(px(10.0))
+            .px(px(10.0))
+            .py(px(9.0))
+            .rounded(px(9.0))
+            .bg(l.glass(0.05))
+            .border_1()
+            .border_color(l.glass(0.08))
+            .child(body),
+    )
+}
+
+fn dot(color: Hsla) -> Div {
+    div().flex_none().size(px(8.0)).rounded_full().bg(color)
+}
+
+fn working(text: &'static str, l: &Look) -> Div {
+    div().flex().items_center().gap(px(8.0)).text_color(l.dim).child(dot(l.quiet)).child(text)
+}
+
+type Action = fn(&mut TerminalView, &mut Context<TerminalView>);
+
+fn shrink(view: &mut TerminalView, _: &mut Context<TerminalView>) {
+    if let Some(u) = view.update.take() {
+        view.update = Some(Update::Later(Box::new(u)));
+    }
+}
+
+fn link(id: &'static str, text: &'static str, l: &Look, cx: &mut Context<TerminalView>, f: Action) -> Stateful<Div> {
+    let bright = l.bright;
+    div()
+        .id(id)
+        .flex_none()
+        .text_size(px(11.5))
+        .text_color(l.quiet)
+        .cursor_pointer()
+        .hover(move |s| s.text_color(bright))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                f(view, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .child(text)
+}
+
+fn buttons(primary: (&'static str, Action), other: (&'static str, Action), l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    let (label, f) = primary;
+    let (bright, glass) = (l.bright, l.glass(0.18));
+    let button = div()
+        .id(SharedString::from(label))
+        .px(px(10.0))
+        .py(px(3.0))
+        .rounded(px(6.0))
+        .bg(l.glass(0.12))
+        .text_size(px(12.0))
+        .text_color(l.bright)
+        .cursor_pointer()
+        .hover(move |s| s.bg(glass).text_color(bright))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                f(view, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .child(label);
+    div().flex().items_center().gap(px(12.0)).pl(px(16.0)).pt(px(2.0)).child(button).child(link("other", other.0, l, cx, other.1))
+}
+
+/// Dim and out of the way, but still there. The × skips the release until the next
+/// one; a core from another version cannot be skipped, since what is new can fail on it.
+fn later_line(inner: &Update, l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    let (text, color, skip) = match inner {
+        Update::Available { release, .. } => (format!("nerdr {} er klar", release.versjon), l.accent, Some(release.versjon.clone())),
+        _ => ("Kjernen må byttes".to_string(), l.warn, None),
+    };
+    let (bright, glass) = (l.bright, l.glass(0.05));
+    let open = div()
+        .id("later-open")
+        .flex_1()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .px(px(10.0))
+        .py(px(5.0))
+        .rounded(px(7.0))
+        .text_size(px(12.0))
+        .text_color(l.quiet)
+        .cursor_pointer()
+        .hover(move |s| s.bg(glass).text_color(bright))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                if let Some(Update::Later(inner)) = view.update.take() {
+                    view.update = Some(*inner);
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .child(div().flex_none().size(px(6.0)).rounded_full().bg(Hsla { a: 0.7, ..color }))
+        .child(text);
+    div().flex_none().flex().items_center().mx(px(8.0)).mb(px(8.0)).child(open).children(skip.map(|version| {
+        let bright = l.bright;
+        div()
+            .id("skip")
+            .px(px(8.0))
+            .text_size(px(14.0))
+            .text_color(l.quiet)
+            .cursor_pointer()
+            .hover(move |s| s.text_color(bright))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                    view.skipped = Some(version.clone());
+                    view.save_settings();
+                    view.update = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child("×")
+    }))
+}

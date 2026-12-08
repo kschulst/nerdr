@@ -28,6 +28,8 @@ impl AssetSource for Icons {
             "list-hidden.svg" => include_bytes!("../icons/list-hidden.svg"),
             "groups-two.svg" => include_bytes!("../icons/groups-two.svg"),
             "groups-three.svg" => include_bytes!("../icons/groups-three.svg"),
+            "panes-all.svg" => include_bytes!("../icons/panes-all.svg"),
+            "panes-one.svg" => include_bytes!("../icons/panes-one.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -38,7 +40,8 @@ impl AssetSource for Icons {
     }
 }
 
-pub fn title(view: &TerminalView) -> Div {
+/// Over the terminal in a card, with the title that terminal set.
+pub fn title(view: &TerminalView, text: &str) -> Div {
     let theme = view.theme;
     div()
         .flex()
@@ -53,11 +56,11 @@ pub fn title(view: &TerminalView) -> Div {
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(hsla(theme.dim()))
-        .child(title_text(view))
+        .child(title_text(text))
 }
 
-fn title_text(view: &TerminalView) -> Div {
-    div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(view.title().to_string())
+fn title_text(text: &str) -> Div {
+    div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text.to_string())
 }
 
 pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalView>) -> Div {
@@ -88,6 +91,17 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
             cx.notify();
         }),
     );
+    // Shows only the card with the keys, or all of them again.
+    let zoom = (view.split_panes()).then(|| {
+        look.button("zoom", if view.zoomed() { "panes-one.svg" } else { "panes-all.svg" }).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                view.toggle_zoom();
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+    });
     div()
         .relative()
         .flex()
@@ -101,6 +115,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         .text_size(px(12.5))
         .child(toggle)
         .child(groups)
+        .children(zoom)
         .when(over_list, |d| d.pr(px(18.0)).child(div().flex_1()))
         .child(logo(theme))
         .when(over_list, |d| d.w(px(view.list_width)))
@@ -114,7 +129,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
                     .px(px(12.0))
                     .text_color(dim)
                     .font_weight(FontWeight::MEDIUM)
-                    .child(title_text(view)),
+                    .child(title_text(view.title())),
             )
             .children(build_tag(view))
         })

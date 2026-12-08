@@ -13,11 +13,12 @@ use crate::terminal::{Frame, TerminalView};
 pub struct TerminalElement {
     view: Entity<TerminalView>,
     focus: FocusHandle,
+    pane: usize,
 }
 
 impl TerminalElement {
-    pub fn new(view: Entity<TerminalView>, focus: FocusHandle) -> TerminalElement {
-        TerminalElement { view, focus }
+    pub fn new(view: Entity<TerminalView>, focus: FocusHandle, pane: usize) -> TerminalElement {
+        TerminalElement { view, focus, pane }
     }
 }
 
@@ -63,7 +64,8 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Frame {
-        self.view.update(cx, |view, _| view.frame(bounds, window))
+        let pane = self.pane;
+        self.view.update(cx, |view, _| view.frame(pane, bounds, window))
     }
 
     fn paint(
@@ -76,7 +78,10 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        window.handle_input(&self.focus, Ime { view: self.view.clone() }, cx);
+        // Typing goes to the pane with focus, so only it takes the platform's text input.
+        if self.view.read(cx).focused_pane() == self.pane {
+            window.handle_input(&self.focus, Ime { view: self.view.clone() }, cx);
+        }
         let scale = window.scale_factor();
         let cell = frame.cell;
         let origin = bounds.origin;
