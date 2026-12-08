@@ -21,7 +21,9 @@ impl TerminalView {
                 }
                 "v" => self.paste(cx),
                 "q" => cx.quit(),
-                "w" => window.remove_window(),
+                // With Shift as in Ghostty.
+                "enter" => self.toggle_zoom(),
+                "w" => self.close_focused(),
                 key => self.command_key(key, window, cx),
             }
             cx.stop_propagation();
@@ -57,16 +59,9 @@ impl TerminalView {
         self.send(vec![InputEvent::Paste { text, allow_unsafe: true }]);
     }
 
-    pub(super) fn cell_at(&self, p: Point<Pixels>) -> (u16, u16) {
-        let (x, y) = self.metrics.cells_at(p - self.origin);
-        let (col, row) = (x.floor().max(0.0) as u16, y.floor().max(0.0) as u16);
-        (col.min(self.screen.cols.saturating_sub(1)), row.min((self.screen.rows.len() as u16).saturating_sub(1)))
-    }
-
-    pub(super) fn mouse(&mut self, action: MouseAction, button: Option<MouseButton>, at: Point<Pixels>, mods: &gpui::Modifiers) {
-        if !self.screen.modes.mouse {
-            return;
-        }
+    pub(super) fn mouse(&mut self, i: usize, action: MouseAction, button: Option<MouseButton>, at: Point<Pixels>, mods: &gpui::Modifiers) {
+        let Some(pane) = self.panes.get(i).filter(|p| p.screen.modes.mouse) else { return };
+        let (col, row) = pane.cell_at(&self.metrics, at);
         use nerdr_core_protocol::input::MouseButton as B;
         let button = button.and_then(|b| match b {
             MouseButton::Left => Some(B::Left),
@@ -74,15 +69,13 @@ impl TerminalView {
             MouseButton::Middle => Some(B::Middle),
             _ => None,
         });
-        let (col, row) = self.cell_at(at);
         let mods = keys::mods(mods, mods.shift);
-        self.send(vec![InputEvent::Mouse(MouseEvent { action, button, col, row, mods })]);
+        self.send_to(i, vec![InputEvent::Mouse(MouseEvent { action, button, col, row, mods })]);
     }
 
-    pub(super) fn scroll(&mut self, e: &ScrollWheelEvent) {
-        if !self.screen.modes.mouse {
-            return;
-        }
+    pub(super) fn scroll(&mut self, i: usize, e: &ScrollWheelEvent) {
+        let Some(pane) = self.panes.get(i).filter(|p| p.screen.modes.mouse) else { return };
+        let (col, row) = pane.cell_at(&self.metrics, e.position);
         let lines = match e.delta {
             ScrollDelta::Lines(p) => p.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / f32::from(self.metrics.cell.height),
@@ -93,12 +86,11 @@ impl TerminalView {
         } else {
             nerdr_core_protocol::input::MouseButton::WheelDown
         };
-        let (col, row) = self.cell_at(e.position);
         let events = (0..steps.min(10))
             .map(|_| InputEvent::Mouse(MouseEvent { action: MouseAction::Press, button: Some(button), col, row, mods: Vec::new() }))
             .collect::<Vec<_>>();
         if !events.is_empty() {
-            self.send(events);
+            self.send_to(i, events);
         }
     }
 
@@ -146,18 +138,17 @@ impl TerminalView {
                 None
             }
             "up" | "down" => {
-                let shown: Vec<&str> = self.terminals.iter().filter(|c| self.shown(c)).map(|c| c.id.as_str()).collect();
-                let at = self.here().and_then(|here| shown.iter().position(|id| *id == here.id));
+                let rows = self.rows();
+                let at = self.current().and_then(|here| rows.iter().position(|id| id == here));
                 let next = if key == "up" { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
-                let id = next.and_then(|i| shown.get(i)).map(|id| id.to_string());
-                if let Some(id) = id {
+                if let Some(id) = next.and_then(|i| rows.get(i)).cloned() {
                     self.switch_to(id, window);
                     cx.notify();
                 }
                 None
             }
             "t" => {
-                self.toggle_shell(None, window, cx);
+                self.new_shell(window, cx);
                 None
             }
             "d" => {

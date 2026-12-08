@@ -3,14 +3,15 @@
 use gpui::{Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
-use nerdr_core_protocol::screen::{Screen, ScreenParams};
+use nerdr_core_protocol::screen::ScreenParams;
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, LabelParams, ListResult, Role, Terminal};
 use nerdr_kjerne::kobling::Melding;
 
 use crate::agents;
 use crate::core::Pending;
 
-use super::TerminalView;
+use super::{Space, TerminalView};
+use super::pane::{Edge, Pane};
 
 impl TerminalView {
     pub(super) fn handle(&mut self, batch: Vec<Melding>, window: &mut Window, cx: &mut Context<Self>) {
@@ -18,32 +19,30 @@ impl TerminalView {
             match message {
                 Melding::Svar { id, svar } => match (self.core.take(id), svar) {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
-                        Ok(t) => {
-                            self.set_title(&t.title, window);
-                            self.switch_to(t.id, window);
-                        }
+                        Ok(t) if std::mem::take(&mut self.start_beside) => self.add_beside(t.id, window),
+                        Ok(t) => self.switch_to(t.id, window),
                         Err(e) => self.error = Some(format!("Uventet svar på terminal.start: {e}")),
                     },
                     (Some(Pending::Attach), Ok(v)) => {
                         let Ok(t) = serde_json::from_value::<Terminal>(v) else { continue };
                         // A reply to an attach we have since switched away from.
-                        if self.id.as_deref() != Some(t.id.as_str()) {
-                            continue;
-                        }
-                        self.attached = true;
-                        self.set_title(&t.title, window);
-                        self.send(vec![InputEvent::Focus { focused: window.is_window_active() }]);
+                        let Some(i) = self.pane_of(&t.id) else { continue };
+                        self.panes[i].attached = true;
+                        self.set_title(i, &t.title, window);
+                        let focused = i == self.focused && window.is_window_active();
+                        self.send_to(i, vec![InputEvent::Focus { focused }]);
                     }
                     (Some(Pending::List), reply) => {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
-                            let (exited, running) = agents::from_list(list, self.id.as_deref(), &mut self.pinned);
+                            let current = self.current().map(str::to_string);
+                            let (exited, running) = agents::from_list(list, current.as_deref(), &mut self.pinned);
                             for t in exited.into_iter().filter(|t| t.fra_nerdr) {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
                             }
                             self.terminals = running;
                             self.read_replies();
-                            self.remember_shell();
+                            self.fit_space(window);
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
@@ -57,7 +56,7 @@ impl TerminalView {
                                     self.start_shell(cwd, None, window, cx);
                                 }
                                 // The empty area offers a new session.
-                                None => self.set_title("", window),
+                                None => window.set_window_title("nerdr"),
                             }
                         }
                     }
@@ -84,48 +83,37 @@ impl TerminalView {
         if method.starts_with("events.") && !matches!(method, "events.bell" | "events.size") {
             self.refresh_list();
         }
-        let ours = |p: &serde_json::Value| p.get("id").and_then(|v| v.as_str()) == self.id.as_deref();
-        if !ours(&params) {
-            return;
-        }
+        let Some(i) = params.get("id").and_then(|v| v.as_str()).and_then(|id| self.pane_of(id)) else { return };
         match method {
             "terminal.screen" => {
                 let Ok(update) = serde_json::from_value::<ScreenParams>(params) else { return };
-                self.apply(update);
+                self.panes[i].apply(update);
             }
             "events.title" => {
                 if let Some(title) = params.get("title").and_then(|t| t.as_str()) {
-                    self.set_title(title, window);
+                    self.set_title(i, title, window);
                 }
             }
             "events.exited" | "events.removed" => {
-                let next = self.next_in_session();
-                self.id = None;
-                self.attached = false;
-                match next {
-                    Some(id) => self.switch_to(id, window),
-                    None => self.replace_on_next_list = true,
+                let gone = self.take_pane(i);
+                self.dragging = None;
+                self.drop_target = None;
+                if i < self.focused || self.focused >= self.panes.len() {
+                    self.focused = self.focused.saturating_sub(1);
+                }
+                if self.panes.is_empty() {
+                    match self.next_in_session(&gone.id) {
+                        Some(id) => self.switch_to(id, window),
+                        None => self.replace_on_next_list = true,
+                    }
+                } else {
+                    self.focus_pane(self.focused, window);
                 }
                 self.refresh_list();
                 cx.notify();
             }
             _ => {}
         }
-    }
-
-    pub(super) fn apply(&mut self, update: ScreenParams) {
-        let redo_all = update.full || update.colors.is_some() || update.cols != self.screen.cols || update.modes.is_some_and(|m| m.reverse_video != self.screen.modes.reverse_video);
-        if redo_all {
-            self.cache.clear();
-        } else {
-            for line in &update.lines {
-                if let Some(slot) = self.cache.get_mut(line.y as usize) {
-                    *slot = None;
-                }
-            }
-        }
-        self.screen.apply(update);
-        self.cache.resize(self.screen.rows.len(), None);
     }
 
     /// Many events can come at once, so at most one list is asked for at a time.
@@ -138,16 +126,9 @@ impl TerminalView {
         }
     }
 
+    /// To `id`, as a click on its row does: only the focus moves when it is shown already,
+    /// and otherwise it takes the place of the one with the focus.
     pub fn switch_to(&mut self, id: String, window: &mut Window) {
-        self.focus.focus(window);
-        if self.id.as_deref() == Some(id.as_str()) {
-            return;
-        }
-        if let Some(old) = self.id.take().filter(|_| self.attached) {
-            self.mark_seen(&old);
-            self.core.call::<TerminalDetach>(IdParams { id: old }, None);
-        }
-        self.mark_seen(&id);
         // The place it has now, before going in marks it as seen. Going between the agent
         // and its shells keeps the place it had when you came.
         if let Some(c) = self.card_of(&id)
@@ -155,22 +136,195 @@ impl TerminalView {
         {
             self.pinned = Some((c.id.clone(), c.place()));
         }
-        self.screen = Screen::default();
-        self.cache.clear();
-        self.attached = false;
-        self.sent_size = None;
-        self.marked = None;
-        self.attach(id);
-        self.remember_shell();
+        let space = self.card_of(&id).map_or_else(|| id.clone(), |c| c.session.clone());
+        if self.space.as_deref() != Some(space.as_str()) {
+            self.enter_space(space, window);
+        }
+        match self.pane_of(&id) {
+            Some(i) => {
+                self.focus.focus(window);
+                self.focus_pane(i, window);
+            }
+            None => self.add_beside(id, window),
+        }
     }
 
-    /// Where to go when the terminal you are in ends: from a shell back to the agent, and
+    /// Every terminal in the session, in the order of the list.
+    fn members(&self, space: &str) -> Vec<String> {
+        let cards = self.terminals.iter().filter(|c| c.session == space);
+        let ids: Vec<String> = cards.flat_map(|c| std::iter::once(c.id.clone()).chain(c.shells.iter().map(|s| s.id.clone()))).collect();
+        if ids.is_empty() { vec![space.to_string()] } else { ids }
+    }
+
+    /// Leaves what is on the screen with the session it belongs to, and brings back the places
+    /// `space` had its terminals in. One it did not have goes to the right.
+    fn enter_space(&mut self, space: String, window: &mut Window) {
+        if let Some(old) = self.space.take()
+            && let Some(focused) = self.current().map(str::to_string)
+        {
+            let panes = self.panes.iter().map(|p| (p.id.clone(), p.stacked)).collect();
+            self.spaces.insert(old, Space { panes, focused, split: self.split, zoomed: self.zoomed });
+        }
+        let members = self.members(&space);
+        self.space = Some(space.clone());
+        let saved = self.spaces.remove(&space);
+        let (mut panes, focus, split, zoomed) = match saved {
+            Some(s) => (s.panes, s.focused, s.split, s.zoomed),
+            None => (Vec::new(), space.clone(), 0.5, false),
+        };
+        panes.retain(|(p, _)| members.contains(p));
+        for m in &members {
+            if !panes.iter().any(|(p, _)| p == m) {
+                panes.push((m.clone(), false));
+            }
+        }
+        let ids: Vec<String> = panes.iter().map(|(p, _)| p.clone()).collect();
+        let focus = if ids.contains(&focus) { focus } else { ids[0].clone() };
+        self.show(ids, &focus, window);
+        for pane in &mut self.panes {
+            pane.stacked = panes.iter().any(|(p, stacked)| *p == pane.id && *stacked);
+        }
+        if let Some(first) = self.panes.first_mut() {
+            first.stacked = false;
+        }
+        self.split = split;
+        self.zoomed = zoomed && self.panes.len() > 1;
+    }
+
+    /// A terminal that has come in the session since goes on the screen to the right.
+    pub(super) fn fit_space(&mut self, window: &mut Window) {
+        let Some(mut space) = self.space.clone() else { return };
+        if !self.terminals.iter().any(|c| c.session == space) {
+            let Some(session) = self.card_of(&space).map(|c| c.session.clone()) else { return };
+            self.space = Some(session.clone());
+            space = session;
+        }
+        let new: Vec<String> = self.members(&space).into_iter().filter(|m| self.pane_of(m).is_none()).collect();
+        if new.is_empty() {
+            return;
+        }
+        let Some(focus) = self.current().map(str::to_string) else { return };
+        let mut ids: Vec<String> = self.panes.iter().map(|p| p.id.clone()).collect();
+        ids.extend(new);
+        self.show(ids, &focus, window);
+    }
+
+    pub(super) fn add_beside(&mut self, id: String, window: &mut Window) {
+        let mut ids: Vec<String> = self.panes.iter().map(|p| p.id.clone()).collect();
+        ids.push(id.clone());
+        self.zoomed = false;
+        self.show(ids, &id, window);
+    }
+
+    /// Takes pane `i` out, and the first under it in its column takes its place at the top.
+    fn take_pane(&mut self, i: usize) -> Pane {
+        let pane = self.panes.remove(i);
+        self.zoomed &= self.panes.len() > 1;
+        if !pane.stacked
+            && let Some(next) = self.panes.get_mut(i)
+        {
+            next.stacked = false;
+        }
+        pane
+    }
+
+    /// Moves pane `from` to the `edge` of pane `to`: a column of its own at the sides, and over
+    /// or under it in its column.
+    pub fn drop_pane(&mut self, from: usize, to: usize, edge: Edge, window: &mut Window) {
+        if from == to || from >= self.panes.len() || to >= self.panes.len() {
+            return;
+        }
+        let target = self.panes[to].id.clone();
+        let mut pane = self.take_pane(from);
+        let moved = pane.id.clone();
+        let Some(to) = self.pane_of(&target) else { return };
+        let head = (0..=to).rev().find(|&k| !self.panes[k].stacked).unwrap_or(0);
+        let end = (to + 1..self.panes.len()).find(|&k| !self.panes[k].stacked).unwrap_or(self.panes.len());
+        let at = match edge {
+            Edge::Top => {
+                pane.stacked = self.panes[to].stacked;
+                self.panes[to].stacked = true;
+                to
+            }
+            Edge::Bottom => {
+                pane.stacked = true;
+                to + 1
+            }
+            Edge::Left => {
+                pane.stacked = false;
+                head
+            }
+            Edge::Right => {
+                pane.stacked = false;
+                end
+            }
+        };
+        self.panes.insert(at, pane);
+        if let Some(i) = self.pane_of(&moved) {
+            self.focus_pane(i, window);
+        }
+    }
+
+    /// Keeps the panes that are in `ids` as they are, and attaches the rest.
+    pub(super) fn show(&mut self, ids: Vec<String>, focus: &str, window: &mut Window) {
+        self.focus.focus(window);
+        let before = self.current().map(str::to_string);
+        let mut old = std::mem::take(&mut self.panes);
+        let places: Vec<(String, bool)> = old.iter().map(|p| (p.id.clone(), p.stacked)).collect();
+        for pane in old.iter().filter(|p| !ids.contains(&p.id)) {
+            self.mark_seen(&pane.id);
+            if pane.attached {
+                self.core.call::<TerminalDetach>(IdParams { id: pane.id.clone() }, None);
+            }
+        }
+        for (k, id) in ids.iter().enumerate() {
+            let pane = match old.iter().position(|p| p.id == *id) {
+                Some(at) => old.swap_remove(at),
+                None => {
+                    self.mark_seen(id);
+                    self.core.call::<TerminalAttach>(AttachParams { id: id.clone(), role: Role::Control }, Some(Pending::Attach));
+                    // In the place of one that goes, it takes its place in the column too.
+                    let stacked = places.get(k).is_some_and(|(was, stacked)| *stacked && !ids.contains(was));
+                    Pane { stacked, ..Pane::new(id.clone()) }
+                }
+            };
+            self.panes.push(pane);
+        }
+        if let Some(first) = self.panes.first_mut() {
+            first.stacked = false;
+        }
+        self.focused = self.pane_of(focus).unwrap_or(0);
+        if before.as_deref() != Some(focus) {
+            self.marked = None;
+            if let Some(i) = before.and_then(|b| self.pane_of(&b)) {
+                self.send_to(i, vec![InputEvent::Focus { focused: false }]);
+            }
+            self.focus_pane(self.focused, window);
+        }
+    }
+
+    /// Keys go to pane `i`, and the window takes its title.
+    pub(super) fn focus_pane(&mut self, i: usize, window: &mut Window) {
+        if i >= self.panes.len() {
+            return;
+        }
+        if i != self.focused {
+            let old = self.focused;
+            self.send_to(old, vec![InputEvent::Focus { focused: false }]);
+            self.marked = None;
+            self.focused = i;
+        }
+        let focused = window.is_window_active();
+        self.send(vec![InputEvent::Focus { focused }]);
+        let title = self.panes[i].title.clone();
+        window.set_window_title(if title.is_empty() { "nerdr" } else { &title });
+    }
+
+    /// Where to go when the last terminal shown ends: from a shell back to the agent, and
     /// from the agent to a shell it leaves behind.
-    fn next_in_session(&self) -> Option<String> {
-        let id = self.id.as_deref()?;
-        let c = self.card_of(id)?;
-        let mut rest = std::iter::once(&c.id).chain(&c.shells);
-        rest.find(|other| *other != id && !self.stopping.contains(*other)).cloned()
+    fn next_in_session(&self, id: &str) -> Option<String> {
+        let session = self.card_of(id)?.session.clone();
+        self.members(&session).into_iter().find(|other| other != id && !self.stopping.contains(other))
     }
 
     /// The same label the TUI sets, so both agree on what you have seen.
@@ -179,21 +333,24 @@ impl TerminalView {
         self.core.call::<TerminalLabel>(LabelParams { id: id.to_string(), set, remove: Vec::new() }, None);
     }
 
-    pub(super) fn attach(&mut self, id: String) {
-        self.core.call::<TerminalAttach>(AttachParams { id: id.clone(), role: Role::Control }, Some(Pending::Attach));
-        self.id = Some(id);
+    pub(super) fn send(&mut self, events: Vec<InputEvent>) {
+        self.send_to(self.focused, events);
     }
 
-    pub(super) fn send(&mut self, events: Vec<InputEvent>) {
-        if let Some(id) = self.id.clone().filter(|_| self.attached) {
+    pub(super) fn send_to(&mut self, i: usize, events: Vec<InputEvent>) {
+        if let Some(pane) = self.panes.get(i).filter(|p| p.attached) {
+            let id = pane.id.clone();
             self.core.call::<TerminalInput>(InputParams { id, events }, None);
         }
     }
 
-    pub(super) fn set_title(&mut self, title: &str, window: &mut Window) {
-        if title != self.title {
-            self.title = title.to_string();
-            window.set_window_title(if title.is_empty() { "nerdr" } else { title });
+    pub(super) fn set_title(&mut self, i: usize, title: &str, window: &mut Window) {
+        let Some(pane) = self.panes.get_mut(i) else { return };
+        if title != pane.title {
+            pane.title = title.to_string();
+            if i == self.focused {
+                window.set_window_title(if title.is_empty() { "nerdr" } else { title });
+            }
         }
     }
 }

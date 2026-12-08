@@ -1,6 +1,9 @@
 //! The terminal view, and the screen without a terminal.
 
-use gpui::{Context, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div, prelude::*};
+use gpui::{
+    Context, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div,
+    prelude::*, relative,
+};
 use nerdr_core_protocol::input::MouseAction;
 
 use crate::agents;
@@ -11,68 +14,60 @@ use crate::topbar;
 use crate::element::TerminalElement;
 use crate::theme::{UI_FONT, hsla, mix};
 
-use super::{TerminalView, PADDING_TOP, PADDING_SIDE, PADDING_BOTTOM, INSET};
+use super::pane::Edge;
+use super::{TerminalView, BORDER, PADDING_TOP, PADDING_SIDE, PADDING_BOTTOM, INSET};
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.link = (window.modifiers().platform && self.picker.is_none()).then(|| self.link_at(window.mouse_position())).flatten();
-        let bg = hsla(self.terminal_bg());
-        let area = div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .pt(px(PADDING_TOP))
-            .px(px(PADDING_SIDE))
-            .pb(px(PADDING_BOTTOM));
-        let area = if let Some(error) = &self.error {
-            area.child(error.clone())
-        } else if self.id.is_none() && !self.choosing {
-            area.child(self.empty(cx))
-        } else {
-            area.when(self.link.is_some(), |d| d.cursor_pointer())
-                .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, w, cx| {
-                    v.focus.focus(w);
-                    if e.modifiers.platform && let Some(link) = v.link_at(e.position) {
-                        cx.open_url(&link.url);
-                        return;
-                    }
-                    v.mouse(MouseAction::Press, Some(e.button), e.position, &e.modifiers);
-                    cx.notify();
-                }))
-                .on_mouse_up(MouseButton::Left, cx.listener(|v, e: &MouseUpEvent, _, _| {
-                    v.mouse(MouseAction::Release, Some(e.button), e.position, &e.modifiers);
-                }))
-                .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
-                    if e.modifiers.platform || v.link.is_some() {
-                        cx.notify();
-                    }
-                    if e.pressed_button.is_some() {
-                        v.mouse(MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
-                    }
-                }))
-                .on_scroll_wheel(cx.listener(|v, e: &ScrollWheelEvent, _, _| v.scroll(e)))
-                .child(TerminalElement::new(cx.entity(), self.focus.clone()))
-        };
-        let line = hsla(self.line());
-        // With the list shown, the bar sits over the list only and the frame reaches as
-        // high as it does low, so the title moves into the frame.
+        if !cx.has_active_drag() {
+            self.dragging = None;
+            self.drop_target = None;
+        }
+        // With the list shown, the bar sits over the list only and the cards reach as high
+        // as they do low, so the title moves into the card.
         let side = !self.list_hidden;
-        let frame = div()
+        let cards = div()
             .flex()
-            .flex_col()
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .bg(bg)
-            .rounded(px(12.0))
-            .border_1()
-            .border_color(line)
-            .overflow_hidden()
             .mr(px(INSET))
             .mb(px(INSET))
-            .when(side, |d| d.mt(px(INSET)).child(topbar::title(self)))
-            .when(!side, |d| d.ml(px(INSET)))
-            .child(area);
+            // Below the bar macOS moves the window with, or holding a title moves the window.
+            .when(side, |d| d.mt(px(topbar::HEIGHT)))
+            .when(!side, |d| d.ml(px(INSET)));
+        let lone = |view: &Self| view.card(hsla(view.terminal_bg()), false).when(side, |d| d.child(topbar::title(view, "")));
+        let cards = if let Some(error) = &self.error {
+            cards.child(lone(self).child(Self::padded(div().child(error.clone()))))
+        } else if self.panes.is_empty() && !self.choosing {
+            cards.child(lone(self).child(Self::padded(div().size_full().child(self.empty(cx)))))
+        } else if self.panes.is_empty() {
+            cards.child(lone(self))
+        } else {
+            let columns = self.columns();
+            let many = columns.iter().map(Vec::len).sum::<usize>() > 1;
+            let two = columns.len() == 2;
+            let mut cards = cards;
+            for (n, column) in columns.iter().enumerate() {
+                if n > 0 {
+                    cards = cards.child(self.gap(two, cx));
+                }
+                let mut stack = div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .gap(px(INSET))
+                    .when(two && n == 0, |d| d.flex_none().flex_basis(relative(self.split)));
+                for &i in column {
+                    stack = stack.child(self.pane_card(i, side, many, cx));
+                }
+                cards = cards.child(stack);
+            }
+            cards
+        };
         let body = div().flex().flex_1().min_h_0();
         let body = if side {
             body.child(
@@ -84,9 +79,9 @@ impl Render for TerminalView {
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
                         .children(topbar::build_tag(self).map(|tag| div().px(px(12.0)).py(px(8.0)).child(tag))),
                 )
-                .child(frame)
+                .child(cards)
         } else {
-            body.flex_col().child(topbar::render(self, false, cx)).child(frame)
+            body.flex_col().child(topbar::render(self, false, cx)).child(cards)
         };
         div()
             .flex()
@@ -100,20 +95,24 @@ impl Render for TerminalView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .on_modifiers_changed(cx.listener(|_, _: &ModifiersChangedEvent, _, cx| cx.notify()))
-            .when(self.resizing, |d| d.cursor_col_resize())
+            .when(self.resizing || self.splitting, |d| d.cursor_col_resize())
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
-                if !v.resizing {
+                if !v.resizing && !v.splitting {
                     return;
                 }
-                if e.pressed_button == Some(MouseButton::Left) {
+                if e.pressed_button != Some(MouseButton::Left) {
+                    v.resizing = false;
+                    v.splitting = false;
+                } else if v.resizing {
                     v.list_width = (f32::from(e.position.x) / v.zoom()).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
                 } else {
-                    v.resizing = false;
+                    v.drag_split(e.position.x);
                 }
                 cx.notify();
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _: &MouseUpEvent, _, cx| {
-                if std::mem::take(&mut v.resizing) {
+                let was = v.dragging.take().is_some();
+                if std::mem::take(&mut v.resizing) | std::mem::take(&mut v.splitting) | was {
                     cx.notify();
                 }
             }))
@@ -126,6 +125,234 @@ impl Render for TerminalView {
 }
 
 impl TerminalView {
+    fn padded(d: gpui::Div) -> gpui::Div {
+        d.flex_1().min_w_0().min_h_0().pt(px(PADDING_TOP)).px(px(PADDING_SIDE)).pb(px(PADDING_BOTTOM))
+    }
+
+    /// `strong` marks the one you type in when there are more on the screen.
+    fn card(&self, bg: Hsla, strong: bool) -> gpui::Div {
+        let edge = if strong { mix(self.terminal_bg(), self.theme.foreground, 0.42) } else { self.line() };
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .bg(bg)
+            .rounded(px(12.0))
+            .border_1()
+            .border_color(hsla(edge))
+            .overflow_hidden()
+    }
+
+    fn pane_card(&self, i: usize, side: bool, many: bool, cx: &mut Context<Self>) -> gpui::Div {
+        let pane = &self.panes[i];
+        let content = Self::padded(div())
+            .when(self.link.as_ref().is_some_and(|(at, _)| *at == i), |d| d.cursor_pointer())
+            .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
+                v.focus.focus(w);
+                v.focus_pane(i, w);
+                if e.modifiers.platform && let Some((_, link)) = v.link_at(e.position) {
+                    cx.open_url(&link.url);
+                    return;
+                }
+                v.mouse(i, MouseAction::Press, Some(e.button), e.position, &e.modifiers);
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(move |v, e: &MouseUpEvent, _, _| {
+                v.mouse(i, MouseAction::Release, Some(e.button), e.position, &e.modifiers);
+            }))
+            .on_mouse_move(cx.listener(move |v, e: &MouseMoveEvent, _, cx| {
+                if e.modifiers.platform || v.link.is_some() {
+                    cx.notify();
+                }
+                if e.pressed_button.is_some() && !v.splitting && v.dragging.is_none() {
+                    v.mouse(i, MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
+                }
+            }))
+            .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, _| v.scroll(i, e)))
+            .child(TerminalElement::new(cx.entity(), self.focus.clone(), i));
+        let moving = self.dragging == Some(i);
+        let card = self
+            .card(hsla(pane.background(self.theme)), many && i == self.focused)
+            .group(pane_group(i))
+            .when(side, |d| d.child(self.pane_title(i, cx)))
+            .child(content)
+            // The place it leaves stays, so the others do not jump while you move it.
+            .when(moving, |d| d.opacity(0.25));
+        match self.dragging {
+            Some(from) if from != i => card.child(self.drop_zones(i, cx)),
+            _ => card,
+        }
+    }
+
+    /// The title over pane `i`, which is what you take hold of to move the card.
+    fn pane_title(&self, i: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let pane = &self.panes[i];
+        let title = pane.title.clone();
+        let z = self.zoom();
+        let ghost = Ghost {
+            title: title.clone(),
+            width: pane.bounds.size.width + gpui::px(z * 2.0 * (PADDING_SIDE + BORDER)),
+            height: pane.bounds.size.height + gpui::px(z * (PADDING_TOP + PADDING_BOTTOM + topbar::TITLE_HEIGHT + 2.0 * BORDER)),
+            title_height: gpui::px(z * topbar::TITLE_HEIGHT),
+            bg: hsla(pane.background(self.theme)),
+            dim: hsla(self.theme.dim()),
+            edge: hsla(mix(self.terminal_bg(), self.theme.foreground, 0.42)),
+            line: hsla(self.line()),
+        };
+        let movable = self.panes.len() > 1 && !self.zoomed;
+        let view = cx.entity().downgrade();
+        div()
+            .id(("pane-title", i))
+            .when(movable, |d| d.cursor_grab())
+            .relative()
+            .child(topbar::title(self, &title))
+            .child(self.title_buttons(i, cx))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                v.focus.focus(w);
+                v.focus_pane(i, w);
+                cx.notify();
+            }))
+            .when(movable, |d| {
+                d.on_drag(DraggedPane(i), move |_, _, _, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        v.dragging = Some(i);
+                        cx.notify();
+                    });
+                    cx.new(|_| ghost.clone())
+                })
+            })
+    }
+
+    /// There while the mouse is on the card, as on the rows in the list. The agent has no `×`,
+    /// so a click does not stop the Claude.
+    fn title_buttons(&self, i: usize, cx: &mut Context<Self>) -> gpui::Div {
+        let id = self.panes[i].id.clone();
+        let agent = self.is_agent(&id);
+        let dim = hsla(self.theme.dim());
+        let bright = hsla(self.theme.foreground);
+        let hover = hsla(mix(self.terminal_bg(), self.theme.foreground, 0.12));
+        let button = |name: &'static str, text: &'static str| {
+            div()
+                .id((name, i))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(18.0))
+                .rounded(px(4.0))
+                .font_family(UI_FONT)
+                .text_size(px(14.0))
+                .text_color(dim)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover).text_color(bright))
+                .child(text)
+        };
+        let new = button("new-pane", "+").on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+            v.focus_pane(i, w);
+            v.new_shell(w, cx);
+            cx.stop_propagation();
+            cx.notify();
+        }));
+        let whole = self.zoomed && i == self.focused;
+        let square = div().size(px(9.0)).rounded(px(2.0)).border_1().border_color(dim).when(whole, |d| d.bg(dim));
+        let zoom = self.split_panes().then(|| {
+            button("zoom-pane", "").child(square).on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                v.zoom_pane(i, w);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+        });
+        let close = (!agent).then(|| {
+            button("close-pane", "×").on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+                v.close(&id);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+        });
+        div()
+            .absolute()
+            .top(px(6.0))
+            .right(px(8.0))
+            .flex()
+            .gap(px(2.0))
+            .opacity(0.0)
+            .group_hover(pane_group(i), |s| s.opacity(1.0))
+            .child(new)
+            .children(zoom)
+            .children(close)
+    }
+
+    /// Where a card dropped on pane `i` goes: beside it in the third at each side, and over or
+    /// under it in the middle. The half it gets is lit.
+    fn drop_zones(&self, i: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let accent = hsla(self.theme.accent);
+        let preview = self.drop_target.filter(|(at, _)| *at == i).map(|(_, edge)| {
+            let d = div().absolute().rounded(px(10.0)).border_2().border_color(Hsla { a: 0.8, ..accent }).bg(Hsla { a: 0.14, ..accent });
+            match edge {
+                Edge::Left => d.top_0().bottom_0().left_0().w(relative(0.5)),
+                Edge::Right => d.top_0().bottom_0().right_0().w(relative(0.5)),
+                Edge::Top => d.top_0().left_0().right_0().h(relative(0.5)),
+                Edge::Bottom => d.bottom_0().left_0().right_0().h(relative(0.5)),
+            }
+        });
+        div()
+            .id(("drop", i))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .children(preview)
+            .on_drag_move(cx.listener(move |v, e: &gpui::DragMoveEvent<DraggedPane>, _, cx| {
+                let b = e.bounds;
+                let here = if b.contains(&e.event.position) {
+                    let x = f32::from(e.event.position.x - b.left()) / f32::from(b.size.width);
+                    let y = f32::from(e.event.position.y - b.top()) / f32::from(b.size.height);
+                    // The sides take a third each, or moving a card beside a wide one takes
+                    // aiming at its very edge.
+                    let edge = if x < 1.0 / 3.0 {
+                        Edge::Left
+                    } else if x > 2.0 / 3.0 {
+                        Edge::Right
+                    } else if y < 0.5 {
+                        Edge::Top
+                    } else {
+                        Edge::Bottom
+                    };
+                    Some((i, edge))
+                } else {
+                    v.drop_target.filter(|(at, _)| *at != i)
+                };
+                if here.map(|(a, e)| (a, e.name())) != v.drop_target.map(|(a, e)| (a, e.name())) {
+                    v.drop_target = here;
+                    cx.notify();
+                }
+            }))
+            .on_drop(cx.listener(move |v, from: &DraggedPane, w, cx| {
+                if let Some((at, edge)) = v.drop_target.take().filter(|(at, _)| *at == i) {
+                    v.drop_pane(from.0, at, edge, w);
+                }
+                v.dragging = None;
+                cx.notify();
+            }))
+    }
+
+    /// The room between two columns, which is dragged to share the width between them.
+    fn gap(&self, two: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let two = two && !self.zoomed;
+        div()
+            .id("gap")
+            .flex_none()
+            .w(px(INSET))
+            .when(two, |d| d.cursor_col_resize())
+            .when(two, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|v, _: &MouseDownEvent, _, cx| {
+                v.splitting = true;
+                cx.stop_propagation();
+            })))
+    }
+
     fn empty(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let dim = hsla(self.theme.subdued());
         div()
@@ -164,4 +391,60 @@ impl TerminalView {
                     ),
             )
     }
+}
+
+/// A card being moved, by the place it had.
+pub struct DraggedPane(usize);
+
+/// The card as it follows the mouse: as big as it is, with its title, so it is the card
+/// you hold and not a label for it.
+#[derive(Clone)]
+struct Ghost {
+    title: String,
+    width: gpui::Pixels,
+    height: gpui::Pixels,
+    title_height: gpui::Pixels,
+    bg: Hsla,
+    dim: Hsla,
+    edge: Hsla,
+    line: Hsla,
+}
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(self.width)
+            .h(self.height)
+            .flex()
+            .flex_col()
+            .rounded(px(12.0))
+            .border_1()
+            .border_color(self.edge)
+            .bg(Hsla { a: 0.92, ..self.bg })
+            .shadow(vec![gpui::BoxShadow {
+                color: Hsla { a: 0.45, ..gpui::black() },
+                offset: gpui::point(gpui::px(0.0), gpui::px(10.0)),
+                blur_radius: gpui::px(30.0),
+                spread_radius: gpui::px(0.0),
+            }])
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .h(self.title_height)
+                    .border_b_1()
+                    .border_color(self.line)
+                    .font_family(UI_FONT)
+                    .text_size(px(12.0))
+                    .text_color(self.dim)
+                    .child(self.title.clone()),
+            )
+    }
+}
+
+fn pane_group(i: usize) -> gpui::SharedString {
+    format!("pane-{i}").into()
 }

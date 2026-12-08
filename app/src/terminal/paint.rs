@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui::{Bounds, Font, FontStyle, FontWeight, Pixels, Point, ShapedLine, SharedString, Size, StrikethroughStyle, TextRun, UnderlineStyle, Window, font, px, size};
 use nerdr_core_protocol::display::{CellPx, DisplaySetParams};
 use nerdr_core_protocol::methods::TerminalResize;
-use nerdr_core_protocol::screen::{Row, Style, Underline};
+use nerdr_core_protocol::screen::{Row, Screen, Style, Underline};
 use nerdr_core_protocol::terminal::ResizeParams;
 
 use crate::glyphs::Glyph;
@@ -13,6 +13,7 @@ use crate::grid::{self, Piece};
 use crate::theme::{Theme, hsla};
 
 use super::TerminalView;
+use super::pane::Pane;
 
 pub struct Metrics {
     pub regular: Font,
@@ -99,9 +100,9 @@ pub(super) fn display(theme: &Theme, metrics: &Metrics, window: &Window) -> Disp
 }
 
 impl TerminalView {
-    pub(super) fn row_paint(&self, row: &Row, window: &Window) -> RowPaint {
-        let o = &self.screen.colors;
-        let reverse = self.screen.modes.reverse_video;
+    pub(super) fn row_paint(&self, screen: &Screen, row: &Row, window: &Window) -> RowPaint {
+        let o = &screen.colors;
+        let reverse = screen.modes.reverse_video;
         let mut backgrounds: Vec<(usize, usize, gpui::Hsla)> = Vec::new();
         for (from, to, style) in grid::spans(row) {
             let Some(bg) = self.theme.resolve(style, o, reverse).1 else { continue };
@@ -115,7 +116,7 @@ impl TerminalView {
         let mut glyphs = Vec::new();
         for piece in grid::pieces(row) {
             match piece {
-                Piece::Text { col, text, style } => texts.push((col, self.shape(text, style, None, window))),
+                Piece::Text { col, text, style } => texts.push((col, self.shape(screen, text, style, None, window))),
                 Piece::Glyph { col, glyph, style } => {
                     glyphs.push((col, glyph, hsla(self.theme.resolve(style, o, reverse).0)));
                 }
@@ -124,9 +125,9 @@ impl TerminalView {
         RowPaint { backgrounds, texts, glyphs }
     }
 
-    pub(super) fn shape(&self, text: String, style: &Style, color: Option<gpui::Hsla>, window: &Window) -> ShapedLine {
-        let o = &self.screen.colors;
-        let reverse = self.screen.modes.reverse_video;
+    pub(super) fn shape(&self, screen: &Screen, text: String, style: &Style, color: Option<gpui::Hsla>, window: &Window) -> ShapedLine {
+        let o = &screen.colors;
+        let reverse = screen.modes.reverse_video;
         let fg = color.unwrap_or_else(|| hsla(self.theme.resolve(style, o, reverse).0));
         let decoration = style.underline_color.map(|c| {
             let (rgb, _) = self.theme.resolve(&Style { fg: Some(c), ..Style::default() }, o, reverse);
@@ -147,66 +148,88 @@ impl TerminalView {
         window.text_system().shape_line(text.into(), self.metrics.size, &[run], None)
     }
 
-    /// Called from prepaint with the terminal's bounds: sends the size and builds the
-    /// rows that changed.
-    pub fn frame(&mut self, bounds: Bounds<Pixels>, window: &mut Window) -> Frame {
-        self.origin = bounds.origin;
+    /// Called from prepaint with the bounds of pane `i`: sends its size and builds the rows
+    /// that changed. A pane that has gone since the layout gets an empty frame.
+    pub fn frame(&mut self, i: usize, bounds: Bounds<Pixels>, window: &mut Window) -> Frame {
         let cell = self.metrics.cell;
         let (cols, rows) = self.metrics.cells_in(f32::from(bounds.size.width), f32::from(bounds.size.height));
-        if self.attached
-            && self.sent_size != Some((cols, rows))
-            && let Some(id) = self.id.clone()
-        {
-            self.core.call::<TerminalResize>(ResizeParams { id, cols, rows }, None);
-            self.sent_size = Some((cols, rows));
+        let focused = self.focus.is_focused(window) && i == self.focused;
+        let link = self.link.as_ref().filter(|(at, _)| *at == i).map(|(_, l)| l.spans.clone()).unwrap_or_default();
+        let marked = if i == self.focused { self.marked.clone() } else { None };
+        let Some(mut pane) = self.panes.get_mut(i).map(|p| std::mem::replace(p, Pane::new(String::new()))) else {
+            return Frame::empty(cell, hsla(self.theme.background));
+        };
+        pane.bounds = bounds;
+        if pane.attached && pane.sent_size != Some((cols, rows)) {
+            self.core.call::<TerminalResize>(ResizeParams { id: pane.id.clone(), cols, rows }, None);
+            pane.sent_size = Some((cols, rows));
         }
 
-        for y in 0..self.screen.rows.len() {
-            if self.cache[y].is_none() {
-                let paint = self.row_paint(&self.screen.rows[y], window);
-                self.cache[y] = Some(Rc::new(paint));
+        for y in 0..pane.screen.rows.len() {
+            if pane.cache[y].is_none() {
+                let paint = self.row_paint(&pane.screen, &pane.screen.rows[y], window);
+                pane.cache[y] = Some(Rc::new(paint));
             }
         }
-        let rows = self.cache.iter().map(|r| r.clone().expect("built above")).collect();
+        let rows = pane.cache.iter().map(|r| r.clone().expect("built above")).collect();
 
-        let c = self.screen.cursor;
-        let cursor = (c.visible && self.attached).then(|| {
+        let screen = &pane.screen;
+        let c = screen.cursor;
+        let cursor = (c.visible && pane.attached).then(|| {
             let at = Point { x: c.x as f32, y: c.y as f32 };
-            let under = self
-                .screen
+            let under = screen
                 .rows
                 .get(c.y as usize)
                 .and_then(|row| grid::cell(row, c.x as usize))
                 .filter(|(text, _, _)| text != " ")
                 .map(|(text, style, width)| {
-                    let bg = self.theme.default_bg(&self.screen.colors, self.screen.modes.reverse_video);
-                    (self.shape(text, style, Some(hsla(bg)), window), width)
+                    let bg = pane.background(self.theme);
+                    (self.shape(screen, text, style, Some(hsla(bg)), window), width)
                 });
             CursorPaint { at, shape: c.shape, under }
         });
-        let marked = self.marked.clone().filter(|m| !m.is_empty()).map(|m| {
+        let marked = marked.filter(|m| !m.is_empty()).map(|m| {
             let style = Style { underline: Some(Underline::Single), ..Style::default() };
-            self.shape(m, &style, None, window)
+            self.shape(screen, m, &style, None, window)
         });
-        Frame {
+        let frame = Frame {
             rows,
             cursor,
             marked,
-            background: hsla(self.terminal_bg()),
-            cursor_color: hsla(self.screen.colors.cursor.unwrap_or(self.theme.cursor)),
+            background: hsla(pane.background(self.theme)),
+            cursor_color: hsla(screen.colors.cursor.unwrap_or(self.theme.cursor)),
             cell,
-            focused: self.focus.is_focused(window),
-            link: self.link.as_ref().map(|l| l.spans.clone()).unwrap_or_default(),
+            focused,
+            link,
             link_color: hsla(self.theme.accent),
-        }
+        };
+        self.panes[i] = pane;
+        frame
     }
 
     pub fn cursor_bounds(&self) -> Bounds<Pixels> {
         let cell = self.metrics.cell;
-        let c = self.screen.cursor;
+        let Some(pane) = self.pane() else { return Bounds::default() };
+        let c = pane.screen.cursor;
         Bounds {
-            origin: self.origin + Point { x: cell.width * c.x as f32, y: cell.height * c.y as f32 },
+            origin: pane.bounds.origin + Point { x: cell.width * c.x as f32, y: cell.height * c.y as f32 },
             size: cell,
+        }
+    }
+}
+
+impl Frame {
+    fn empty(cell: Size<Pixels>, background: gpui::Hsla) -> Frame {
+        Frame {
+            rows: Vec::new(),
+            cursor: None,
+            marked: None,
+            background,
+            cursor_color: background,
+            cell,
+            focused: false,
+            link: Vec::new(),
+            link_color: background,
         }
     }
 }

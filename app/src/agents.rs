@@ -37,10 +37,15 @@ pub struct Card {
     pub folder: std::path::PathBuf,
     pub claude_pid: Option<u32>,
     pub session: String,
-    /// The other terminals in the session, which go with the agent instead of having rows.
-    pub shells: Vec<String>,
+    /// The other terminals in the session, in a tree under the agent.
+    pub shells: Vec<Shell>,
     /// The first line of what the Claude last said, filled in by the view.
     pub said: Option<String>,
+}
+
+pub struct Shell {
+    pub id: String,
+    program: String,
 }
 
 #[derive(Clone, Copy)]
@@ -69,7 +74,7 @@ impl Card {
 
     /// Whether the terminal is the agent's or one of the shells with it.
     pub fn has(&self, id: &str) -> bool {
-        self.id == id || self.shells.iter().any(|s| s == id)
+        self.id == id || self.shells.iter().any(|s| s.id == id)
     }
 }
 
@@ -84,7 +89,7 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
     let mut cards: Vec<Card> = agents(&running)
         .into_iter()
         .map(|(t, shells)| Card {
-            shells: shells.into_iter().map(|s| s.id.clone()).collect(),
+            shells: shells.into_iter().map(|s| Shell { id: s.id.clone(), program: s.fanenavn().to_string() }).collect(),
             ..card(t, current == Some(t.id.as_str()))
         })
         .collect();
@@ -310,22 +315,23 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         let folded = view.folded.contains(key);
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
+        let shown = |id: &str| match current {
+            Some(here) if here == id => Shown::Focused,
+            _ if view.showing(id) => Shown::Beside,
+            _ => Shown::No,
+        };
         for c in members.iter().filter(|c| view.shown(c)) {
-            let here = match current {
-                Some(id) if id == c.id => Here::Agent,
-                Some(id) if c.has(id) => Here::Shell,
-                _ => Here::No,
-            };
-            let id = c.id.clone();
-            let item = row_view(c, here, hovered, &look, now, cx).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                    view.switch_to(id.clone(), window);
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            );
-            rows = rows.child(item);
+            // Only the agent you are in shows its shells, and only the row with the keys has a
+            // surface, as in the rest of the list.
+            if view.in_space(c) && !c.shells.is_empty() {
+                let only = |id: &str| if shown(id) == Shown::Focused { Shown::Focused } else { Shown::No };
+                rows = rows.child(on_click(row_view(c, only(&c.id), false, hovered, &look, now, cx), &c.id, cx));
+                for sh in &c.shells {
+                    rows = rows.child(on_click(shell_row(sh, only(&sh.id), &look, cx), &sh.id, cx));
+                }
+            } else {
+                rows = rows.child(on_click(row_view(c, shown(&c.id), !c.shells.is_empty(), hovered, &look, now, cx), &c.id, cx));
+            }
         }
         // Open, the rows show how many there are; folded, the count stands in for them.
         let label = if folded { format!("{} {}", members.len(), title.to_lowercase()) } else { title.to_string() };
@@ -508,52 +514,63 @@ fn close_button(id: &str, top: f32, l: &Look, cx: &mut Context<TerminalView>) ->
 
 const CARD: &str = "card";
 
-/// Whether you are in the card's session, and in which of its terminals.
+/// Whether the row's terminal is on the screen, and whether it has the keys.
 #[derive(Clone, Copy, PartialEq)]
-enum Here {
+enum Shown {
     No,
-    Agent,
-    Shell,
+    Beside,
+    Focused,
 }
 
-/// Says the session has a shell, lights up while you are in it, and goes between the two
-/// as Cmd+T does.
-fn shell_tag(c: &Card, here: Here, l: &Look, cx: &mut Context<TerminalView>) -> Option<Stateful<Div>> {
-    let n = c.shells.len();
-    if n == 0 {
-        return None;
+/// A click goes to the row's agent and gives the row the keys.
+fn on_click(row: Stateful<Div>, id: &str, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let id = id.to_string();
+    row.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+            view.switch_to(id.clone(), window);
+            cx.stop_propagation();
+            cx.notify();
+        }),
+    )
+}
+
+/// The surface of a row: strong where the keys go, faint for the others on the screen.
+fn surface(row: Stateful<Div>, shown: Shown, l: &Look) -> Stateful<Div> {
+    match shown {
+        Shown::Focused => row.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)]),
+        Shown::Beside => row.bg(l.glass(0.06)),
+        Shown::No => row.hover(|s| s.bg(l.glass(0.05))),
     }
-    let on = here == Here::Shell;
-    let id = c.id.clone();
-    let tag = div()
-        .id(SharedString::from(format!("shell-{}", c.id)))
-        .flex_none()
-        .px(px(5.0))
-        .rounded(px(4.0))
-        .font_family(l.mono.clone())
-        .text_size(px(11.0))
-        .line_height(px(16.0))
-        .text_color(if on { l.bright } else { l.quiet })
-        .when(on, |d| d.bg(l.glass(0.16)))
-        .cursor_pointer()
-        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                view.toggle_shell(Some(&id), window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        )
-        .child(if n > 1 { format!("›_{n}") } else { "›_".to_string() });
-    Some(tag)
+}
+
+/// A terminal of the agent, as a row like its card but in from the edge, as the tabs in a
+/// folder in Arc.
+fn shell_row(s: &Shell, shown: Shown, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let row = div()
+        .id(SharedString::from(s.id.clone()))
+        .group(CARD)
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(9.0))
+        .ml(px(14.0))
+        .pl(px(10.0))
+        .pr(px(28.0))
+        .h(px(28.0))
+        .rounded(px(8.0))
+        .child(div().flex_none().w(px(DOT + 6.0)).font_family(l.mono.clone()).text_size(px(10.5)).text_color(l.quiet).child("›_"))
+        .child(line(s.program.clone()).flex_1().line_height(px(20.0)))
+        .child(close_button(&s.id, 5.5, l, cx));
+    surface(row, shown, l)
 }
 
 /// Rows as the tabs in Arc: nothing but the one you are in has a surface, so the backdrop
 /// gets the room. The active ones have the project in their color and the time on a line
 /// above, so the task under gets the whole width.
-fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
-    let current = here != Here::No;
+/// `folded` is an agent with terminals the list does not show.
+fn row_view(c: &Card, shown: Shown, folded: bool, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let current = shown != Shown::No;
     let row = div()
         .id(SharedString::from(c.id.clone()))
         .group(CARD)
@@ -561,9 +578,8 @@ fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Cont
         .flex()
         .px(px(10.0))
         .py(px(7.0))
-        .rounded(px(8.0))
-        .when(current, |d| d.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)]))
-        .when(!current, |d| d.hover(|s| s.bg(l.glass(0.05))));
+        .rounded(px(8.0));
+    let row = surface(row, shown, l);
     let title = line(c.title.clone()).flex_1().line_height(px(20.0)).when(!current && faded, |d| d.text_color(l.quiet));
     let said = |indent: f32| {
         c.said.as_ref().map(|s| own_row(line(s.clone()).text_size(px(12.0)).line_height(px(17.0)).text_color(l.quiet)).pl(px(indent)))
@@ -575,8 +591,7 @@ fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Cont
             .gap(px(9.0))
             .child(status_dot(c, l))
             .child(title)
-            .children(shell_tag(c, here, l, cx))
-            .child(time(c, l, now));
+            .child(time(c, folded, l, now));
         return row.flex_col().child(top).children(said(DOT + 9.0)).child(close_button(&c.id, 8.5, l, cx));
     }
     let project = match c.merke {
@@ -596,8 +611,7 @@ fn row_view(c: &Card, here: Here, faded: bool, l: &Look, now: u64, cx: &mut Cont
                 .child(status_dot(c, l))
                 .child(line(c.project.clone()).flex_none().max_w(px(150.0)).font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
                 .child(line(branch.cloned().unwrap_or_default()).flex_1().text_size(px(11.0)).text_color(l.quiet))
-                .children(shell_tag(c, here, l, cx))
-                .child(time(c, l, now)),
+                .child(time(c, folded, l, now)),
         )
         .child(own_row(title.font_weight(FontWeight::MEDIUM)))
         .children(said(0.0))
@@ -613,8 +627,18 @@ fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, zoom: f32) -> BoxShadow {
     }
 }
 
-fn time(c: &Card, l: &Look, now: u64) -> Div {
-    div().flex_none().text_size(px(11.0)).text_color(l.quiet).group_hover(CARD, |s| s.opacity(0.0)).child(ago(c.since, now))
+fn time(c: &Card, folded: bool, l: &Look, now: u64) -> Div {
+    let shells = folded.then(|| div().font_family(l.mono.clone()).text_size(px(10.5)).child("›_"));
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(11.0))
+        .text_color(l.quiet)
+        .group_hover(CARD, |s| s.opacity(0.0))
+        .children(shells)
+        .child(ago(c.since, now))
 }
 
 #[cfg(test)]
