@@ -3173,7 +3173,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr"
-version = "0.15.5"
+version = "0.16.0"
 dependencies = [
  "libc",
  "nerdr-core-protocol",
@@ -3185,7 +3185,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-app"
-version = "0.15.5"
+version = "0.16.0"
 dependencies = [
  "futures",
  "gpui",
@@ -3220,7 +3220,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-kjerne"
-version = "0.15.5"
+version = "0.16.0"
 dependencies = [
  "nerdr-core-protocol",
  "serde",
