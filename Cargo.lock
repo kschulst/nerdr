@@ -2626,6 +2626,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "jetdiff-app"
 version = "0.1.0"
+source = "git+https://github.com/nicolayro/jetdiff?rev=20f6f25cd809499077c76cde6e49cbc1ca1abe1b#20f6f25cd809499077c76cde6e49cbc1ca1abe1b"
 dependencies = [
  "jetdiff-files",
  "jetdiff-git",
@@ -2639,14 +2640,17 @@ dependencies = [
 [[package]]
 name = "jetdiff-core"
 version = "0.1.0"
+source = "git+https://github.com/nicolayro/jetdiff?rev=20f6f25cd809499077c76cde6e49cbc1ca1abe1b#20f6f25cd809499077c76cde6e49cbc1ca1abe1b"
 
 [[package]]
 name = "jetdiff-files"
 version = "0.1.0"
+source = "git+https://github.com/nicolayro/jetdiff?rev=20f6f25cd809499077c76cde6e49cbc1ca1abe1b#20f6f25cd809499077c76cde6e49cbc1ca1abe1b"
 
 [[package]]
 name = "jetdiff-git"
 version = "0.1.0"
+source = "git+https://github.com/nicolayro/jetdiff?rev=20f6f25cd809499077c76cde6e49cbc1ca1abe1b#20f6f25cd809499077c76cde6e49cbc1ca1abe1b"
 dependencies = [
  "jetdiff-files",
 ]
@@ -2654,6 +2658,7 @@ dependencies = [
 [[package]]
 name = "jetdiff-syntax"
 version = "0.1.0"
+source = "git+https://github.com/nicolayro/jetdiff?rev=20f6f25cd809499077c76cde6e49cbc1ca1abe1b#20f6f25cd809499077c76cde6e49cbc1ca1abe1b"
 dependencies = [
  "tree-sitter",
  "tree-sitter-containerfile",
@@ -2677,6 +2682,7 @@ dependencies = [
 [[package]]
 name = "jetdiff-ui"
 version = "0.1.0"
+source = "git+https://github.com/nicolayro/jetdiff?rev=20f6f25cd809499077c76cde6e49cbc1ca1abe1b#20f6f25cd809499077c76cde6e49cbc1ca1abe1b"
 dependencies = [
  "gpui",
  "jetdiff-app",
@@ -2689,6 +2695,7 @@ dependencies = [
 [[package]]
 name = "jetdiff-viewmodel"
 version = "0.1.0"
+source = "git+https://github.com/nicolayro/jetdiff?rev=20f6f25cd809499077c76cde6e49cbc1ca1abe1b#20f6f25cd809499077c76cde6e49cbc1ca1abe1b"
 dependencies = [
  "jetdiff-core",
  "jetdiff-syntax",
