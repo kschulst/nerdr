@@ -7,11 +7,16 @@ use nerdr_kjerne::ny::{Felttast, Søketast};
 use crate::keys::{self, Action};
 use crate::picker;
 
-use super::TerminalView;
+use super::{Dir, TerminalView};
 
 impl TerminalView {
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if self.in_list && self.task.is_none() && self.picker.is_none() && self.list_key(k, window) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if k.modifiers.platform {
             match k.key.as_str() {
                 "v" if self.task.is_some() => {
@@ -24,7 +29,11 @@ impl TerminalView {
                 // With Shift as in Ghostty.
                 "enter" => self.toggle_zoom(),
                 "w" => self.close_focused(),
-                key => self.command_key(key, window, cx),
+                "n" if k.modifiers.shift => self.open_task(),
+                key => match direction(key).filter(|_| !k.modifiers.shift && self.task.is_none() && self.picker.is_none()) {
+                    Some(dir) => self.go(dir, e.is_held, window),
+                    None => self.command_key(key, window, cx),
+                },
             }
             cx.stop_propagation();
             cx.notify();
@@ -51,6 +60,26 @@ impl TerminalView {
             Action::Ignore => cx.stop_propagation(),
             Action::Text => {}
         }
+    }
+
+    /// Any other key leaves the list and goes where it would have gone.
+    fn list_key(&mut self, k: &gpui::Keystroke, window: &mut Window) -> bool {
+        let m = &k.modifiers;
+        match k.key.as_str() {
+            _ if !m.platform || m.control || m.alt || m.shift => {
+                self.leave_list();
+                return false;
+            }
+            "up" | "k" => self.step_list(true, window),
+            "down" | "j" => self.step_list(false, window),
+            "right" | "l" => self.leave_list(),
+            "left" | "h" => {}
+            _ => {
+                self.leave_list();
+                return false;
+            }
+        }
+        true
     }
 
     pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
@@ -123,10 +152,6 @@ impl TerminalView {
                 cx.notify();
                 None
             }
-            "k" => {
-                self.open_task();
-                None
-            }
             "n" | "r" => {
                 let resume = key == "r";
                 match &mut self.picker {
@@ -134,16 +159,6 @@ impl TerminalView {
                     Some(p) if p.fortsett != resume => p.bytt(),
                     Some(_) => {}
                     None => self.open_picker(resume, cx),
-                }
-                None
-            }
-            "up" | "down" => {
-                let rows = self.rows();
-                let at = self.current().and_then(|here| rows.iter().position(|id| id == here));
-                let next = if key == "up" { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
-                if let Some(id) = next.and_then(|i| rows.get(i)).cloned() {
-                    self.switch_to(id, window);
-                    cx.notify();
                 }
                 None
             }
@@ -160,8 +175,8 @@ impl TerminalView {
             }
             _ => key.parse::<usize>().ok().filter(|n| (1..=9).contains(n)).map(|n| n - 1),
         };
-        if let Some(c) = target.and_then(|i| self.terminals.iter().filter(|c| self.shown(c)).nth(i)) {
-            self.switch_to(c.id.clone(), window);
+        if let Some(id) = target.and_then(|i| crate::agents::listed(self).get(i).map(|c| c.id.clone())) {
+            self.switch_to(id, window);
             cx.notify();
         }
     }
@@ -229,6 +244,16 @@ impl TerminalView {
         }
         cx.notify();
     }
+}
+
+fn direction(key: &str) -> Option<Dir> {
+    Some(match key {
+        "h" | "left" => Dir::Left,
+        "j" | "down" => Dir::Down,
+        "k" | "up" => Dir::Up,
+        "l" | "right" => Dir::Right,
+        _ => return None,
+    })
 }
 
 /// A name with a slash is a path, as in the shell.

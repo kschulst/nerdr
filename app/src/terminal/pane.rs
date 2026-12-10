@@ -21,6 +21,10 @@ pub struct Pane {
     pub title: String,
     /// Under the one before it, in the same column, instead of in a column of its own.
     pub stacked: bool,
+    /// Since when you have been looking at it, as it counts as read only after a while.
+    pub since: std::time::Instant,
+    /// The read label has been sent for this visit; leaving sends it again.
+    pub seen_sent: bool,
 }
 
 /// The part of a card another card is dropped on.
@@ -54,6 +58,8 @@ impl Pane {
             bounds: Bounds::default(),
             title: String::new(),
             stacked: false,
+            since: std::time::Instant::now(),
+            seen_sent: false,
         }
     }
 

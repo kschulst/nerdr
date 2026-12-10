@@ -197,6 +197,7 @@ struct Look {
     failed: Hsla,
     done: Hsla,
     busy: Hsla,
+    ring: bool,
 }
 
 impl Look {
@@ -218,6 +219,7 @@ impl Look {
             failed: hsla(theme.ansi[1]),
             done: hsla(theme.ansi[4]),
             busy: hsla(theme.ansi[2]),
+            ring: view.in_list,
         }
     }
 
@@ -293,16 +295,14 @@ fn own_row(line: Div) -> Div {
     div().flex().child(line.flex_1())
 }
 
-pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
-    let look = Look::new(view, window.scale_factor());
-    let now = nerdr_kjerne::nå_ms();
-    let current = view.current();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
-    let sections: &[(&str, &str)] = if view.by_state {
+/// The sections that have cards, with their key, title and cards in the order of the list.
+fn sections(view: &TerminalView) -> Vec<(&'static str, &'static str, Vec<&Card>)> {
+    let sections: &[(&'static str, &'static str)] = if view.by_state {
         &[(WAITING, "Venter"), (WORKING, "Jobber"), (IDLE, "Ledige")]
     } else {
         &[(ACTIVE, "Aktive"), (DONE, "Ferdige")]
     };
+    let mut out = Vec::new();
     for &(key, title) in sections {
         let mut members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c, view.by_state) == key).collect();
         if members.is_empty() {
@@ -312,6 +312,31 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         if key == WAITING {
             members.sort_by_key(|c| c.since);
         }
+        out.push((key, title, members));
+    }
+    out
+}
+
+/// The cards with a row, top to bottom.
+pub fn listed(view: &TerminalView) -> Vec<&Card> {
+    sections(view).into_iter().flat_map(|(_, _, m)| m).filter(|c| view.shown(c)).collect()
+}
+
+/// The rows top to bottom, with the shells of the agent you are in.
+pub fn rows(view: &TerminalView) -> Vec<String> {
+    let rows = listed(view).into_iter().flat_map(|c| {
+        let shells = view.in_space(c).then_some(&c.shells).into_iter().flatten();
+        std::iter::once(c.id.clone()).chain(shells.map(|s| s.id.clone()))
+    });
+    rows.collect()
+}
+
+pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
+    let look = Look::new(view, window.scale_factor());
+    let now = nerdr_kjerne::nå_ms();
+    let current = view.current();
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
+    for (key, title, members) in sections(view) {
         let folded = view.folded.contains(key);
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
@@ -528,6 +553,7 @@ fn on_click(row: Stateful<Div>, id: &str, cx: &mut Context<TerminalView>) -> Sta
     row.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+            view.leave_list();
             view.switch_to(id.clone(), window);
             cx.stop_propagation();
             cx.notify();
@@ -538,7 +564,14 @@ fn on_click(row: Stateful<Div>, id: &str, cx: &mut Context<TerminalView>) -> Sta
 /// The surface of a row: strong where the keys go, faint for the others on the screen.
 fn surface(row: Stateful<Div>, shown: Shown, l: &Look) -> Stateful<Div> {
     match shown {
-        Shown::Focused => row.bg(l.glass(0.12)).shadow(vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)]),
+        Shown::Focused => {
+            let mut shadows = vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)];
+            // A frame as a shadow, since a border would make the row taller.
+            if l.ring {
+                shadows.push(shadow(l.glass(0.18), 0.0, 0.0, 1.0, l.zoom));
+            }
+            row.bg(l.glass(0.12)).shadow(shadows)
+        }
         Shown::Beside => row.bg(l.glass(0.06)),
         Shown::No => row.hover(|s| s.bg(l.glass(0.05))),
     }

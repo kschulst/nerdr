@@ -46,7 +46,6 @@ impl Render for TerminalView {
             cards.child(lone(self))
         } else {
             let columns = self.columns();
-            let many = columns.iter().map(Vec::len).sum::<usize>() > 1;
             let two = columns.len() == 2;
             let mut cards = cards;
             for (n, column) in columns.iter().enumerate() {
@@ -62,7 +61,7 @@ impl Render for TerminalView {
                     .gap(px(INSET))
                     .when(two && n == 0, |d| d.flex_none().flex_basis(relative(self.split)));
                 for &i in column {
-                    stack = stack.child(self.pane_card(i, side, many, cx));
+                    stack = stack.child(self.pane_card(i, side, cx));
                 }
                 cards = cards.child(stack);
             }
@@ -95,7 +94,13 @@ impl Render for TerminalView {
             .text_size(self.metrics.size)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
-            .on_modifiers_changed(cx.listener(|_, _: &ModifiersChangedEvent, _, cx| cx.notify()))
+            .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, _, cx| {
+                // The list has the keys as long as Cmd is held, as the app switcher in macOS.
+                if !e.modifiers.platform {
+                    v.leave_list();
+                }
+                cx.notify();
+            }))
             .when(self.resizing || self.splitting, |d| d.cursor_col_resize())
             // The window covers the transparent title bar, so macOS does not see the double
             // click. Here it also reaches the room above the cards, which is no element's.
@@ -137,7 +142,7 @@ impl TerminalView {
         d.flex_1().min_w_0().min_h_0().pt(px(PADDING_TOP)).px(px(PADDING_SIDE)).pb(px(PADDING_BOTTOM))
     }
 
-    /// `strong` marks the one you type in when there are more on the screen.
+    /// `strong` marks the one you type in.
     fn card(&self, bg: Hsla, strong: bool) -> gpui::Div {
         let edge = if strong { mix(self.terminal_bg(), self.theme.foreground, 0.42) } else { self.line() };
         div()
@@ -154,12 +159,13 @@ impl TerminalView {
             .overflow_hidden()
     }
 
-    fn pane_card(&self, i: usize, side: bool, many: bool, cx: &mut Context<Self>) -> gpui::Div {
+    fn pane_card(&self, i: usize, side: bool, cx: &mut Context<Self>) -> gpui::Div {
         let pane = &self.panes[i];
         let content = Self::padded(div())
             .when(self.link.as_ref().is_some_and(|(at, _)| *at == i), |d| d.cursor_pointer())
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
                 v.focus.focus(w);
+                v.leave_list();
                 v.focus_pane(i, w);
                 if e.modifiers.platform && let Some((_, link)) = v.link_at(e.position) {
                     cx.open_url(&link.url);
@@ -182,8 +188,9 @@ impl TerminalView {
             .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, _| v.scroll(i, e)))
             .child(TerminalElement::new(cx.entity(), self.focus.clone(), i));
         let moving = self.dragging == Some(i);
+        // Alone too, so you see whether the keys are in the card or in the list.
         let card = self
-            .card(hsla(pane.background(self.theme)), many && i == self.focused)
+            .card(hsla(pane.background(self.theme)), i == self.focused && !self.in_list)
             .group(pane_group(i))
             .when(side, |d| d.child(self.pane_title(i, cx)))
             .child(content)
@@ -220,6 +227,7 @@ impl TerminalView {
             .child(self.title_buttons(i, cx))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
                 v.focus.focus(w);
+                v.leave_list();
                 v.focus_pane(i, w);
                 cx.notify();
             }))
