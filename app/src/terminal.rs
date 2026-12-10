@@ -34,6 +34,8 @@ pub const PADDING_BOTTOM: f32 = 10.0;
 /// Between the terminal's frame and the edges of the window and the list.
 const INSET: f32 = 10.0;
 const BORDER: f32 = 1.0;
+/// How long a terminal is on the screen before it counts as read.
+const SEEN_AFTER: Duration = Duration::from_millis(1500);
 
 /// What a session had on the screen when you left it, so it is there when you come back.
 struct Space {
@@ -91,6 +93,8 @@ pub struct TerminalView {
     replies: std::collections::HashMap<String, (std::path::PathBuf, std::time::SystemTime, Option<String>)>,
     pub list_width: f32,
     pub list_hidden: bool,
+    /// The keys move between the rows in the list instead of going to the terminal.
+    pub in_list: bool,
     /// Grouped by what the Claude is doing instead of active and done.
     pub by_state: bool,
     /// The first line of what the Claude last said, under the title.
@@ -172,6 +176,7 @@ impl TerminalView {
             replies: Default::default(),
             list_width: agents::WIDTH,
             list_hidden: false,
+            in_list: false,
             by_state: saved("groups").as_deref() == Some("state"),
             color: saved("look").as_deref() == Some("color"),
             replies_shown: saved("said").as_deref() == Some("on"),
@@ -201,6 +206,7 @@ impl TerminalView {
             _pulse: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(agents::PULSE).await;
                 let alive = this.update(cx, |v, cx| {
+                    v.mark_dwelled();
                     if v.active && v.terminals.iter().any(|c| c.pulses()) {
                         cx.notify();
                     }
@@ -227,6 +233,10 @@ impl TerminalView {
         }
         cx.observe_window_activation(window, |view, window, cx| {
             view.active = window.is_window_active();
+            // Cmd let go in another app never reaches us.
+            if !view.active {
+                view.leave_list();
+            }
             let focused = view.active;
             view.send(vec![InputEvent::Focus { focused }]);
             cx.notify();
@@ -386,6 +396,11 @@ impl TerminalView {
         if self.zoomed && !self.panes.is_empty() {
             return vec![vec![self.focused]];
         }
+        self.layout()
+    }
+
+    /// The columns as they stand without zoom.
+    fn layout(&self) -> Vec<Vec<usize>> {
         let mut columns: Vec<Vec<usize>> = Vec::new();
         for (i, pane) in self.panes.iter().enumerate() {
             match columns.last_mut() {
@@ -436,10 +451,29 @@ impl TerminalView {
         self.start_shell(folder, session, window, cx);
     }
 
-    /// Every row in the list in order, the agents with their shells under them.
-    pub fn rows(&self) -> Vec<String> {
-        let shown = self.terminals.iter().filter(|c| self.shown(c));
-        shown.flat_map(|c| std::iter::once(c.id.clone()).chain(c.shells.iter().map(|s| s.id.clone()))).collect()
+    /// To the pane that way, and from the one furthest left into the list. Into the list takes
+    /// a new press, so holding the key stops at the edge. With zoom the next pane gets the zoom.
+    /// A hidden list stays hidden, since showing it would resize every terminal twice.
+    pub(crate) fn go(&mut self, dir: Dir, held: bool, window: &mut Window) {
+        match neighbour(&self.layout(), self.focused, dir) {
+            Some(i) => self.focus_pane(i, window),
+            None if dir == Dir::Left && !held && !self.list_hidden => self.in_list = true,
+            None => {}
+        }
+    }
+
+    pub(crate) fn leave_list(&mut self) {
+        self.in_list = false;
+    }
+
+    /// The row above or under, which the window shows at once.
+    pub(crate) fn step_list(&mut self, up: bool, window: &mut Window) {
+        let rows = agents::rows(self);
+        let at = self.current().and_then(|here| rows.iter().position(|id| id == here));
+        let next = if up { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
+        if let Some(id) = next.and_then(|i| rows.get(i)).cloned() {
+            self.switch_to(id, window);
+        }
     }
 
     pub fn panel(&self) -> nerdr_core_protocol::display::Rgb {
@@ -672,6 +706,30 @@ impl Focusable for TerminalView {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dir {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Across columns it is the pane at the same height, since the panes in a column are as high
+/// as each other, and the upper one when it is between two.
+fn neighbour(columns: &[Vec<usize>], focused: usize, dir: Dir) -> Option<usize> {
+    let (c, r) = columns.iter().enumerate().find_map(|(c, col)| col.iter().position(|&i| i == focused).map(|r| (c, r)))?;
+    match dir {
+        Dir::Up => columns[c].get(r.checked_sub(1)?).copied(),
+        Dir::Down => columns[c].get(r + 1).copied(),
+        Dir::Left | Dir::Right => {
+            let to = if dir == Dir::Left { c.checked_sub(1)? } else { c + 1 };
+            let column = columns.get(to)?;
+            let middle = (r as f32 + 0.5) / columns[c].len() as f32;
+            column.get(((middle * column.len() as f32 - 0.001).max(0.0) as usize).min(column.len().saturating_sub(1))).copied()
+        }
+    }
+}
+
 fn settings_file() -> Option<std::path::PathBuf> {
     Some(nerdr_kjerne::datamappe()?.join("app-innstillinger"))
 }
@@ -683,4 +741,35 @@ fn saved(key: &str) -> Option<String> {
 
 pub fn font_size() -> f32 {
     std::env::var("NERDR_FONT_SIZE").ok().and_then(|s| s.parse().ok()).filter(|s: &f32| *s >= 6.0).unwrap_or(13.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Dir, neighbour};
+
+    #[test]
+    fn up_and_down_stay_in_the_column_and_stop_at_its_ends() {
+        let columns = vec![vec![0], vec![1, 2]];
+        assert_eq!(neighbour(&columns, 1, Dir::Down), Some(2));
+        assert_eq!(neighbour(&columns, 2, Dir::Up), Some(1));
+        assert_eq!(neighbour(&columns, 1, Dir::Up), None);
+        assert_eq!(neighbour(&columns, 0, Dir::Down), None);
+    }
+
+    #[test]
+    fn to_the_side_is_the_pane_at_the_same_height() {
+        let columns = vec![vec![0], vec![1, 2], vec![3, 4, 5]];
+        assert_eq!(neighbour(&columns, 0, Dir::Right), Some(1));
+        assert_eq!(neighbour(&columns, 1, Dir::Left), Some(0));
+        assert_eq!(neighbour(&columns, 1, Dir::Right), Some(3));
+        assert_eq!(neighbour(&columns, 2, Dir::Right), Some(5));
+        assert_eq!(neighbour(&columns, 4, Dir::Left), Some(1));
+        assert_eq!(neighbour(&columns, 3, Dir::Right), None);
+        assert_eq!(neighbour(&columns, 0, Dir::Left), None);
+    }
+
+    #[test]
+    fn nothing_without_panes() {
+        assert_eq!(neighbour(&[], 0, Dir::Down), None);
+    }
 }

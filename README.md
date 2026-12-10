@@ -24,7 +24,7 @@ appen til den nye. Claude-ene fortsetter samtalen sin.
 1. Åpne nerdr fra Spotlight.
 2. Trykk `Cmd+N`, eller klikk «Ny oppgave» øverst i lista. Skriv noen bokstaver
    av mappa og trykk `⏎`, så starter Claude der.
-3. Eller trykk `Cmd+K` og skriv hva du vil ha gjort. Claude finner mappa selv.
+3. Eller trykk `Cmd+Shift+N` og skriv hva du vil ha gjort. Claude finner mappa selv.
 4. Start gjerne et par til. Fargen på kortet sier hvordan det går:
 
 | | |
@@ -41,11 +41,11 @@ De som er ferdige og som du har sett, står nederst.
 | | |
 | --- | --- |
 | `Cmd+N` | ny Claude i en mappe |
-| `Cmd+K` | ny Claude med oppgaven først |
+| `Cmd+Shift+N` | ny Claude med oppgaven først |
 | `Cmd+R` | fortsett en tidligere samtale |
 | `Cmd+T` | nytt skall i mappa du står i |
 | `Cmd+1`–`9` | kort nummer 1–9 |
-| `Cmd+↑` `Cmd+↓` | kortet over eller under |
+| `Cmd+H` `J` `K` `L` eller `Cmd+piler` | terminalen ved siden av. Lengst til venstre går du inn i lista, der `↑` `↓` går mellom agentene så lenge du holder `Cmd` |
 | `Cmd+B` | skjul eller vis lista |
 | `Cmd+pluss` `Cmd+minus` `Cmd+0` | større, mindre eller vanlig skrift |
 | `Cmd+Q` | avslutt, Claude-ene kjører videre |

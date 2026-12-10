@@ -40,7 +40,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Tast | |
 |---|---|
 | Cmd+N | ny Claude i en mappe |
-| Cmd+K | ny chat med oppgaven du skriver, der Claude finner mappene selv |
+| Cmd+Shift+N | ny chat med oppgaven du skriver, der Claude finner mappene selv |
 | Cmd+R | fortsett en tidligere samtale |
 | Cmd+T | nytt skall ved siden av det som vises, i sesjonen du står i |
 | Cmd+W | stopp terminalen med tastene, men ikke agenten |
@@ -51,7 +51,8 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+B | skjul eller vis lista |
 | Cmd+G | flatt eller lilla og turkis bak vinduet |
 | Cmd+I | vis eller skjul det Claude sa sist, under tittelen på kortet |
-| Cmd+↑ / Cmd+↓ | raden over eller under, og bare fokus når den vises fra før |
+| Cmd+H J K L / Cmd+piler | kortet til venstre, under, over eller til høyre i vinduet. Fra kortet lengst til venstre går et nytt trykk til venstre inn i lista, når den vises |
+| I lista: Cmd+↑ ↓ eller Cmd+J K | raden over eller under, som vinduet viser med en gang. Du er i lista så lenge Cmd holdes, og slipper du, er tastene i kortet igjen |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
@@ -90,7 +91,7 @@ bundelen.
 - `grid.rs`: deler en rad i biter som formes hver for seg på riktig kolonne.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
 - `popup.rs`: det popupene har felles: bakgrunnen, panelet, feltet og linja nederst med tastene.
-- `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+K).
+- `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
 - `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `kjerne::ny`, det
   samme som i TUI-en.
 - `links.rs`: lenkene på skjermen, både OSC 8 og URL-er i teksten.

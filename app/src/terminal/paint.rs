@@ -153,7 +153,7 @@ impl TerminalView {
     pub fn frame(&mut self, i: usize, bounds: Bounds<Pixels>, window: &mut Window) -> Frame {
         let cell = self.metrics.cell;
         let (cols, rows) = self.metrics.cells_in(f32::from(bounds.size.width), f32::from(bounds.size.height));
-        let focused = self.focus.is_focused(window) && i == self.focused;
+        let focused = self.focus.is_focused(window) && i == self.focused && !self.in_list;
         let link = self.link.as_ref().filter(|(at, _)| *at == i).map(|(_, l)| l.spans.clone()).unwrap_or_default();
         let marked = if i == self.focused { self.marked.clone() } else { None };
         let Some(mut pane) = self.panes.get_mut(i).map(|p| std::mem::replace(p, Pane::new(String::new()))) else {

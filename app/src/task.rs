@@ -1,4 +1,4 @@
-//! A task written before the Claude starts (Cmd+K): it starts in the chat folder with the
+//! A task written before the Claude starts (Cmd+Shift+N): it starts in the chat folder with the
 //! task as its first message, and finds the folders itself.
 
 use gpui::{Context, Div, HighlightStyle, Keystroke, SharedString, StyledText, Window, div, prelude::*};

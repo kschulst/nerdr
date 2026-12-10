@@ -199,6 +199,10 @@ pub fn build_tag(view: &TerminalView) -> Option<Div> {
     let color = if cfg!(debug_assertions) { hsla(theme.accent) } else { hsla(mix(theme.foreground, theme.background, 0.55)) };
     let tag = div()
         .flex_none()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
         .px(px(7.0))
         .rounded_full()
         .text_size(px(10.5))

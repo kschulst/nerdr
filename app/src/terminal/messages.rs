@@ -153,7 +153,7 @@ impl TerminalView {
     /// To `id`, as a click on its row does: only the focus moves when it is shown already,
     /// and otherwise it takes the place of the one with the focus.
     pub fn switch_to(&mut self, id: String, window: &mut Window) {
-        // The place it has now, before going in marks it as seen. Going between the agent
+        // The place it has now, before being the current one counts as seen. Going between the agent
         // and its shells keeps the place it had when you came.
         if let Some(c) = self.card_of(&id)
             && self.pinned.as_ref().is_none_or(|(p, _)| *p != c.id)
@@ -296,7 +296,9 @@ impl TerminalView {
         let mut old = std::mem::take(&mut self.panes);
         let places: Vec<(String, bool)> = old.iter().map(|p| (p.id.clone(), p.stacked)).collect();
         for pane in old.iter().filter(|p| !ids.contains(&p.id)) {
-            self.mark_seen(&pane.id);
+            if pane.since.elapsed() >= super::SEEN_AFTER {
+                self.mark_seen(&pane.id);
+            }
             if pane.attached {
                 self.core.call::<TerminalDetach>(IdParams { id: pane.id.clone() }, None);
             }
@@ -305,7 +307,6 @@ impl TerminalView {
             let pane = match old.iter().position(|p| p.id == *id) {
                 Some(at) => old.swap_remove(at),
                 None => {
-                    self.mark_seen(id);
                     self.core.call::<TerminalAttach>(AttachParams { id: id.clone(), role: Role::Control }, Some(Pending::Attach));
                     // In the place of one that goes, it takes its place in the column too.
                     let stacked = places.get(k).is_some_and(|(was, stacked)| *stacked && !ids.contains(was));
@@ -349,6 +350,22 @@ impl TerminalView {
     fn next_in_session(&self, id: &str) -> Option<String> {
         let session = self.card_of(id)?.session.clone();
         self.members(&session).into_iter().find(|other| other != id && !self.stopping.contains(other))
+    }
+
+    /// So passing a card on the way to another does not leave it read. The clock starts again
+    /// while a pane is behind the zoom or the window is in the background.
+    pub(super) fn mark_dwelled(&mut self) {
+        let looking: Vec<bool> = self.panes.iter().map(|p| self.active && self.showing(&p.id)).collect();
+        let mut due = Vec::new();
+        for (p, looking) in self.panes.iter_mut().zip(looking) {
+            if !looking {
+                p.since = std::time::Instant::now();
+            } else if !p.seen_sent && p.since.elapsed() >= super::SEEN_AFTER {
+                p.seen_sent = true;
+                due.push(p.id.clone());
+            }
+        }
+        due.iter().for_each(|id| self.mark_seen(id));
     }
 
     /// The same label the TUI sets, so both agree on what you have seen.
