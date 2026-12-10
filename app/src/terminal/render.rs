@@ -75,9 +75,10 @@ impl Render for TerminalView {
                         .flex()
                         .flex_col()
                         .flex_none()
+                        .w(px(self.list_width))
                         .child(topbar::render(self, true, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
-                        .children(topbar::build_tag(self).map(|tag| div().px(px(12.0)).py(px(8.0)).child(tag))),
+                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink()))),
                 )
                 .child(cards)
         } else {
@@ -96,6 +97,13 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(Self::key_down))
             .on_modifiers_changed(cx.listener(|_, _: &ModifiersChangedEvent, _, cx| cx.notify()))
             .when(self.resizing || self.splitting, |d| d.cursor_col_resize())
+            // The window covers the transparent title bar, so macOS does not see the double
+            // click. Here it also reaches the room above the cards, which is no element's.
+            .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, window, _| {
+                if e.click_count == 2 && f32::from(e.position.y) < topbar::HEIGHT * v.zoom() {
+                    window.titlebar_double_click();
+                }
+            }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
                 if !v.resizing && !v.splitting {
                     return;
