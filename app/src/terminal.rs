@@ -561,6 +561,10 @@ impl TerminalView {
     pub(crate) fn toggle_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.current().map(str::to_string) else { return };
         if self.diff_shown.remove(&id) {
+            // The next Cmd+D tries again, after a git init or once the PR can be fetched.
+            if matches!(self.diffs.get(&id), Some(Err(_))) {
+                self.diffs.remove(&id);
+            }
             self.focus.focus(window);
             return;
         }
@@ -585,22 +589,19 @@ impl TerminalView {
     /// The source `nerdr diff` asked for in the terminal, or else its folder.
     fn open_diff(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.card_of(id) else { return };
-        let Some(nerdr_kjerne::terminaler::Diffkilde { mappe, pr: Some(url), bedt }) = card.diff.clone() else {
-            let folder = card.diff.as_ref().map_or(&card.folder, |d| &d.mappe).clone();
-            let diff = crate::diff::open(&folder, cx);
-            self.set_diff(id.to_string(), diff, window, cx);
-            return;
-        };
-        self.diffs.insert(id.to_string(), Err(format!("Henter {url} …")));
+        let asked = card.diff.as_ref().map(|d| d.bedt);
+        let folder = card.diff.as_ref().map_or(&card.folder, |d| &d.mappe).clone();
+        let pr = card.diff.as_ref().and_then(|d| d.pr.clone());
+        let waiting = pr.as_ref().map_or_else(|| "Leser diffen …".to_string(), |url| format!("Henter {url} …"));
+        self.diffs.insert(id.to_string(), Err(waiting));
         let terminal = id.to_string();
         cx.spawn_in(window, async move |this, cx| {
-            let repo = cx.background_executor().spawn(async move { crate::diff::fetch_pull_request(&mappe, &url) }).await;
+            let read = cx.background_executor().spawn(async move { crate::diff::read(&folder, pr.as_deref()) }).await;
             let _ = this.update_in(cx, |v, window, cx| {
-                let still_asked = v.card_of(&terminal).and_then(|c| c.diff.as_ref()).map(|d| d.bedt);
-                if still_asked != Some(bedt) {
+                if v.card_of(&terminal).and_then(|c| c.diff.as_ref()).map(|d| d.bedt) != asked {
                     return;
                 }
-                let diff = repo.and_then(|repo| crate::diff::pull_request(repo, cx));
+                let diff = read.and_then(|read| crate::diff::open(read, cx));
                 v.set_diff(terminal, diff, window, cx);
                 cx.notify();
             });

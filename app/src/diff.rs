@@ -103,28 +103,44 @@ fn rgba(c: Rgb) -> Rgba {
     [c.r, c.g, c.b, 255]
 }
 
-/// Only the first read is here, on the main thread, since jetdiff's `RepoSource` can't be sent
-/// from another. jetdiff reads again in the background itself.
-pub fn open(folder: &Path, cx: &mut App) -> Diff {
-    if !cx.has_global::<jetdiff_ui::Settings>() {
-        return Err(jetdiff_app::config::load().err().unwrap_or_default());
-    }
-    let (source, commits) = jetdiff_app::RepoSource::open(folder).map_err(|e| format!("Ingen diff for {}: {e}", folder.display()))?;
-    Ok(cx.new(|cx| RepoView::new(source, Some(commits), cx)))
+/// What git gave in the background, for `open` on the main thread, since jetdiff's `RepoSource`
+/// can't be sent from another.
+pub enum Read {
+    Folder(jetdiff_app::RepoRead),
+    PullRequest(jetdiff_git::Repo),
 }
 
-/// `gh` and `git fetch` take seconds, so this runs in the background.
-pub fn fetch_pull_request(folder: &Path, url: &str) -> Result<jetdiff_git::Repo, String> {
-    let pr = jetdiff_git::PullRequest::parse(url).ok_or_else(|| format!("{url} er ikke en PR"))?;
+/// Git takes seconds in a large repo, and `gh` and `git fetch` for a PR too.
+pub fn read(folder: &Path, pr: Option<&str>) -> Result<Read, String> {
     if let Some(path) = crate::shell_env::var("PATH") {
         jetdiff_git::set_path(path);
     }
-    jetdiff_git::Repo::pull_request(folder, &pr).map_err(|e| format!("Fikk ikke hentet {url}: {e}"))
+    if let Some(url) = pr {
+        let pr = jetdiff_git::PullRequest::parse(url).ok_or_else(|| format!("{url} er ikke en PR"))?;
+        let repo = jetdiff_git::Repo::pull_request(folder, &pr).map_err(|e| format!("Fikk ikke hentet {url}: {e}"))?;
+        return Ok(Read::PullRequest(repo));
+    }
+    if !folder.ancestors().any(|dir| dir.join(".git").exists()) {
+        return Err(format!("{} er ikke et git-repo", folder.display()));
+    }
+    let read = jetdiff_app::RepoSource::open_job(folder).run().map_err(|e| format!("Ingen diff for {}: {e}", folder.display()))?;
+    Ok(Read::Folder(read))
 }
 
-pub fn pull_request(repo: jetdiff_git::Repo, cx: &mut App) -> Diff {
-    let source = jetdiff_app::RepoSource::pull_request(repo).map_err(|e| format!("Ingen diff for PR-en: {e}"))?;
-    Ok(cx.new(|cx| RepoView::new(source, None, cx)))
+pub fn open(read: Read, cx: &mut App) -> Diff {
+    if !cx.has_global::<jetdiff_ui::Settings>() {
+        return Err(jetdiff_app::config::load().err().unwrap_or_default());
+    }
+    let (source, commits) = match read {
+        Read::Folder(read) => {
+            let (source, commits) = jetdiff_app::RepoSource::from_open_job(read);
+            (source, Some(commits))
+        }
+        Read::PullRequest(repo) => {
+            (jetdiff_app::RepoSource::pull_request(repo).map_err(|e| format!("Ingen diff for PR-en: {e}"))?, None)
+        }
+    };
+    Ok(cx.new(|cx| RepoView::new(source, commits, cx)))
 }
 
 /// `#12` from a link to the PR.
