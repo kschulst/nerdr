@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-7.17 -7.17 114.34 114.34">
+  <rect x="4" y="4" width="92" height="92" rx="21" fill="#132a2c" stroke="#1f4245" stroke-width="1.2"/>
+  <circle cx="31" cy="46" r="14" fill="none" stroke="#d4d6dc" stroke-width="6"/>
+  <circle cx="69" cy="46" r="14" fill="none" stroke="#d4d6dc" stroke-width="6"/>
+  <path d="M45 45 Q50 40 55 45" fill="none" stroke="#d4d6dc" stroke-width="5"/>
+  <g transform="rotate(-14 50 43)">
+    <rect x="42" y="37" width="16" height="12" rx="1" fill="#d97757"/>
+    <line x1="46" y1="37.5" x2="46" y2="48.5" stroke="#a85a40" stroke-width="1"/>
+    <line x1="54" y1="37.5" x2="54" y2="48.5" stroke="#a85a40" stroke-width="1"/>
+  </g>
+  <path d="M23 43 A9 9 0 0 1 29 37" stroke="#fff" stroke-opacity=".3" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <path d="M61 43 A9 9 0 0 1 67 37" stroke="#fff" stroke-opacity=".3" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <!-- Fork-merket -->
+  <g fill="none" stroke="#5fd4a8" stroke-width="2.6" stroke-linecap="round">
+    <circle cx="42" cy="70" r="3.2"/>
+    <circle cx="58" cy="70" r="3.2"/>
+    <circle cx="50" cy="86" r="3.2"/>
+    <path d="M42 73.2 V75 Q42 78 50 79 Q58 78 58 75 V73.2"/>
+    <path d="M50 79 V82.8"/>
+  </g>
+</svg>
