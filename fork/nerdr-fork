@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Holder fork-bygget av nerdr i takt med nicolayro/nerdr.
+
+    nerdr-fork              det samme som status
+    nerdr-fork status       nye versjoner og commits upstream, og egne commits på fork
+    nerdr-fork oppdater     merger upstream/main inn i fork, bygger og pusher
+    nerdr-fork bygg         bygger fork-worktreet uten å hente noe
+    nerdr-fork varsle       én linje hvis upstream har en nyere versjon, til .zshrc
+
+Worktreet med branchen fork er det `nerdr` i ~/.local/bin peker på. Klonen med main
+og feature-branchene er ~/git/nerdr.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+WORKTREE = Path(__file__).resolve().parent.parent
+GREN = "fork"
+UPSTREAM = "upstream/main"
+STEMPEL = Path.home() / ".cache" / "nerdr-fork" / "sist-hentet"
+HENT_HVER = 6 * 3600
+
+
+def git(*args: str, check: bool = True) -> str:
+    resultat = subprocess.run(
+        ["git", "-C", str(WORKTREE), *args], capture_output=True, text=True
+    )
+    if check and resultat.returncode != 0:
+        sys.exit(f"nerdr-fork: git {' '.join(args)} feilet:\n{resultat.stderr.strip()}")
+    return resultat.stdout.strip()
+
+
+def hent() -> None:
+    git("fetch", "--quiet", "--tags", "upstream")
+    git("fetch", "--quiet", "origin")
+    STEMPEL.parent.mkdir(parents=True, exist_ok=True)
+    STEMPEL.touch()
+
+
+def versjon(tag: str) -> tuple[int, ...]:
+    return tuple(int(d) for d in re.findall(r"\d+", tag))
+
+
+def siste_tag(ref: str) -> str | None:
+    tags = [t for t in git("tag", "--merged", ref).splitlines() if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+    return max(tags, key=versjon) if tags else None
+
+
+def logg(område: str) -> list[str]:
+    ut = git("log", "--oneline", "--no-merges", område)
+    return ut.splitlines() if ut else []
+
+
+def status() -> None:
+    hent()
+    upstream_tag, fork_tag = siste_tag(UPSTREAM), siste_tag(GREN)
+    nye = logg(f"{GREN}..{UPSTREAM}")
+    egne = logg(f"{UPSTREAM}..{GREN}")
+
+    if upstream_tag != fork_tag:
+        print(f"Ny versjon fra Nicolai: {upstream_tag} (fork har {fork_tag}).")
+        print(f"  https://github.com/nicolayro/nerdr/releases/tag/{upstream_tag}")
+    else:
+        print(f"Fork har siste versjon, {fork_tag}.")
+    if nye:
+        print(f"\n{len(nye)} commits på upstream/main som fork ikke har:")
+        print("\n".join(f"  {c}" for c in nye[:15]))
+        if len(nye) > 15:
+            print(f"  … og {len(nye) - 15} til")
+        print("\nTa dem inn med: nerdr-fork oppdater")
+    if egne:
+        print(f"\n{len(egne)} egne commits på fork:")
+        print("\n".join(f"  {c}" for c in egne))
+
+
+def kjerneversjon() -> str:
+    toml = (WORKTREE / "core" / "Cargo.toml").read_text()
+    funn = re.search(r'^version\s*=\s*"([^"]+)"', toml, re.MULTILINE)
+    return funn.group(1) if funn else "?"
+
+
+def bygg() -> None:
+    manifest = str(WORKTREE / "Cargo.toml")
+    # Git-avhengighetene hentes med git-CLI-en, som følger insteadOf til ssh og ssh-agenten.
+    os.environ.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
+    for ekstra in ([], ["-p", "nerdr-app"]):
+        print(f"Bygger {' '.join(ekstra) or 'nerdr og nerdr-core'} …")
+        if subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path", manifest, *ekstra]).returncode:
+            sys.exit("nerdr-fork: bygget feilet")
+    print(f"Bygget {git('log', '--oneline', '-1')}")
+
+
+def oppdater() -> None:
+    if git("branch", "--show-current") != GREN:
+        sys.exit(f"nerdr-fork: {WORKTREE} står ikke på {GREN}")
+    if git("status", "--porcelain"):
+        sys.exit(f"nerdr-fork: {WORKTREE} har endringer som ikke er committet")
+    hent()
+    kjerne_før = kjerneversjon()
+    if not logg(f"{GREN}..{UPSTREAM}"):
+        print("Ingenting nytt på upstream/main.")
+    else:
+        merge = subprocess.run(
+            ["git", "-C", str(WORKTREE), "merge", "--no-edit", UPSTREAM],
+            capture_output=True, text=True,
+        )
+        if merge.returncode:
+            print(merge.stdout + merge.stderr)
+            sys.exit(
+                f"nerdr-fork: konflikt. Løs den i {WORKTREE}, commit, og kjør "
+                "nerdr-fork oppdater igjen. Eller avbryt med git merge --abort."
+            )
+        git("push", "--quiet", "origin", GREN)
+    bygg()
+    if kjerneversjon() != kjerne_før:
+        print(
+            f"\nKjernen er ny ({kjerne_før} → {kjerneversjon()}). Kjør `nerdr oppgrader` "
+            "når det passer. Claude-ene startes på nytt og fortsetter samtalen."
+        )
+    print("Start nerdr på nytt for å bruke bygget. «nerdr fork.app» får det ved neste oppstart.")
+
+
+def varsle() -> None:
+    """Rask nok til skalloppstart: leser bare lokale refs og henter i bakgrunnen."""
+    try:
+        gammel = time.time() - STEMPEL.stat().st_mtime > HENT_HVER
+    except FileNotFoundError:
+        gammel = True
+    if gammel:
+        STEMPEL.parent.mkdir(parents=True, exist_ok=True)
+        STEMPEL.touch()
+        subprocess.Popen(
+            ["git", "-C", str(WORKTREE), "fetch", "--quiet", "--tags", "upstream"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+    upstream_tag, fork_tag = siste_tag(UPSTREAM), siste_tag(GREN)
+    if upstream_tag and upstream_tag != fork_tag:
+        print(f"nerdr {upstream_tag} er ute (fork har {fork_tag}). Se nerdr-fork status, ta inn med nerdr-fork oppdater.")
+
+
+KOMMANDOER = {"status": status, "oppdater": oppdater, "bygg": bygg, "varsle": varsle}
+
+if __name__ == "__main__":
+    navn = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if navn in ("-h", "--help") or navn not in KOMMANDOER:
+        print(__doc__)
+        sys.exit(0 if navn in ("-h", "--help") else 2)
+    KOMMANDOER[navn]()
