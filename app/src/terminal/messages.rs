@@ -46,7 +46,7 @@ impl TerminalView {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
                             let current = self.current().map(str::to_string);
-                            let (exited, running) = agents::from_list(list, current.as_deref(), &mut self.pinned);
+                            let (exited, running) = agents::from_list(list, current.as_deref(), &mut self.pins);
                             for t in exited.into_iter().filter(|t| t.fra_nerdr) {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
                             }
@@ -153,12 +153,8 @@ impl TerminalView {
     /// To `id`, as a click on its row does: only the focus moves when it is shown already,
     /// and otherwise it takes the place of the one with the focus.
     pub fn switch_to(&mut self, id: String, window: &mut Window) {
-        // The place it has now, before being the current one counts as seen. Going between the agent
-        // and its shells keeps the place it had when you came.
-        if let Some(c) = self.card_of(&id)
-            && self.pinned.as_ref().is_none_or(|(p, _)| *p != c.id)
-        {
-            self.pinned = Some((c.id.clone(), c.place()));
+        if let Some(c) = self.terminals.iter().find(|c| c.has(&id)) {
+            self.pins.enter(&self.terminals, c);
         }
         let space = self.card_of(&id).map_or_else(|| id.clone(), |c| c.session.clone());
         if self.space.as_deref() != Some(space.as_str()) {

@@ -76,7 +76,7 @@ pub struct TerminalView {
     /// A shell is being started to go beside the ones shown.
     start_beside: bool,
     pub terminals: Vec<agents::Card>,
-    pinned: Option<(String, agents::Place)>,
+    pins: agents::Pins,
     /// Asked to stop, so a terminal that exits does not hand over to one on its way out.
     stopping: HashSet<String>,
     listing: bool,
@@ -128,6 +128,8 @@ pub struct TerminalView {
     queued_comments: std::collections::HashMap<String, Vec<String>>,
     /// When `nerdr diff` last asked each terminal, `None` until the first list.
     diff_asked: Option<std::collections::HashMap<String, u64>>,
+    /// Batches you opened, which stay open when you are not in them.
+    pub open_batches: HashSet<String>,
     pub update: Option<crate::update::Update>,
     /// Whether to ask GitHub for new releases, and nothing until you have answered.
     pub updates: Option<bool>,
@@ -174,7 +176,7 @@ impl TerminalView {
             spaces: Default::default(),
             start_beside: false,
             terminals: Vec::new(),
-            pinned: None,
+            pins: Default::default(),
             stopping: HashSet::new(),
             listing: false,
             list_stale: false,
@@ -206,6 +208,7 @@ impl TerminalView {
             editor: None,
             queued_comments: Default::default(),
             diff_asked: None,
+            open_batches: HashSet::new(),
             update: None,
             updates: saved.get("updates").map(|v| v == "on"),
             skipped: saved.get("skipped").map(str::to_string),
@@ -547,10 +550,10 @@ impl TerminalView {
         self.save_settings();
     }
 
-    /// Whether the card has a row in the list. The one you are in stays when its section is
-    /// folded, so folding does not hide where you are.
-    pub fn shown(&self, c: &agents::Card) -> bool {
-        !self.folded.contains(agents::section_of(c, self.by_state)) || self.current().is_some_and(|id| c.has(id))
+    pub fn toggle_batch(&mut self, id: &str) {
+        if !self.open_batches.remove(id) {
+            self.open_batches.insert(id.to_string());
+        }
     }
 
     pub fn popup_open(&self) -> bool {
