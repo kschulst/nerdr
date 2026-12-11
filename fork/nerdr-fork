@@ -78,7 +78,7 @@ def status() -> None:
 
 
 def kjerneversjon() -> str:
-    toml = (WORKTREE / "core" / "Cargo.toml").read_text()
+    toml = (WORKTREE / "core" / "crates" / "nerdr-core" / "Cargo.toml").read_text()
     funn = re.search(r'^version\s*=\s*"([^"]+)"', toml, re.MULTILINE)
     return funn.group(1) if funn else "?"
 
