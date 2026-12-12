@@ -70,6 +70,14 @@ pub fn start(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
 
 fn check(cx: &mut Context<TerminalView>) {
     cx.spawn(async move |this, cx| loop {
+        // Turned off in the settings while it waited.
+        let on = this.update(cx, |view, _| {
+            view.checking = view.updates == Some(true);
+            view.checking
+        });
+        if !matches!(on, Ok(true)) {
+            break;
+        }
         let found = if mock() == Mock::No {
             cx.background_executor().spawn(async { oppdatering::siste() }).await.ok()
         } else {
@@ -95,6 +103,19 @@ fn check(cx: &mut Context<TerminalView>) {
         cx.background_executor().timer(EVERY).await;
     })
     .detach();
+}
+
+/// From the settings. A check that is waiting goes on, so turning it off and on again does not
+/// start another.
+pub fn set_updates(view: &mut TerminalView, on: bool, cx: &mut Context<TerminalView>) {
+    view.updates = Some(on);
+    view.save_settings();
+    if matches!(view.update, Some(Update::Ask)) {
+        view.update = None;
+    }
+    if on && !view.checking && (mock() != Mock::No || bundle().is_some()) {
+        check(cx);
+    }
 }
 
 fn answer(view: &mut TerminalView, yes: bool, cx: &mut Context<TerminalView>) {

@@ -9,6 +9,7 @@ mod links;
 mod picker;
 mod popup;
 mod scale;
+mod settings;
 mod task;
 mod shell_env;
 mod terminal;
@@ -71,7 +72,7 @@ fn main() {
         if let Err(e) = cx.text_system().add_fonts(FONT_FILES.map(Cow::Borrowed).to_vec()) {
             eprintln!("nerdr-app: could not load {FONT}: {e}");
         }
-        diff::setup(cx);
+        diff::setup(settings::Saved::load().font_size(), cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
@@ -91,7 +92,8 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
             return false;
         }
     };
-    let family = font_family(cx);
+    let saved = settings::Saved::load();
+    let family = font_family(&saved, cx);
     let bounds = Bounds::centered(None, size(px(1310.0), px(720.0)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -105,8 +107,8 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
     let mut setup = Some((link, target));
     let window = cx.open_window(options, move |window, cx| {
         let ((core, messages), target) = setup.take().expect("the window opens once");
-        let metrics = Metrics::new(family, terminal::font_size(), window);
-        cx.new(|cx| TerminalView::new(core, messages, target, metrics, window, cx))
+        let metrics = Metrics::new(family, saved.font_size(), window);
+        cx.new(|cx| TerminalView::new(core, messages, target, metrics, &saved, window, cx))
     });
     let window = match window {
         Ok(w) => w,
@@ -121,8 +123,8 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
     true
 }
 
-fn font_family(cx: &App) -> SharedString {
-    let wanted = std::env::var("NERDR_FONT").unwrap_or_else(|_| FONT.into());
+fn font_family(saved: &settings::Saved, cx: &App) -> SharedString {
+    let wanted = saved.font().unwrap_or_else(|| FONT.into());
     // `resolve_font` falls back without saying so. Listing every font to look for the
     // name takes tens of milliseconds at each start.
     let text = cx.text_system();

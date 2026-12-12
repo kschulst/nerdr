@@ -73,7 +73,7 @@ i terminalfanen. TUI-et vedlikeholdes, men nye funksjoner kommer bare i appen.
 curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/avinstaller.sh | sh
 ```
 
-Innstillingene i `~/.local/share/nerdr` står igjen, og kan slettes.
+Innstillingene i `~/.config/nerdr` og `~/.local/share/nerdr` står igjen, og kan slettes.
 
 ## Bygge fra kildekoden
 

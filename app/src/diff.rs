@@ -13,13 +13,13 @@ use crate::theme::{NERDR, mix};
 
 pub type Diff = Result<Entity<RepoView>, String>;
 
-pub fn setup(cx: &mut App) {
+pub fn setup(font_size: f32, cx: &mut App) {
     jetdiff_ui::load_font(cx);
     cx.bind_keys(jetdiff_ui::key_bindings());
     if let Ok(config) = jetdiff_app::config::load() {
         let mut settings = jetdiff_ui::Settings::new(&config, env!("CARGO_PKG_VERSION"));
         settings.theme = jetdiff_ui::UiTheme::new(&theme(&NERDR));
-        settings.font_size = crate::terminal::font_size();
+        settings.font_size = font_size;
         settings.compact_keymap_bar = true;
         settings.flat_file_list = true;
         cx.set_global(settings);
@@ -127,6 +127,13 @@ pub fn read(folder: &Path, pr: Option<&str>) -> Result<Read, String> {
     }
     let read = jetdiff_app::RepoSource::open_job(folder).run().map_err(|e| format!("Ingen diff for {}: {e}", folder.display()))?;
     Ok(Read::Folder(read))
+}
+
+/// Where `ResetZoom` goes back to in the diffs opened from now on.
+pub fn set_font_size(font_size: f32, cx: &mut App) {
+    if cx.has_global::<jetdiff_ui::Settings>() {
+        cx.global_mut::<jetdiff_ui::Settings>().font_size = font_size;
+    }
 }
 
 /// `font_size` is the zoom the terminal has now. `Settings.font_size` is where `ResetZoom` goes

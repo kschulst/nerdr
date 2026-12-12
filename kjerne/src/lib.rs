@@ -42,9 +42,19 @@ pub fn datamappe() -> Option<PathBuf> {
     datamappe_i(env::var_os("XDG_DATA_HOME"), env::var_os("HOME"))
 }
 
+/// Innstillingene, der jetdiff og Neovim har sine: `$XDG_CONFIG_HOME/nerdr`, ellers
+/// `~/.config/nerdr`, også på macOS.
+pub fn konfigmappe() -> Option<PathBuf> {
+    xdg_mappe(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME"), ".config")
+}
+
 fn datamappe_i(xdg: Option<OsString>, hjem: Option<OsString>) -> Option<PathBuf> {
+    xdg_mappe(xdg, hjem, ".local/share")
+}
+
+fn xdg_mappe(xdg: Option<OsString>, hjem: Option<OsString>, under_hjem: &str) -> Option<PathBuf> {
     let data = xdg.map(PathBuf::from).filter(|p| p.is_absolute());
-    let data = data.or_else(|| hjem.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".local/share")))?;
+    let data = data.or_else(|| hjem.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(under_hjem)))?;
     Some(data.join("nerdr"))
 }
 
@@ -59,5 +69,12 @@ mod tester {
         assert_eq!(datamappe_i(None, s("/h")), Some(PathBuf::from("/h/.local/share/nerdr")));
         assert_eq!(datamappe_i(s("relativ"), s("/h")), Some(PathBuf::from("/h/.local/share/nerdr")));
         assert_eq!(datamappe_i(None, s("")), None);
+    }
+
+    #[test]
+    fn konfigmappa_er_under_xdg_config_home_ellers_under_dot_config() {
+        let s = |s: &str| Some(OsString::from(s));
+        assert_eq!(xdg_mappe(s("/k"), s("/h"), ".config"), Some(PathBuf::from("/k/nerdr")));
+        assert_eq!(xdg_mappe(None, s("/h"), ".config"), Some(PathBuf::from("/h/.config/nerdr")));
     }
 }

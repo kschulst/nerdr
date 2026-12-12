@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
-use gpui::{App, Context, FocusHandle, Focusable, Pixels, Point, Size, Window};
+use gpui::{App, Context, FocusHandle, Focusable, Pixels, Point, SharedString, Size, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
 use nerdr_core_protocol::methods::{DisplaySet, EventsSubscribe, Empty, TerminalInput, TerminalStart, TerminalStop};
 use nerdr_core_protocol::terminal::{IdParams, StartParams};
@@ -89,6 +89,14 @@ pub struct TerminalView {
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub task: Option<crate::task::Task>,
+    pub settings: Option<crate::settings::Panel>,
+    /// The monospaced fonts for the settings, empty while they are read.
+    pub fonts: Option<Vec<SharedString>>,
+    /// What the settings have saved, so a font from `NERDR_FONT` is not written to the file.
+    pub chosen_font: Option<String>,
+    pub chosen_size: Option<f32>,
+    /// The size Cmd+0 goes back to, which the zoom is measured from.
+    pub base_size: f32,
     /// By conversation: the file, when it was changed and the last reply in it.
     replies: std::collections::HashMap<String, (std::path::PathBuf, std::time::SystemTime, Option<String>)>,
     pub list_width: f32,
@@ -124,6 +132,8 @@ pub struct TerminalView {
     /// Whether to ask GitHub for new releases, and nothing until you have answered.
     pub updates: Option<bool>,
     pub skipped: Option<String>,
+    /// A check for new releases is running, or waiting for the next.
+    pub checking: bool,
     /// The release the card was shown for, so «Senere» and «Lukk» do not bring it back.
     pub announced: Option<String>,
     /// The link under the mouse while Cmd is held, and the pane it is in.
@@ -140,6 +150,7 @@ impl TerminalView {
         messages: UnboundedReceiver<Vec<Melding>>,
         target: Target,
         metrics: Metrics,
+        saved: &crate::settings::Saved,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TerminalView {
@@ -173,16 +184,21 @@ impl TerminalView {
             marked: None,
             picker: None,
             task: None,
+            settings: None,
+            fonts: None,
+            chosen_font: saved.get("font").map(str::to_string),
+            chosen_size: saved.get("font_size").and_then(|s| s.parse().ok()),
+            base_size: saved.font_size(),
             replies: Default::default(),
             list_width: agents::WIDTH,
             list_hidden: false,
             in_list: false,
-            by_state: saved("groups").as_deref() == Some("state"),
-            color: saved("look").as_deref() == Some("color"),
-            replies_shown: saved("said").as_deref() == Some("on"),
+            by_state: saved.get("groups") == Some("state"),
+            color: saved.get("look") == Some("color"),
+            replies_shown: saved.get("said") == Some("on"),
             active: true,
             resizing: false,
-            folded: saved("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+            folded: saved.get("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
             hovered_section: None,
             diffs: Default::default(),
             diff_shown: HashSet::new(),
@@ -191,8 +207,9 @@ impl TerminalView {
             queued_comments: Default::default(),
             diff_asked: None,
             update: None,
-            updates: saved("updates").map(|v| v == "on"),
-            skipped: saved("skipped"),
+            updates: saved.get("updates").map(|v| v == "on"),
+            skipped: saved.get("skipped").map(str::to_string),
+            checking: false,
             announced: None,
             link: None,
             _picker_reader: None,
@@ -319,6 +336,7 @@ impl TerminalView {
             }
         }));
         self.task = None;
+        self.settings = None;
         self.picker = Some(velger);
     }
 
@@ -332,8 +350,13 @@ impl TerminalView {
 
     /// `None` goes back to the size the app started with.
     fn set_zoom(&mut self, step: Option<f32>, window: &mut Window) {
-        let size = step.map_or_else(font_size, |s| f32::from(self.metrics.size) + s).clamp(8.0, 32.0);
-        self.metrics = Metrics::new(self.metrics.regular.family.clone(), size, window);
+        let size = step.map_or(self.base_size, |s| f32::from(self.metrics.size) + s);
+        let size = size.clamp(crate::settings::MIN_FONT_SIZE, crate::settings::MAX_FONT_SIZE);
+        self.set_font(self.metrics.regular.family.clone(), size, window);
+    }
+
+    pub fn set_font(&mut self, family: SharedString, size: f32, window: &mut Window) {
+        self.metrics = Metrics::new(family, size, window);
         self.panes.iter_mut().for_each(Pane::forget_paint);
         window.set_rem_size(gpui::px(scale::REM * self.zoom()));
         self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
@@ -341,7 +364,7 @@ impl TerminalView {
 
     /// How much bigger the terminal is than at the start, which the rest of the window follows.
     pub fn zoom(&self) -> f32 {
-        f32::from(self.metrics.size) / font_size()
+        f32::from(self.metrics.size) / self.base_size
     }
 
     fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
@@ -530,23 +553,30 @@ impl TerminalView {
         !self.folded.contains(agents::section_of(c, self.by_state)) || self.current().is_some_and(|id| c.has(id))
     }
 
+    pub fn popup_open(&self) -> bool {
+        self.picker.is_some() || self.task.is_some() || self.settings.is_some()
+    }
+
     pub fn save_settings(&self) {
-        if let Some(file) = settings_file() {
-            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-            let groups = if self.by_state { "state" } else { "done" };
-            let look = if self.color { "color" } else { "flat" };
-            let said = if self.replies_shown { "on" } else { "off" };
-            let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
-            folded.sort();
-            let mut text = format!("groups={groups}\nlook={look}\nsaid={said}\nfolded={}\n", folded.join(","));
-            if let Some(on) = self.updates {
-                text += &format!("updates={}\n", if on { "on" } else { "off" });
-            }
-            if let Some(v) = &self.skipped {
-                text += &format!("skipped={v}\n");
-            }
-            let _ = std::fs::write(file, text);
+        let groups = if self.by_state { "state" } else { "done" };
+        let look = if self.color { "color" } else { "flat" };
+        let said = if self.replies_shown { "on" } else { "off" };
+        let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
+        folded.sort();
+        let mut text = format!("groups={groups}\nlook={look}\nsaid={said}\nfolded={}\n", folded.join(","));
+        if let Some(on) = self.updates {
+            text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
+        if let Some(v) = &self.skipped {
+            text += &format!("skipped={v}\n");
+        }
+        if let Some(font) = &self.chosen_font {
+            text += &format!("font={font}\n");
+        }
+        if let Some(size) = self.chosen_size {
+            text += &format!("font_size={size}\n");
+        }
+        crate::settings::save(&text);
     }
 
     /// The diff the terminal you are in shows instead of its screen.
@@ -730,19 +760,6 @@ fn neighbour(columns: &[Vec<usize>], focused: usize, dir: Dir) -> Option<usize> 
             column.get(((middle * column.len() as f32 - 0.001).max(0.0) as usize).min(column.len().saturating_sub(1))).copied()
         }
     }
-}
-
-fn settings_file() -> Option<std::path::PathBuf> {
-    Some(nerdr_kjerne::datamappe()?.join("app-innstillinger"))
-}
-
-fn saved(key: &str) -> Option<String> {
-    let text = std::fs::read_to_string(settings_file()?).ok()?;
-    text.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('=').map(str::to_string))
-}
-
-pub fn font_size() -> f32 {
-    std::env::var("NERDR_FONT_SIZE").ok().and_then(|s| s.parse().ok()).filter(|s: &f32| *s >= 6.0).unwrap_or(13.0)
 }
 
 #[cfg(test)]
