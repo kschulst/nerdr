@@ -412,11 +412,9 @@ impl Entry<'_> {
 }
 
 impl<'a> Batch<'a> {
-    /// All of them when the batch is open, and folded those that wait for you.
+    /// Folded, their dots on the lead stand in for them, also for those that wait for you.
     fn under(&self, view: &TerminalView) -> Vec<&'a Card> {
-        let open = open(view, self);
-        let waits = |c: &&Card| matches!(c.merke, Some(Merke::Spør | Merke::Feil | Merke::Ulest));
-        self.cards.iter().copied().filter(|c| open || waits(c)).collect()
+        if open(view, self) { self.cards.clone() } else { Vec::new() }
     }
 }
 
@@ -625,8 +623,9 @@ fn card_rows(
     out
 }
 
-/// The lead with what folds the others on its card, or a heading of their own when the lead
-/// is idle or gone. Folded, those that wait for you stay out, so they still show.
+/// The lead with a dot for each of the others on its card, or a heading of their own when the
+/// lead is gone. Open, the dots are the rows under, and an opened batch has an arrow that
+/// folds it.
 fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Vec<AnyElement> {
     let open = open(view, b);
     let locked = view.open_batches.contains(&b.id);
@@ -636,15 +635,12 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(4.0))
+        .gap(px(3.0))
         .px(px(4.0))
+        .py(px(4.0))
         .rounded(px(4.0))
-        .text_size(px(11.0))
-        .text_color(if locked { l.bright } else { l.quiet })
         .cursor_pointer()
-        .hover(|s| s.bg(l.glass(0.08)).text_color(l.bright))
-        .child(div().text_size(px(9.0)).child(if open { "▾" } else { "▸" }))
-        .child(b.cards.len().to_string())
+        .hover(|s| s.bg(l.glass(0.08)))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, _: &MouseDownEvent, _, cx| {
@@ -653,8 +649,19 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
                 cx.notify();
             }),
         );
+    let fold = if !open {
+        Some(fold.children(b.cards.iter().map(|c| {
+            let d = div().size(px(5.0)).rounded_full();
+            match l.accent(c.merke) {
+                Some(color) => d.bg(color),
+                None => d.border(px(1.0)).border_color(l.quiet),
+            }
+        })))
+    } else {
+        locked.then(|| fold.text_size(px(9.0)).text_color(l.quiet).child("▾"))
+    };
     let mut out = match b.lead {
-        Some(lead) => card_rows(view, lead, Some(fold), false, hovered, l, now, cx),
+        Some(lead) => card_rows(view, lead, fold, false, hovered, l, now, cx),
         None => vec![
             div()
                 .flex()
@@ -666,13 +673,13 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(l.dim)
                 .child(line(b.name.clone()).flex_1())
-                .child(fold.font_weight(FontWeight::NORMAL))
+                .children(fold)
                 .into_any_element(),
         ],
     };
     let under = b.under(view);
     if !under.is_empty() {
-        let rows = div().flex().flex_col().gap(px(2.0)).ml(px(14.0)).border_l_1().border_color(l.glass(0.12));
+        let rows = div().flex().flex_col().gap(px(2.0)).ml(px(18.0));
         out.push(rows.children(under.into_iter().flat_map(|c| card_rows(view, c, None, true, hovered, l, now, cx))).into_any_element());
     }
     out
@@ -917,6 +924,7 @@ fn row_view(
         c.said.as_ref().map(|s| own_row(line(s.clone()).text_size(px(12.0)).line_height(px(17.0)).text_color(l.quiet)).pl(px(indent)))
     };
     if c.listed_idle || one_line {
+        let (row, title) = if one_line { (row.py(px(5.0)), title.text_size(px(12.5))) } else { (row, title) };
         let top = div()
             .flex()
             .items_center()
