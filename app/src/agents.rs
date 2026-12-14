@@ -127,7 +127,7 @@ impl Card {
 /// The exited terminals, and cards for the running ones: active first and idle under, the
 /// last changed on top, as in the TUI. The current one and its batch keep their place
 /// (`pins`) so they do not move while you work in them.
-pub fn from_list(list: ListResult, current: Option<&str>, pins: &mut Pins) -> (Vec<Terminal>, Vec<Card>) {
+pub fn from_list(list: ListResult, current: Option<&str>, batches: bool, pins: &mut Pins) -> (Vec<Terminal>, Vec<Card>) {
     let mut all: Vec<Terminal> = list.terminals.iter().map(|t| terminaler::fra_kjernen(t, &list.sessions)).collect();
     let session = |t: &Terminal| t.sesjon.trim_start_matches('s').parse::<u64>().unwrap_or(u64::MAX);
     all.sort_by_key(|t| (session(t), terminaler::nummer(&t.id)));
@@ -136,6 +136,7 @@ pub fn from_list(list: ListResult, current: Option<&str>, pins: &mut Pins) -> (V
         .into_iter()
         .map(|(t, shells)| Card {
             shells: shells.into_iter().map(|s| Shell { id: s.id.clone(), program: s.fanenavn().to_string() }).collect(),
+            parent: t.forelder.clone().filter(|_| batches),
             ..card(t, current == Some(t.id.as_str()))
         })
         .collect();

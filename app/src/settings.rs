@@ -106,15 +106,16 @@ enum Row {
     Color,
     Replies,
     Groups,
+    Batches,
     Updates,
 }
 
-const ROWS: [Row; 6] = [Row::Font, Row::Size, Row::Color, Row::Replies, Row::Groups, Row::Updates];
+const ROWS: [Row; 7] = [Row::Font, Row::Size, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates];
 
 /// In the order of `ROWS`, so moving up and down goes from one to the next.
 const SECTIONS: [(&str, &[Row]); 3] = [
     ("Skrift", &[Row::Font, Row::Size]),
-    ("Visning", &[Row::Color, Row::Replies, Row::Groups]),
+    ("Visning", &[Row::Color, Row::Replies, Row::Groups, Row::Batches]),
     ("Oppdateringer", &[Row::Updates]),
 ];
 
@@ -176,6 +177,7 @@ impl TerminalView {
             Row::Color => self.toggle_color(),
             Row::Replies => self.toggle_replies(),
             Row::Groups => self.toggle_groups(),
+            Row::Batches => self.toggle_batches(),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
         }
     }
@@ -188,6 +190,7 @@ impl TerminalView {
             Row::Color => on(self.color),
             Row::Replies => on(self.replies_shown),
             Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
+            Row::Batches => on(self.batches),
             Row::Updates => on(self.updates == Some(true)),
         }
     }
@@ -200,6 +203,7 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
         Row::Color => ("Farger", Some("⌘G")),
         Row::Replies => ("Siste melding", Some("⌘I")),
         Row::Groups => ("Grupper", None),
+        Row::Batches => ("Kull", None),
         Row::Updates => ("Se etter oppdateringer", None),
     }
 }

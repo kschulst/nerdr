@@ -130,6 +130,8 @@ pub struct TerminalView {
     diff_asked: Option<std::collections::HashMap<String, u64>>,
     /// Batches you opened, which stay open when you are not in them.
     pub open_batches: HashSet<String>,
+    /// Those a Claude started stand as a batch under it.
+    pub batches: bool,
     pub update: Option<crate::update::Update>,
     /// Whether to ask GitHub for new releases, and nothing until you have answered.
     pub updates: Option<bool>,
@@ -209,6 +211,7 @@ impl TerminalView {
             queued_comments: Default::default(),
             diff_asked: None,
             open_batches: HashSet::new(),
+            batches: saved.get("batches") == Some("on"),
             update: None,
             updates: saved.get("updates").map(|v| v == "on"),
             skipped: saved.get("skipped").map(str::to_string),
@@ -550,6 +553,12 @@ impl TerminalView {
         self.save_settings();
     }
 
+    pub fn toggle_batches(&mut self) {
+        self.batches = !self.batches;
+        self.save_settings();
+        self.refresh_list();
+    }
+
     pub fn toggle_batch(&mut self, id: &str) {
         if !self.open_batches.remove(id) {
             self.open_batches.insert(id.to_string());
@@ -564,9 +573,10 @@ impl TerminalView {
         let groups = if self.by_state { "state" } else { "done" };
         let look = if self.color { "color" } else { "flat" };
         let said = if self.replies_shown { "on" } else { "off" };
+        let batches = if self.batches { "on" } else { "off" };
         let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
         folded.sort();
-        let mut text = format!("groups={groups}\nlook={look}\nsaid={said}\nfolded={}\n", folded.join(","));
+        let mut text = format!("groups={groups}\nlook={look}\nsaid={said}\nbatches={batches}\nfolded={}\n", folded.join(","));
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }

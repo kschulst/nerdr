@@ -46,7 +46,7 @@ impl TerminalView {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
                             let current = self.current().map(str::to_string);
-                            let (exited, running) = agents::from_list(list, current.as_deref(), &mut self.pins);
+                            let (exited, running) = agents::from_list(list, current.as_deref(), self.batches, &mut self.pins);
                             for t in exited.into_iter().filter(|t| t.fra_nerdr) {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
                             }
