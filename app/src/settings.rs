@@ -99,7 +99,7 @@ pub struct Panel {
     row: usize,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Row {
     Font,
     Size,
@@ -110,6 +110,13 @@ enum Row {
 }
 
 const ROWS: [Row; 6] = [Row::Font, Row::Size, Row::Color, Row::Replies, Row::Groups, Row::Updates];
+
+/// In the order of `ROWS`, so moving up and down goes from one to the next.
+const SECTIONS: [(&str, &[Row]); 3] = [
+    ("Skrift", &[Row::Font, Row::Size]),
+    ("Visning", &[Row::Color, Row::Replies, Row::Groups]),
+    ("Oppdateringer", &[Row::Updates]),
+];
 
 impl TerminalView {
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
@@ -197,11 +204,44 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
     }
 }
 
+fn index(row: Row) -> usize {
+    ROWS.iter().position(|&r| r == row).unwrap_or(0)
+}
+
+/// The sections on the left, and the settings of the one with the selected row on the right.
 pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let l = Look::new(theme);
-    let rows = ROWS.iter().enumerate().map(|(i, &row)| {
+    let current = ROWS[panel.row];
+    let section = SECTIONS.iter().position(|(_, rows)| rows.contains(&current)).unwrap_or(0);
+    let sections = SECTIONS.iter().enumerate().map(|(s, (name, rows))| {
+        let first = index(rows[0]);
+        div()
+            .mx(px(6.0))
+            .px(px(10.0))
+            .py(px(7.0))
+            .rounded(px(8.0))
+            .cursor_pointer()
+            .when(s == section, |d| d.bg(l.selected))
+            .when(s != section, |d| d.text_color(l.dim))
+            .child(*name)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+                    if let Some(p) = &mut v.settings {
+                        p.row = first;
+                    }
+                    cx.notify();
+                }),
+            )
+    });
+    let side = div().flex().flex_col().w(px(170.0)).py(px(8.0)).border_r_1().border_color(l.line).children(sections);
+    let (name, rows) = SECTIONS[section];
+    let rows = rows.iter().map(|&row| {
+        let i = index(row);
         let (name, key) = label(row);
+        let value = div().child(view.value(row));
+        let value = if row == Row::Font { value.font_family(view.metrics.regular.family.clone()) } else { value };
         div()
             .flex()
             .items_center()
@@ -216,7 +256,7 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
             .children(key.map(|k| div().text_size(px(11.5)).text_color(l.ghost).child(k)))
             .child(div().flex_1())
             .child(div().text_color(l.ghost).child("‹"))
-            .child(div().child(view.value(row)))
+            .child(value)
             .child(div().text_color(l.ghost).child("›"))
             .on_mouse_down(
                 MouseButton::Left,
@@ -229,11 +269,18 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
                 }),
             )
     });
+    let main = div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .py(px(8.0))
+        .child(div().px(px(16.0)).pt(px(4.0)).pb(px(8.0)).text_size(px(16.0)).child(name))
+        .children(rows);
     let path = file().map(|f| home_as_tilde(&f)).unwrap_or_default();
     let hints = vec![l.hint(&["↑", "↓"], "Velg", false), l.hint(&["←", "→"], "Endre", true), l.hint(&["esc"], "Lukk", false)];
     let panel = l
         .panel(theme)
-        .child(div().flex().flex_col().py(px(6.0)).children(rows))
+        .child(div().flex().min_h(px(230.0)).child(side).child(main))
         .child(l.meta(div().child(path), hints));
     popup::overlay(theme, panel, |v| v.settings = None, cx)
 }
