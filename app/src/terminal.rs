@@ -18,11 +18,13 @@ use crate::shell_env;
 use crate::topbar;
 use crate::theme::{NERDR, Theme, mix};
 
+mod history;
 mod input;
 mod messages;
 mod paint;
 mod pane;
 mod render;
+mod selection;
 
 pub use paint::{Frame, Metrics};
 use paint::display;
@@ -379,7 +381,14 @@ impl TerminalView {
     fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
         self.panes.iter().enumerate().find_map(|(i, pane)| {
             let (col, row) = pane.cell_under(&self.metrics, p)?;
-            links::at(&pane.screen.rows, col, row).map(|l| (i, l))
+            let link = match pane.scroll {
+                0 => links::at(&pane.screen.rows, col, row),
+                _ => {
+                    let rows: Vec<_> = pane.shown().map(|l| pane.line(l).cloned().unwrap_or_default()).collect();
+                    links::at(&rows, col, row)
+                }
+            };
+            link.map(|l| (i, l))
         })
     }
 

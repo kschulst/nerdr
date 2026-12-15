@@ -110,6 +110,14 @@ impl Render for TerminalView {
                 }
             }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
+                if let Some(i) = v.panes.iter().position(|p| p.selecting) {
+                    match e.pressed_button {
+                        Some(MouseButton::Left) => v.drag_selection(i, e.position),
+                        _ => v.end_selection(i),
+                    }
+                    cx.notify();
+                    return;
+                }
                 if !v.resizing && !v.splitting {
                     return;
                 }
@@ -124,6 +132,10 @@ impl Render for TerminalView {
                 cx.notify();
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _: &MouseUpEvent, _, cx| {
+                if let Some(i) = v.panes.iter().position(|p| p.selecting) {
+                    v.end_selection(i);
+                    cx.notify();
+                }
                 let was = v.dragging.take().is_some();
                 if std::mem::take(&mut v.resizing) | std::mem::take(&mut v.splitting) | was {
                     cx.notify();
@@ -221,21 +233,37 @@ impl TerminalView {
                     cx.open_url(&link.url);
                     return;
                 }
-                v.mouse(i, MouseAction::Press, Some(e.button), e.position, &e.modifiers);
+                for pane in &mut v.panes {
+                    pane.selection = None;
+                }
+                if v.to_program(i, &e.modifiers) {
+                    v.mouse(i, MouseAction::Press, Some(e.button), e.position, &e.modifiers);
+                } else {
+                    v.select(i, e.position, e.click_count);
+                }
                 cx.notify();
             }))
+            // The selection is dragged and let go in the whole window, so it is in `render`.
             .on_mouse_up(MouseButton::Left, cx.listener(move |v, e: &MouseUpEvent, _, _| {
-                v.mouse(i, MouseAction::Release, Some(e.button), e.position, &e.modifiers);
+                if !v.panes.get(i).is_some_and(|p| p.selecting) {
+                    v.mouse(i, MouseAction::Release, Some(e.button), e.position, &e.modifiers);
+                }
             }))
             .on_mouse_move(cx.listener(move |v, e: &MouseMoveEvent, _, cx| {
                 if e.modifiers.platform || v.link.is_some() {
                     cx.notify();
                 }
-                if e.pressed_button.is_some() && !v.splitting && v.dragging.is_none() {
+                if e.pressed_button.is_none() || v.splitting || v.dragging.is_some() {
+                    return;
+                }
+                if !v.panes.get(i).is_some_and(|p| p.selecting) {
                     v.mouse(i, MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
                 }
             }))
-            .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, _| v.scroll(i, e)))
+            .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, cx| {
+                v.scroll(i, e);
+                cx.notify();
+            }))
             .child(TerminalElement::new(cx.entity(), self.focus.clone(), i))
     }
 

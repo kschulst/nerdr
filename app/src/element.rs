@@ -96,6 +96,9 @@ impl Element for TerminalElement {
                     window.paint_quad(fill(Bounds::from_corners(point(x(from), y(r)), point(x(to), y(r + 1))), color));
                 }
             }
+            for &(r, from, to) in &frame.selection {
+                window.paint_quad(fill(Bounds::from_corners(point(x(from), y(r)), point(x(to), y(r + 1))), frame.selection_color));
+            }
             let light = px((scale.max(1.0)).round() / scale).max(px(1.0));
             for (r, row) in frame.rows.iter().enumerate() {
                 for &(col, glyph, color) in &row.glyphs {

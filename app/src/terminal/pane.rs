@@ -4,11 +4,15 @@ use std::rc::Rc;
 
 use gpui::{Bounds, Pixels, Point};
 use nerdr_core_protocol::display::Rgb;
-use nerdr_core_protocol::screen::{Screen, ScreenParams};
+use std::collections::HashMap;
+
+use nerdr_core_protocol::screen::{Row, Screen, ScreenParams};
 
 use crate::theme::Theme;
 
+use super::history::History;
 use super::paint::{Metrics, RowPaint};
+use super::selection::{self, Selection};
 
 pub struct Pane {
     pub id: String,
@@ -25,6 +29,16 @@ pub struct Pane {
     pub since: std::time::Instant,
     /// The read label has been sent for this visit; leaving sends it again.
     pub seen_sent: bool,
+    pub history: History,
+    /// By line number, as history rows never change.
+    pub history_cache: HashMap<i64, Rc<RowPaint>>,
+    /// Rows scrolled up from the bottom.
+    pub scroll: u32,
+    /// What a trackpad has moved short of a whole row.
+    pub wheel: f32,
+    pub selection: Option<Selection>,
+    /// The mouse button that made the selection is still down.
+    pub selecting: bool,
 }
 
 /// The part of a card another card is dropped on.
@@ -60,16 +74,40 @@ impl Pane {
             stacked: false,
             since: std::time::Instant::now(),
             seen_sent: false,
+            history: History::default(),
+            history_cache: HashMap::new(),
+            scroll: 0,
+            wheel: 0.0,
+            selection: None,
+            selecting: false,
         }
     }
 
+    /// Line numbers hold until the core numbers again, after a resize or `CSI 3J`. New output
+    /// pushes the screen down in the numbers, so a view scrolled up is scrolled as much and
+    /// stays on the same text.
     pub fn apply(&mut self, update: ScreenParams) {
+        let (top, cols) = (self.screen.top, self.screen.cols);
+        self.paint(update);
+        if (cols != 0 && self.screen.cols != cols) || self.screen.top < top {
+            self.history = History::default();
+            self.history_cache.clear();
+            self.scroll = 0;
+            self.selection = None;
+        } else if self.scroll > 0 {
+            let grown = u32::try_from(self.screen.top - top).unwrap_or(u32::MAX);
+            self.scroll = self.scroll.saturating_add(grown).min(self.max_scroll());
+        }
+    }
+
+    fn paint(&mut self, update: ScreenParams) {
         let redo_all = update.full
             || update.colors.is_some()
             || update.cols != self.screen.cols
             || update.modes.is_some_and(|m| m.reverse_video != self.screen.modes.reverse_video);
         if redo_all {
             self.cache.clear();
+            self.history_cache.clear();
         } else {
             for line in &update.lines {
                 if let Some(slot) = self.cache.get_mut(line.y as usize) {
@@ -82,6 +120,7 @@ impl Pane {
     }
 
     pub fn forget_paint(&mut self) {
+        self.history_cache.clear();
         self.cache.clear();
         self.cache.resize(self.screen.rows.len(), None);
     }
@@ -95,6 +134,47 @@ impl Pane {
         let (x, y) = metrics.cells_at(p - self.bounds.origin);
         let inside = x >= 0.0 && y >= 0.0 && x < f32::from(self.screen.cols) && y < self.screen.rows.len() as f32;
         inside.then_some((x as usize, y as usize))
+    }
+
+    pub fn max_scroll(&self) -> u32 {
+        u32::try_from(self.screen.top.saturating_sub(self.history.start)).unwrap_or(u32::MAX)
+    }
+
+    /// The number of the row at the top of the view.
+    pub fn top_line(&self) -> i64 {
+        self.screen.top as i64 - i64::from(self.scroll)
+    }
+
+    /// The row with this number, from the screen or from history.
+    pub fn line(&self, line: i64) -> Option<&Row> {
+        match usize::try_from(line - self.screen.top as i64) {
+            Ok(i) => self.screen.rows.get(i),
+            Err(_) => self.history.row(line),
+        }
+    }
+
+    /// The rows in view, top first.
+    pub fn shown(&self) -> std::ops::Range<i64> {
+        let top = self.top_line();
+        top..top + self.screen.rows.len() as i64
+    }
+
+    /// The line and column under `p`, the nearest for a point outside the view.
+    pub fn point_at(&self, metrics: &Metrics, p: Point<Pixels>) -> selection::Point {
+        let (col, row) = self.cell_at(metrics, p);
+        (self.top_line() + i64::from(row), col)
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        let text = self.selection.as_ref()?.text(|l| self.line(l), self.screen.cols);
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Back to the bottom, as when you type.
+    pub fn follow(&mut self) {
+        self.scroll = 0;
+        self.selection = None;
+        self.selecting = false;
     }
 
     /// The nearest cell, also for a point outside the screen, as a drag can go there.

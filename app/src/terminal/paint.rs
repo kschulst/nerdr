@@ -14,6 +14,7 @@ use crate::theme::{Theme, hsla};
 
 use super::TerminalView;
 use super::pane::Pane;
+use super::selection;
 
 pub struct Metrics {
     pub regular: Font,
@@ -65,6 +66,7 @@ impl Metrics {
 
 /// One row, shaped and with its colors looked up. Rebuilt only when the core says the row
 /// changed, or when colors or size change.
+#[derive(Default)]
 pub struct RowPaint {
     pub backgrounds: Vec<(usize, usize, gpui::Hsla)>,
     pub texts: Vec<(usize, ShapedLine)>,
@@ -87,6 +89,9 @@ pub struct Frame {
     /// Row, first and last column of each part of the link under the mouse.
     pub link: Vec<(usize, usize, usize)>,
     pub link_color: gpui::Hsla,
+    /// Row, first and last column of what is selected on each row.
+    pub selection: Vec<(usize, usize, usize)>,
+    pub selection_color: gpui::Hsla,
     pub focused: bool,
 }
 
@@ -171,12 +176,45 @@ impl TerminalView {
                 pane.cache[y] = Some(Rc::new(paint));
             }
         }
-        let rows = pane.cache.iter().map(|r| r.clone().expect("built above")).collect();
+        let scroll = pane.scroll as usize;
+        let mut rows: Vec<Rc<RowPaint>> = Vec::with_capacity(pane.cache.len());
+        for line in pane.shown().filter(|&l| l < pane.screen.top as i64) {
+            let paint = match (pane.history_cache.get(&line), pane.history.row(line)) {
+                (Some(paint), _) => paint.clone(),
+                (None, Some(row)) => {
+                    let paint = Rc::new(self.row_paint(&pane.screen, row, window));
+                    pane.history_cache.insert(line, paint.clone());
+                    paint
+                }
+                // Not fetched yet.
+                (None, None) => Rc::new(RowPaint::default()),
+            };
+            rows.push(paint);
+        }
+        let below = pane.cache.len().saturating_sub(scroll);
+        rows.extend(pane.cache[..below].iter().map(|r| r.clone().expect("built above")));
+        if pane.history_cache.len() > 4 * pane.cache.len().max(100) {
+            let shown = pane.shown();
+            pane.history_cache.retain(|line, _| shown.contains(line));
+        }
+
+        let selection = pane.selection.as_ref().map_or_else(Vec::new, |s| {
+            let width = pane.screen.cols;
+            pane.shown()
+                .enumerate()
+                .filter_map(|(y, line)| {
+                    let cols = s.columns(line, width)?;
+                    let to = cols.end.min(pane.line(line).map_or(0, selection::content));
+                    (cols.start < to).then_some((y, cols.start as usize, to as usize))
+                })
+                .collect()
+        });
 
         let screen = &pane.screen;
         let c = screen.cursor;
-        let cursor = (c.visible && pane.attached).then(|| {
-            let at = Point { x: c.x as f32, y: c.y as f32 };
+        let cursor_row = c.y as usize + scroll;
+        let cursor = (c.visible && pane.attached && cursor_row < screen.rows.len()).then(|| {
+            let at = Point { x: c.x as f32, y: cursor_row as f32 };
             let under = screen
                 .rows
                 .get(c.y as usize)
@@ -202,6 +240,8 @@ impl TerminalView {
             focused,
             link,
             link_color: hsla(self.theme.accent),
+            selection,
+            selection_color: gpui::Hsla { a: 0.28, ..hsla(self.theme.foreground) },
         };
         self.panes[i] = pane;
         frame
@@ -230,6 +270,8 @@ impl Frame {
             focused: false,
             link: Vec::new(),
             link_color: background,
+            selection: Vec::new(),
+            selection_color: background,
         }
     }
 }

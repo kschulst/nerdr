@@ -38,6 +38,9 @@ const SECTIONS: [(&str, &[Keys]); 5] = [
             (&["⌘", "I"], "Det Claude sa sist, under tittelen på kortet"),
             (&["⌘", ","], "Innstillinger"),
             (&["⌘", "klikk"], "Åpner lenken under musa, som er understreket når ⌘ holdes"),
+            (&["dra"], "Markerer tekst. Dobbeltklikk tar ordet og trippelklikk linja. Med ⇧ også når programmet bruker musa"),
+            (&["⌘", "C"], "Kopierer det som er markert"),
+            (&["hjul"], "Ruller i historikken. Det du skriver, tar deg ned igjen"),
         ],
     ),
     (
