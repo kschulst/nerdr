@@ -1,36 +1,38 @@
 ---
 name: nerdr
-description: Les og styr de andre Claude-ene i nerdr. Bruk når brukeren viser til en annen sesjon eller Claude, som «spør den i awl-monorepo», «hva holder de andre på med», «la en annen Claude reviewe dette» eller «start 10 sesjoner som …».
-allowed-tools: Bash(nerdr:*), Bash(nerdr-core read:*), Bash(nerdr-core send:*), Bash(nerdr-core wait:*), Bash(echo $NERDR_CORE_TERMINAL)
+description: Les og styr de andre Claude-ene i nerdr. Bruk når brukeren viser til en annen sesjon eller Claude, som «spør den i awl-monorepo», «hva holder de andre på med», «la en annen Claude reviewe dette» eller «start 10 sesjoner som …», og når brukeren vil se diffen eller reviewe en PR i nerdr, som «vis diffen i nerdr» eller «la meg reviewe PR-en i jetdiff».
+allowed-tools: Bash(nerdr:*), Bash(nerdr-core read:*), Bash(nerdr-core send:*), Bash(nerdr-core wait:*), Bash(nerdr-core ls:*), Bash(printenv NERDR_CORE_TERMINAL)
 ---
 
-Du er terminal !`echo $NERDR_CORE_TERMINAL`. Claude-ene i nerdr:
+Du er terminal !`printenv NERDR_CORE_TERMINAL`. Claude-ene i kjernen:
 
 !`nerdr liste`
 
-- **Lese:** `nerdr liste --json` gir `tilstand`, `mappe` og `samtale`.
-  `nerdr-core read <id> --lines 200` gir skjermen. Hele samtalen ligger i
+Står det panes som `%4` over, er `nerdr` i PATH en gammel versjon for tmux.
+Si fra til brukeren, og bruk ikke tmux.
+
+- **Lese:** `nerdr liste --json` gir `tilstand`, `mappe`, `samtale` og
+  `terminal`. `forelder` er terminalen til Claude-en som startet den med
+  `nerdr ny`, så de med din terminal der er de du har startet.
+  `nerdr-core read <terminal> --lines 200` gir skjermen. Hele samtalen ligger i
   `~/.claude/projects/<mappe med / og . byttet til ->/<samtale>.jsonl`, og
   svaret står sist.
-- **Sende:** `nerdr-core send <id> "<tekst>" --enter`. Teksten limes inn som
-  den er, så den kan ha flere linjer. Uten `--enter` blir teksten stående i
-  feltet til brukeren leser den og sender selv.
+- **Sende:** `nerdr-core send <terminal> "<tekst>" --enter`. Skriv på én linje,
+  for et linjeskift sender meldingen.
 - **Starte:** `nerdr ny <mappe> --json --navn "<kort navn>" -- "<oppgaven>"`
-  gir terminalen (`terminal`), med navnet på sesjonen (`sesjon`) og i
-  agentlista, og oppgaven som første melding. `nerdr ny --fortsett <id>` fortsetter en samtale fra
-  `nerdr samtaler`.
-- **Vente på svar:** `nerdr-core wait <id> --status idle,done --since-input
-  --timeout 900` rett etter `send`. Den skriver tilstanden den kom til, og
-  feiler med en melding hvis tiden går ut eller Claude-en avslutter. Les så
-  svaret. Bruk
-  `--status idle` uten `--since-input` for en Claude som nettopp er startet.
-
-`<id>` er `terminal` fra `nerdr liste --json`, som `t3`.
+  gir terminalen, med navnet i agentlista og oppgaven som første melding. Den
+  får deg som `forelder`, og i nerdr-app står den under deg når kull er slått
+  på. `nerdr ny --fortsett <id>` fortsetter en samtale fra `nerdr samtaler`.
+- **Diff:** `nerdr diff`, `nerdr diff <mappe>` eller `nerdr diff <lenke til en PR>`
+  viser diffen i nerdr-app i terminalen din, og kommentarene brukeren skriver
+  der, kommer til deg som meldinger. Bruk den når brukeren vil se over
+  endringene eller reviewe en PR sammen med deg.
+- **Vente på svar:** `nerdr-core wait <terminal> --status idle --since-input --timeout 600`,
+  og les så svaret.
 
 Den andre Claude-en vet bare det du skriver til den, så ta med konteksten den
 trenger, og be den avslutte med et sammendrag. Skal flere endre filer i samme
 repo, be hver jobbe i et eget worktree.
 
-Send ikke til en Claude når `tilstand` er `venter`, for da blir teksten svaret
-på spørsmålet. Brukeren bytter selv til den og svarer. Skriv aldri til din
-egen terminal, og spør brukeren før du stopper en terminal.
+Send ikke til en Claude som `spør`, for da blir teksten svaret på spørsmålet.
+Skriv aldri til din egen terminal, og spør brukeren før du stopper en.

@@ -47,6 +47,8 @@ De som er ferdige og som du har sett, står nederst.
 | `Cmd+1`–`9` | kort nummer 1–9 |
 | `Cmd+H` `J` `K` `L` eller `Cmd+piler` | terminalen ved siden av. Lengst til venstre går du inn i lista, der `↑` `↓` går mellom agentene så lenge du holder `Cmd` |
 | `Cmd+S` | skjul eller vis lista |
+| `Cmd+,` | innstillinger |
+| `Cmd+?` | alle taster |
 | `Cmd+pluss` `Cmd+minus` `Cmd+0` | større, mindre eller vanlig skrift |
 | `Cmd+Q` | avslutt, Claude-ene kjører videre |
 
@@ -66,6 +68,14 @@ Krysset på et kort stopper Claude-en med en gang, uten å spørre.
 i terminalfanen. TUI-et vedlikeholdes, men nye funksjoner kommer bare i appen.
 `nerdr` har også kommandoer for script og agenter, som
 `nerdr liste --json`. Alt står i [docs/terminal.md](docs/terminal.md).
+
+## Claude-er som styrer Claude-er
+
+Skillen i [skill/nerdr](skill/nerdr/SKILL.md) lærer en Claude å bruke disse
+kommandoene: lese hva de andre holder på med, sende dem meldinger, starte nye
+med `nerdr ny` og vise deg diffen med `nerdr diff`. En Claude den starter, står
+under den i lista når kull er slått på i innstillingene. Skillen installeres ikke.
+Kopier `skill/nerdr` til `~/.claude/skills/`, så finner Claude Code den.
 
 ## Avinstaller
 
