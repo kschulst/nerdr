@@ -27,6 +27,8 @@ impl TerminalView {
                 "v" if self.diff().is_none() => self.paste(cx),
                 "q" => cx.quit(),
                 "," => self.toggle_settings(cx),
+                "?" => self.toggle_help(),
+                "/" if k.modifiers.shift => self.toggle_help(),
                 // With Shift as in Ghostty.
                 "enter" => self.toggle_zoom(),
                 "w" => self.close_focused(),
@@ -36,6 +38,12 @@ impl TerminalView {
                     None => self.command_key(key, window, cx),
                 },
             }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.help.is_some() {
+            self.help_key(k);
             cx.stop_propagation();
             cx.notify();
             return;

@@ -90,6 +90,7 @@ pub struct TerminalView {
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub task: Option<crate::task::Task>,
     pub settings: Option<crate::settings::Panel>,
+    pub help: Option<crate::help::Help>,
     /// The monospaced fonts for the settings, empty while they are read.
     pub fonts: Option<Vec<SharedString>>,
     /// What the settings have saved, so a font from `NERDR_FONT` is not written to the file.
@@ -189,6 +190,7 @@ impl TerminalView {
             picker: None,
             task: None,
             settings: None,
+            help: None,
             fonts: None,
             chosen_font: saved.get("font").map(str::to_string),
             chosen_size: saved.get("font_size").and_then(|s| s.parse().ok()),
@@ -343,6 +345,7 @@ impl TerminalView {
         }));
         self.task = None;
         self.settings = None;
+        self.help = None;
         self.picker = Some(velger);
     }
 
@@ -566,7 +569,7 @@ impl TerminalView {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker.is_some() || self.task.is_some() || self.settings.is_some()
+        self.picker.is_some() || self.task.is_some() || self.settings.is_some() || self.help.is_some()
     }
 
     pub fn save_settings(&self) {

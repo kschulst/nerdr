@@ -4,6 +4,7 @@ mod diff;
 mod element;
 mod glyphs;
 mod grid;
+mod help;
 mod keys;
 mod links;
 mod picker;
