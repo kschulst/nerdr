@@ -106,6 +106,14 @@ impl Card {
         self.merke == Some(Merke::Jobber)
     }
 
+    /// What `nerdr diff` asked for, or else the folder the terminal is in.
+    pub fn diff_source(&self) -> crate::diff::Source {
+        match &self.diff {
+            Some(d) => crate::diff::Source { folder: d.mappe.clone(), pr: d.pr.clone() },
+            None => crate::diff::Source { folder: self.folder.clone(), pr: None },
+        }
+    }
+
     pub fn place(&self) -> Place {
         Place { idle: self.idle, since: self.since }
     }
