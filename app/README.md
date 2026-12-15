@@ -55,7 +55,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | I lista: Cmd+↑ ↓ eller Cmd+J K | raden over eller under, som vinduet viser med en gang. Du er i lista så lenge Cmd holdes, og slipper du, er tastene i kortet igjen |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
-| Cmd+? | taster, delt i sesjoner, kort og lista, visning og diff |
+| Cmd+? | taster, delt i sesjoner, agentlista, visning, diff og for agenter |
 | Cmd+, | innstillinger: skrift, skriftstørrelse, farger, siste melding, gruppering og oppdateringer |
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 

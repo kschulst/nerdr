@@ -21,7 +21,7 @@ const SECTIONS: [(&str, &[Keys]); 5] = [
         ],
     ),
     (
-        "Kort og lista",
+        "Agentlista",
         &[
             (&["⌘", "H", "J", "K", "L"], "Kortet til venstre, under, over eller til høyre, også med piltastene"),
             (&["⌘", "⏎"], "Bare kortet med tastene, eller alle igjen"),
@@ -50,7 +50,7 @@ const SECTIONS: [(&str, &[Keys]); 5] = [
         ],
     ),
     (
-        "Claude-ene",
+        "For agenter",
         &[
             (&["/nerdr"], "Skillen som lar en Claude lese, starte og snakke med de andre. Kopier skill/nerdr fra github.com/nicolayro/nerdr til ~/.claude/skills/"),
             (&["nerdr ny"], "Starter en Claude fra en annen Claude, som står under den når kull er på"),
