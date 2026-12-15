@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui::{
@@ -31,6 +32,7 @@ pub struct Card {
     /// The group the card is listed in, which for the pinned card is the one it had
     /// when you went in.
     listed_idle: bool,
+    listed_since: u64,
     since: u64,
     project: String,
     branch: Option<String>,
@@ -42,6 +44,12 @@ pub struct Card {
     pub shells: Vec<Shell>,
     /// The first line of what the Claude last said, filled in by the view.
     pub said: Option<String>,
+    /// The terminal that started it with `nerdr ny`.
+    parent: Option<String>,
+    /// The card at the top of the ones that started it, or the terminal when that is gone.
+    /// The card at the top has its own id.
+    pub batch: Option<String>,
+    batch_place: Option<Place>,
 }
 
 pub struct Shell {
@@ -49,10 +57,43 @@ pub struct Shell {
     program: String,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     idle: bool,
     since: u64,
+}
+
+/// The places the card and the batch you are in had when you went in, so they do not move
+/// while you work there.
+#[derive(Default)]
+pub struct Pins {
+    card: Option<(String, Place)>,
+    batch: Option<(String, Place)>,
+}
+
+impl Pins {
+    /// Before being the current one counts as seen. Going between the agent and its shells,
+    /// or between those in a batch, keeps the place it had when you came.
+    pub fn enter(&mut self, cards: &[Card], c: &Card) {
+        if self.card.as_ref().is_none_or(|(id, _)| *id != c.id) {
+            self.card = Some((c.id.clone(), c.place()));
+        }
+        match &c.batch {
+            Some(b) if self.batch.as_ref().is_none_or(|(id, _)| id != b) => {
+                self.batch = Some((b.clone(), batch_place(cards, b, |c| c.place())));
+            }
+            Some(_) => {}
+            None => self.batch = None,
+        }
+    }
+}
+
+/// With the one that does most: active while one of them is, from when that last changed.
+fn batch_place(cards: &[Card], id: &str, place: impl Fn(&Card) -> Place) -> Place {
+    let members: Vec<Place> = cards.iter().filter(|c| c.batch.as_deref() == Some(id)).map(place).collect();
+    let idle = members.iter().all(|p| p.idle);
+    let since = members.iter().filter(|p| idle || !p.idle).map(|p| p.since).max().unwrap_or(0);
+    Place { idle, since }
 }
 
 impl Card {
@@ -84,9 +125,9 @@ impl Card {
 }
 
 /// The exited terminals, and cards for the running ones: active first and idle under, the
-/// last changed on top, as in the TUI. The current one keeps its place (`pinned`) so it
-/// does not move while you work in it.
-pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(String, Place)>) -> (Vec<Terminal>, Vec<Card>) {
+/// last changed on top, as in the TUI. The current one and its batch keep their place
+/// (`pins`) so they do not move while you work in them.
+pub fn from_list(list: ListResult, current: Option<&str>, batches: bool, pins: &mut Pins) -> (Vec<Terminal>, Vec<Card>) {
     let mut all: Vec<Terminal> = list.terminals.iter().map(|t| terminaler::fra_kjernen(t, &list.sessions)).collect();
     let session = |t: &Terminal| t.sesjon.trim_start_matches('s').parse::<u64>().unwrap_or(u64::MAX);
     all.sort_by_key(|t| (session(t), terminaler::nummer(&t.id)));
@@ -95,32 +136,71 @@ pub fn from_list(list: ListResult, current: Option<&str>, pinned: &mut Option<(S
         .into_iter()
         .map(|(t, shells)| Card {
             shells: shells.into_iter().map(|s| Shell { id: s.id.clone(), program: s.fanenavn().to_string() }).collect(),
+            parent: t.forelder.clone().filter(|_| batches),
             ..card(t, current == Some(t.id.as_str()))
         })
         .collect();
-    // Stable, so equal times keep the order above.
-    if let Some(c) = cards.iter().find(|c| current.is_some_and(|id| c.has(id)))
-        && pinned.as_ref().is_none_or(|(id, _)| *id != c.id)
-    {
-        *pinned = Some((c.id.clone(), c.place()));
+    place_cards(&mut cards, current, pins);
+    (exited, cards)
+}
+
+fn place_cards(cards: &mut [Card], current: Option<&str>, pins: &mut Pins) {
+    let batches: Vec<Option<String>> = cards.iter().map(|c| batch_of(cards, c)).collect();
+    let tops: HashSet<String> = batches.iter().flatten().cloned().collect();
+    for (c, b) in cards.iter_mut().zip(batches) {
+        c.batch = b.or_else(|| tops.contains(&c.id).then(|| c.id.clone()));
     }
-    let pinned = &*pinned;
-    let place = |c: &Card| match pinned {
+    match cards.iter().find(|c| current.is_some_and(|id| c.has(id))) {
+        Some(c) => pins.enter(cards, c),
+        None => pins.batch = None,
+    }
+    let place = |c: &Card| match &pins.card {
         Some((id, p)) if *id == c.id => *p,
         _ => c.place(),
     };
+    // Stable, so equal times keep the order above.
     cards.sort_by(|a, b| {
         let (a, b) = (place(a), place(b));
         a.idle.cmp(&b.idle).then(b.since.cmp(&a.since))
     });
-    for c in &mut cards {
-        c.listed_idle = place(c).idle;
+    for c in cards.iter_mut() {
+        let p = place(c);
+        (c.listed_idle, c.listed_since) = (p.idle, p.since);
         // You are looking at it, but it keeps its color while it keeps its place.
         if !c.listed_idle && c.merke == Some(Merke::Sett) && current == Some(c.id.as_str()) {
             c.merke = Some(Merke::Ulest);
         }
     }
-    (exited, cards)
+    let listed = |c: &Card| Place { idle: c.listed_idle, since: c.listed_since };
+    let places: Vec<Option<Place>> = cards
+        .iter()
+        .map(|c| {
+            let b = c.batch.as_deref()?;
+            Some(match &pins.batch {
+                Some((id, p)) if id == b => *p,
+                _ => batch_place(cards, b, listed),
+            })
+        })
+        .collect();
+    for (c, p) in cards.iter_mut().zip(places) {
+        c.batch_place = p;
+    }
+}
+
+/// Those a Claude started, and those they started in turn, are one batch under the first.
+fn batch_of(cards: &[Card], c: &Card) -> Option<String> {
+    let mut at = c.parent.clone()?;
+    for _ in 0..8 {
+        let Some(p) = cards.iter().find(|p| p.has(&at)) else { break };
+        if p.id == c.id {
+            return None;
+        }
+        match &p.parent {
+            Some(next) => at = next.clone(),
+            None => return Some(p.id.clone()),
+        }
+    }
+    Some(at)
 }
 
 /// Each Claude is an agent, and so is a session without one, on the first terminal that
@@ -156,6 +236,7 @@ fn card(t: &Terminal, current: bool) -> Card {
         merke,
         idle: merke.is_none_or(|m| m == Merke::Sett),
         listed_idle: false,
+        listed_since: 0,
         since: if claude.endret > 0 { claude.endret } else { t.startet },
         project: nerdr_kjerne::tekst::sted(t, repo.as_ref()),
         branch: repo.and_then(|r| r.branch),
@@ -165,6 +246,9 @@ fn card(t: &Terminal, current: bool) -> Card {
         diff: t.diff.clone(),
         shells: Vec::new(),
         said: None,
+        parent: t.forelder.clone(),
+        batch: None,
+        batch_place: None,
     }
 }
 
@@ -301,71 +385,183 @@ fn own_row(line: Div) -> Div {
     div().flex().child(line.flex_1())
 }
 
-/// The sections that have cards, with their key, title and cards in the order of the list.
-fn sections(view: &TerminalView) -> Vec<(&'static str, &'static str, Vec<&Card>)> {
-    let sections: &[(&'static str, &'static str)] = if view.by_state {
+/// A card of its own, or the Claudes another Claude started.
+pub enum Entry<'a> {
+    Card(&'a Card),
+    Batch(Batch<'a>),
+}
+
+pub struct Batch<'a> {
+    pub id: String,
+    /// The Claude that started them, as their heading while it is at work.
+    pub lead: Option<&'a Card>,
+    name: String,
+    pub cards: Vec<&'a Card>,
+}
+
+impl Entry<'_> {
+    fn cards(&self) -> Vec<&Card> {
+        match self {
+            Entry::Card(c) => vec![c],
+            Entry::Batch(b) => b.lead.into_iter().chain(b.cards.iter().copied()).collect(),
+        }
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.cards().iter().any(|c| c.has(id))
+    }
+}
+
+impl<'a> Batch<'a> {
+    /// Folded, their dots on the lead stand in for them, also for those that wait for you.
+    fn under(&self, view: &TerminalView) -> Vec<&'a Card> {
+        if open(view, self) { self.cards.clone() } else { Vec::new() }
+    }
+}
+
+/// The words the titles start with, as «Stegsjekk» for «Stegsjekk newCustomer».
+fn common_start(titles: &[&str]) -> Option<String> {
+    let mut words: Vec<&str> = titles.first()?.split_whitespace().collect();
+    for t in &titles[1..] {
+        let n = words.iter().zip(t.split_whitespace()).take_while(|(a, b)| **a == *b).count();
+        words.truncate(n);
+    }
+    let name = words.join(" ");
+    let name = name.trim_end_matches([':', '-', '–', '·']).trim();
+    (!name.is_empty() && titles.len() > 1).then(|| name.to_string())
+}
+
+/// The sections that have cards, with their key, title and entries in the order of the list.
+fn sections(view: &TerminalView) -> Vec<(&'static str, &'static str, Vec<Entry<'_>>)> {
+    arrange(&view.terminals, view.by_state)
+}
+
+/// The lead of a batch heads it in every state, so the batch keeps its shape while the lead
+/// comes and goes between working and idle.
+fn arrange(terminals: &[Card], by_state: bool) -> Vec<(&'static str, &'static str, Vec<Entry<'_>>)> {
+    let sections: &[(&'static str, &'static str)] = if by_state {
         &[(WAITING, "Venter"), (WORKING, "Jobber"), (IDLE, "Ledige")]
     } else {
         &[(ACTIVE, "Aktive"), (DONE, "Ferdige")]
     };
-    let mut out = Vec::new();
-    for &(key, title) in sections {
-        let mut members: Vec<&Card> = view.terminals.iter().filter(|c| section_of(c, view.by_state) == key).collect();
-        if members.is_empty() {
+    let mut placed = HashSet::new();
+    let mut all: Vec<(&'static str, u64, Entry)> = Vec::new();
+    for c in terminals {
+        let Some(id) = c.batch.as_deref() else {
+            all.push((section_of(c, by_state), c.listed_since, Entry::Card(c)));
+            continue;
+        };
+        if !placed.insert(id) {
             continue;
         }
+        let lead = terminals.iter().find(|c| c.id == id);
+        let mut cards: Vec<&Card> = terminals.iter().filter(|c| c.batch.as_deref() == Some(id) && c.id != id).collect();
+        cards.sort_by_key(|c| terminaler::nummer(&c.id));
+        let place = c.batch_place.unwrap_or(c.place());
+        let waits = lead.into_iter().chain(cards.iter().copied()).any(|m| section_of(m, true) == WAITING);
+        let key = match (by_state, place.idle) {
+            (false, false) => ACTIVE,
+            (false, true) => DONE,
+            (true, true) => IDLE,
+            (true, false) if waits => WAITING,
+            (true, false) => WORKING,
+        };
+        let titles: Vec<&str> = cards.iter().map(|c| c.title.as_str()).collect();
+        let name = common_start(&titles).unwrap_or_else(|| format!("Startet fra {id}"));
+        all.push((key, place.since, Entry::Batch(Batch { id: id.to_string(), lead, name, cards })));
+    }
+    let mut out = Vec::new();
+    for &(key, title) in sections {
+        let (mut mine, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|(k, _, _)| *k == key);
+        all = rest;
         // A new one goes in under the one you were about to click.
         if key == WAITING {
-            members.sort_by_key(|c| c.since);
+            mine.sort_by_key(|(_, since, _)| *since);
+        } else {
+            mine.sort_by_key(|(_, since, _)| std::cmp::Reverse(*since));
         }
-        out.push((key, title, members));
+        if !mine.is_empty() {
+            out.push((key, title, mine.into_iter().map(|(_, _, e)| e).collect()));
+        }
     }
     out
 }
 
-/// The cards with a row, top to bottom.
-pub fn listed(view: &TerminalView) -> Vec<&Card> {
-    sections(view).into_iter().flat_map(|(_, _, m)| m).filter(|c| view.shown(c)).collect()
+/// The one you are in stays when its section is folded, so folding does not hide where you are.
+fn shown(view: &TerminalView, key: &str, e: &Entry) -> bool {
+    !view.folded.contains(key) || view.current().is_some_and(|id| e.has(id))
 }
 
-/// The rows top to bottom, with the shells of the agent you are in.
+/// A batch opens while you are in it, as the shells of a card do, or when you have opened it.
+pub fn open(view: &TerminalView, b: &Batch) -> bool {
+    view.open_batches.contains(&b.id)
+        || view.current().is_some_and(|id| b.lead.is_some_and(|l| l.has(id)) || b.cards.iter().any(|c| c.has(id)))
+}
+
+/// The cards with a row, top to bottom.
+pub fn listed(view: &TerminalView) -> Vec<&Card> {
+    let mut out = Vec::new();
+    for (key, _, entries) in sections(view) {
+        for e in entries.iter().filter(|e| shown(view, key, e)) {
+            match e {
+                Entry::Card(c) => out.push(*c),
+                Entry::Batch(b) => {
+                    out.extend(b.lead);
+                    out.extend(b.under(view));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The rows top to bottom, with the shells of the agent you are in. A folded batch with
+/// nothing on show has the first of it, so the arrows can go in and open it.
 pub fn rows(view: &TerminalView) -> Vec<String> {
-    let rows = listed(view).into_iter().flat_map(|c| {
-        let shells = view.in_space(c).then_some(&c.shells).into_iter().flatten();
-        std::iter::once(c.id.clone()).chain(shells.map(|s| s.id.clone()))
-    });
-    rows.collect()
+    let mut out = Vec::new();
+    let mut add = |c: &Card| {
+        out.push(c.id.clone());
+        if view.in_space(c) {
+            out.extend(c.shells.iter().map(|s| s.id.clone()));
+        }
+    };
+    for (key, _, entries) in sections(view) {
+        for e in entries.iter().filter(|e| shown(view, key, e)) {
+            match e {
+                Entry::Card(c) => add(c),
+                Entry::Batch(b) => {
+                    if let Some(lead) = b.lead {
+                        add(lead);
+                    }
+                    let under = b.under(view);
+                    match under.first() {
+                        None if b.lead.is_none() => b.cards.first().into_iter().for_each(|c| add(c)),
+                        _ => under.into_iter().for_each(&mut add),
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view, window.scale_factor());
     let now = nerdr_kjerne::nå_ms();
-    let current = view.current();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
-    for (key, title, members) in sections(view) {
+    for (key, title, entries) in sections(view) {
         let folded = view.folded.contains(key);
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
-        let shown = |id: &str| match current {
-            Some(here) if here == id => Shown::Focused,
-            _ if view.showing(id) => Shown::Beside,
-            _ => Shown::No,
-        };
-        for c in members.iter().filter(|c| view.shown(c)) {
-            // Only the agent you are in shows its shells, and only the row with the keys has a
-            // surface, as in the rest of the list.
-            if view.in_space(c) && !c.shells.is_empty() {
-                let only = |id: &str| if shown(id) == Shown::Focused { Shown::Focused } else { Shown::No };
-                rows = rows.child(on_click(row_view(c, only(&c.id), false, hovered, &look, now, cx), &c.id, cx));
-                for sh in &c.shells {
-                    rows = rows.child(on_click(shell_row(sh, only(&sh.id), &look, cx), &sh.id, cx));
-                }
-            } else {
-                rows = rows.child(on_click(row_view(c, shown(&c.id), !c.shells.is_empty(), hovered, &look, now, cx), &c.id, cx));
-            }
+        let count: usize = entries.iter().map(|e| e.cards().len()).sum();
+        for e in entries.iter().filter(|e| shown(view, key, e)) {
+            rows = match e {
+                Entry::Card(c) => rows.children(card_rows(view, c, None, false, hovered, &look, now, cx)),
+                Entry::Batch(b) => rows.children(batch_rows(view, b, hovered, &look, now, cx)),
+            };
         }
         // Open, the rows show how many there are; folded, the count stands in for them.
-        let label = if folded { format!("{} {}", members.len(), title.to_lowercase()) } else { title.to_string() };
+        let label = if folded { format!("{count} {}", title.to_lowercase()) } else { title.to_string() };
         list = list.child(section(key, label, rows, hovered, &look, cx));
     }
     div()
@@ -395,6 +591,99 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                     }),
                 ),
         )
+}
+
+/// The card, and under it the shells of the agent you are in. Only the row with the keys has
+/// a surface, as in the rest of the list. `fold` is what folds the batch the card leads.
+#[allow(clippy::too_many_arguments)]
+fn card_rows(
+    view: &TerminalView,
+    c: &Card,
+    mut fold: Option<Stateful<Div>>,
+    one_line: bool,
+    hovered: bool,
+    look: &Look,
+    now: u64,
+    cx: &mut Context<TerminalView>,
+) -> Vec<AnyElement> {
+    let current = view.current();
+    let shown = |id: &str| match current {
+        Some(here) if here == id => Shown::Focused,
+        _ if view.showing(id) => Shown::Beside,
+        _ => Shown::No,
+    };
+    let in_space = view.in_space(c) && !c.shells.is_empty();
+    let only = |id: &str| if !in_space || shown(id) == Shown::Focused { shown(id) } else { Shown::No };
+    let row = row_view(c, only(&c.id), !in_space && !c.shells.is_empty(), one_line, fold.take(), hovered, look, now, cx);
+    let mut out = vec![on_click(row, &c.id, cx).into_any_element()];
+    if in_space {
+        for sh in &c.shells {
+            out.push(on_click(shell_row(sh, only(&sh.id), look, cx), &sh.id, cx).into_any_element());
+        }
+    }
+    out
+}
+
+/// The lead with a dot for each of the others on its card, or a heading of their own when the
+/// lead is gone. Open, the dots are the rows under, and an opened batch has an arrow that
+/// folds it.
+fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Vec<AnyElement> {
+    let open = open(view, b);
+    let locked = view.open_batches.contains(&b.id);
+    let id = b.id.clone();
+    let fold = div()
+        .id(SharedString::from(format!("batch-{}", b.id)))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(3.0))
+        .px(px(4.0))
+        .py(px(4.0))
+        .rounded(px(4.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(l.glass(0.08)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                view.toggle_batch(&id);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+    let fold = if !open {
+        Some(fold.children(b.cards.iter().map(|c| {
+            let d = div().size(px(5.0)).rounded_full();
+            match l.accent(c.merke) {
+                Some(color) => d.bg(color),
+                None => d.border(px(1.0)).border_color(l.quiet),
+            }
+        })))
+    } else {
+        locked.then(|| fold.text_size(px(9.0)).text_color(l.quiet).child("▾"))
+    };
+    let mut out = match b.lead {
+        Some(lead) => card_rows(view, lead, fold, false, hovered, l, now, cx),
+        None => vec![
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(10.0))
+                .py(px(6.0))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(l.dim)
+                .child(line(b.name.clone()).flex_1())
+                .children(fold)
+                .into_any_element(),
+        ],
+    };
+    let under = b.under(view);
+    if !under.is_empty() {
+        let rows = div().flex().flex_col().gap(px(2.0)).ml(px(18.0));
+        out.push(rows.children(under.into_iter().flat_map(|c| card_rows(view, c, None, true, hovered, l, now, cx))).into_any_element());
+    }
+    out
 }
 
 /// Behind the whole window with `color`: almost black, with a glow in two corners of the
@@ -608,7 +897,19 @@ fn shell_row(s: &Shell, shown: Shown, l: &Look, cx: &mut Context<TerminalView>) 
 /// gets the room. The active ones have the project in their color and the time on a line
 /// above, so the task under gets the whole width.
 /// `folded` is an agent with terminals the list does not show.
-fn row_view(c: &Card, shown: Shown, folded: bool, faded: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+/// `one_line` is the row of an idle card, which those in a batch always have.
+#[allow(clippy::too_many_arguments)]
+fn row_view(
+    c: &Card,
+    shown: Shown,
+    folded: bool,
+    one_line: bool,
+    fold: Option<Stateful<Div>>,
+    faded: bool,
+    l: &Look,
+    now: u64,
+    cx: &mut Context<TerminalView>,
+) -> Stateful<Div> {
     let current = shown != Shown::No;
     let row = div()
         .id(SharedString::from(c.id.clone()))
@@ -623,13 +924,15 @@ fn row_view(c: &Card, shown: Shown, folded: bool, faded: bool, l: &Look, now: u6
     let said = |indent: f32| {
         c.said.as_ref().map(|s| own_row(line(s.clone()).text_size(px(12.0)).line_height(px(17.0)).text_color(l.quiet)).pl(px(indent)))
     };
-    if c.listed_idle {
+    if c.listed_idle || one_line {
+        let (row, title) = if one_line { (row.py(px(5.0)), title.text_size(px(12.5))) } else { (row, title) };
         let top = div()
             .flex()
             .items_center()
             .gap(px(9.0))
             .child(status_dot(c, l))
             .child(title)
+            .children(fold)
             .child(time(c, folded, l, now));
         return row.flex_col().child(top).children(said(DOT + 9.0)).child(close_button(&c.id, 8.5, l, cx));
     }
@@ -650,6 +953,7 @@ fn row_view(c: &Card, shown: Shown, folded: bool, faded: bool, l: &Look, now: u6
                 .child(status_dot(c, l))
                 .child(line(c.project.clone()).flex_none().max_w(px(150.0)).font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
                 .child(line(branch.cloned().unwrap_or_default()).flex_1().text_size(px(11.0)).text_color(l.quiet))
+                .children(fold)
                 .child(time(c, folded, l, now)),
         )
         .child(own_row(title.font_weight(FontWeight::MEDIUM)))
@@ -682,8 +986,77 @@ fn time(c: &Card, folded: bool, l: &Look, now: u64) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::agents;
+    use super::{agents, batch_of, card, common_start};
     use nerdr_kjerne::terminaler::Terminal;
+
+    #[test]
+    fn those_started_from_a_batch_join_the_batch_of_the_first() {
+        let with = |id: &str, parent: Option<&str>| {
+            let mut t = terminal(id, id, true, "claude");
+            t.forelder = parent.map(String::from);
+            card(&t, false)
+        };
+        let mut lead = with("t1", None);
+        lead.shells.push(super::Shell { id: "t2".into(), program: "zsh".into() });
+        let cards = [lead, with("t3", Some("t2")), with("t4", Some("t3")), with("t5", Some("t9")), with("t6", Some("t6"))];
+        let batches: Vec<Option<String>> = cards.iter().map(|c| batch_of(&cards, c)).collect();
+        assert_eq!(batches, [None, Some("t1".into()), Some("t1".into()), Some("t9".into()), None]);
+    }
+
+    /// The ids top to bottom, with a batch as its lead or its name and then the rest of it.
+    fn order(cards: &[super::Card]) -> Vec<String> {
+        let mut out = Vec::new();
+        for (key, _, entries) in super::arrange(cards, false) {
+            for e in entries {
+                match e {
+                    super::Entry::Card(c) => out.push(format!("{key}:{}", c.id)),
+                    super::Entry::Batch(b) => {
+                        out.push(format!("{key}:{}", b.lead.map_or(b.name.clone(), |l| format!("[{}]", l.id))));
+                        out.extend(b.cards.iter().map(|c| format!("  {}", c.id)));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_batch_you_are_in_keeps_its_shape_and_place_while_the_lead_changes() {
+        use nerdr_kjerne::merke::Merke;
+        let list = |lead: (Option<Merke>, u64), child: u64, current: Option<&str>, pins: &mut super::Pins| {
+            let with = |id: &str, parent: Option<&str>, merke: Option<Merke>, since: u64| {
+                let mut t = terminal(id, id, true, "claude");
+                t.forelder = parent.map(String::from);
+                let idle = merke.is_none_or(|m| m == Merke::Sett);
+                super::Card { merke, idle, since, ..card(&t, false) }
+            };
+            let mut cards = vec![
+                with("t1", None, lead.0, lead.1),
+                with("t2", Some("t1"), Some(Merke::Jobber), child),
+                with("t3", Some("t1"), Some(Merke::Sett), 10),
+                with("t9", None, Some(Merke::Jobber), 120),
+            ];
+            super::place_cards(&mut cards, current, pins);
+            order(&cards)
+        };
+        let mut pins = super::Pins::default();
+        let first = list((Some(Merke::Jobber), 100), 50, Some("t2"), &mut pins);
+        assert_eq!(first, ["active:t9", "active:[t1]", "  t2", "  t3"]);
+        // The lead goes idle and the child changes, which would put the batch on top.
+        assert_eq!(list((Some(Merke::Sett), 200), 300, Some("t2"), &mut pins), first);
+        assert_eq!(list((Some(Merke::Jobber), 400), 500, Some("t2"), &mut pins), first);
+        // Out of it, the batch goes where the one that does most is.
+        let mut outside = super::Pins::default();
+        assert_eq!(list((Some(Merke::Sett), 200), 300, None, &mut outside)[0], "active:[t1]");
+    }
+
+    #[test]
+    fn a_batch_is_named_after_the_words_its_titles_start_with() {
+        assert_eq!(common_start(&["Stegsjekk newCustomer", "Stegsjekk recurringAML"]).as_deref(), Some("Stegsjekk"));
+        assert_eq!(common_start(&["Camunda: ett", "Camunda: to"]).as_deref(), Some("Camunda"));
+        assert_eq!(common_start(&["Fiks testene", "Rydd"]), None);
+        assert_eq!(common_start(&["Alene"]), None);
+    }
 
     fn terminal(id: &str, session: &str, claude: bool, program: &str) -> Terminal {
         Terminal {
@@ -698,6 +1071,7 @@ mod tests {
             sett: None,
             fra_nerdr: true,
             claude,
+            forelder: None,
             avsluttet: None,
             status: None,
             startet: 0,

@@ -84,9 +84,11 @@ Agentlista viser hvem som spør om noe, hvem som er ferdige og venter, og hvem s
 så brukeren ser hvem som trenger dem. Claude-ene kjører videre når nerdr lukkes,
 og er der neste gang.
 
-nerdr startes med `nerdr` i en vanlig terminalfane. Bare Claude-er som er
-startet i nerdr, vises, ikke de i en vanlig terminalfane. Hver Claude har en
-fane for seg, og skall ved siden av den får egne faner øverst.
+nerdr er en app, som åpnes fra Spotlight eller med `nerdr` i en terminal. Det
+som står her, gjelder TUI-et, `nerdr --tui` i en vanlig terminalfane, med den
+samme lista. Tastene i appen står på https://github.com/nicolayro/nerdr#taster.
+Bare Claude-er som er startet i nerdr, vises, ikke de i en vanlig terminalfane.
+Hver Claude har en fane for seg, og skall ved siden av den får egne faner øverst.
 
 Tastene går til programmet i fanen, også esc og C-c. Veien ut til agentlista er
 {p} w, og esc i agentlista tar brukeren tilbake dit de var.

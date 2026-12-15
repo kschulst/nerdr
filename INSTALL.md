@@ -21,13 +21,13 @@ står i `PATH`, spør om du kan legge den i `PATH` i skallets oppstartsfil
 (`~/.zshrc` for zsh). Kjør `nerdr --version` for å se at det virker.
 
 Har brukeren brukt en versjon av nerdr med tmux, står tmux-sesjonene igjen. Si
-at nerdr ikke ser dem, og at samtalene fortsettes i nerdr med prefikset og `r`.
+at nerdr ikke ser dem, og at samtalene fortsettes i appen med `Cmd+R`.
 Har brukeren et annet prefiks enn `C-b` i `~/.tmux.conf`, spør om du skal sette
-`NERDR_PREFIKS` til det i skallets oppstartsfil.
+`NERDR_PREFIKS` til det i skallets oppstartsfil, for `nerdr --tui`.
 
 ## 3. Mappene for nye Claude-sesjoner
 
-«+ ny sesjon» øverst i agentlista i nerdr starter en Claude i en mappe brukeren
+`Cmd+N` i appen starter en Claude i en mappe brukeren
 velger. Velgeren søker i mappene brukeren har brukt Claude i, og i mappene
 under `~`, så det trengs ikke noe oppsett. Vil brukeren bare søke noen steder,
 sett `NERDR_MAPPER` i skallets oppstartsfil, kolonseparert:
@@ -38,19 +38,16 @@ export NERDR_MAPPER=~/git:~/kode
 
 ## 4. Fortell brukeren hvordan nerdr brukes
 
-- nerdr kjøres i en vanlig terminalfane. Er ingen kjerne i gang, starter nerdr en.
-- Tastene går til terminalen brukeren er inne i. nerdr styres med knappene
-  øverst i agentlista, eller med prefikset (`C-b` hvis ikke noe annet er satt i
-  `NERDR_PREFIKS`) og en tast.
+- nerdr er en app, som åpnes fra Spotlight eller med `nerdr` i en terminal. Er
+  ingen kjerne i gang, starter appen en.
 - Bare Claude som er startet i nerdr, vises. Startes Claude i en vanlig fane, ser
-  ikke nerdr den. «+ ny sesjon», eller prefikset og `f`, starter en Claude,
-  og prefikset og `r` fortsetter en tidligere samtale.
-- Prefikset og `w` tar brukeren ut av en terminal til agentlista. `esc` går til
-  programmet i terminalen.
-- «? hjelp» øverst i agentlista, eller prefikset og `?`, viser tastene.
-  `nerdr --help` viser det samme i terminalen.
-- nerdr avsluttes med `C-c` fra agentlista, med prefikset og `d`, eller med
-  «lukk nerdr» til høyre over panen. Claude-ene kjører videre i kjernen.
+  ikke nerdr den. `Cmd+N`, eller «Ny oppgave» øverst i lista, starter en Claude
+  i en mappe, og `Cmd+R` fortsetter en tidligere samtale.
+- Tastene står i README. `Cmd+Q` avslutter appen, og Claude-ene kjører videre i
+  kjernen.
+- `nerdr --tui` gir den samme lista som et TUI i en vanlig terminalfane. Det
+  styres med knappene øverst i agentlista, eller med prefikset (`C-b` hvis ikke
+  noe annet er satt i `NERDR_PREFIKS`) og en tast. Prefikset og `?` viser tastene.
 - Spør brukeren senere hvordan noe gjøres i nerdr, kjør `nerdr forklar`. Den
   sier hvordan det gjøres med knappene og med tastene.
 - Du kan selv bruke `nerdr liste`, `nerdr samtaler` og `nerdr ny` med
@@ -68,7 +65,7 @@ tastene og hvilket prefiks og hvilke mapper som gjelder.
 | --- | --- |
 | stoppe en Claude | `nerdr-core stop <id>`, med `terminal` fra `nerdr liste --json`. Spør først. |
 | stoppe alt | Stopp hver terminal i `nerdr-core ls` med `nerdr-core stop <id>`. Spør først, for det stopper alle Claude-er og terminaler. |
-| se en Claude som mangler i agentlista | Den kjører ikke i nerdr. Avslutt den, og fortsett samtalen med prefikset og `r` i nerdr. |
+| se en Claude som mangler i agentlista | Den kjører ikke i nerdr. Avslutt den, og fortsett samtalen med `Cmd+R` i appen. |
 | ha en mappe i velgeren | Mapper under `~` er med, utenom skjulte mapper og det som er bygget. Står `NERDR_MAPPER` satt, sett mappa over den der. Eller start en Claude der med `nerdr ny <mappe>` og skriv noe til den, så står mappa i velgeren etter det. |
 | et annet prefiks | `NERDR_PREFIKS=C-a` i skallets oppstartsfil. nerdr leser ikke `~/.tmux.conf`. |
 | endre utseendet | Prefikset og `u`. |

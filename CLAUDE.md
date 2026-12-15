@@ -15,7 +15,8 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
   deg (`merke`), hva som ryddes bort (`rydd`), tidligere samtaler
   (`samtaler`), repoet og branchen (`git`), velgeren for ny sesjon (`ny`) og
   å starte en Claude (`start`). Både TUI-en og appen bruker den.
-- `tui/` er binæren. `main.rs` har argumentene, hendelsene og svartypene,
+- `tui/` er binæren. `nerdr` uten argumenter åpner appen, og `nerdr --tui`
+  gir TUI-et, som bare vedlikeholdes. `main.rs` har argumentene, hendelsene og svartypene,
   `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
   etter hva som utløser dem. `tegn.rs` er tegningen, delt etter flate i
   `tegn/`. Resten er én fil per tema, og `//!` øverst sier hva den har.

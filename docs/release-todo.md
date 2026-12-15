@@ -12,4 +12,3 @@ Er kjernen en annen versjon enn nerdr, sier TUI-en og appen fra og viser til
 - **Skjermbilde.** Fra `scripts/eksempel.sh`, øverst i README. Før bildet tas,
   må eksempelet få et kort som spør (oppsettet til brukeren kan overstyre
   `--permission-mode`) og la være å laste hooks og plugins.
-- **Kommando.** `nerdr app [mappe]` i TUI-binæren, som kaller `open -a nerdr`.

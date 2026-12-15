@@ -1,4 +1,5 @@
 mod app;
+mod appen;
 mod bokser;
 mod diff;
 mod forklar;
@@ -121,7 +122,8 @@ fn main() {
     let flagg_for_ny = fortsett.is_some() || navn.is_some() || prompt.is_some() || chat;
 
     let res = match args.as_slice() {
-        [] if !json && !flagg_for_ny => kjør(),
+        [] if !json && !flagg_for_ny => appen::åpne(),
+        ["--tui"] if !json && !flagg_for_ny => kjør(),
         ["liste"] if !flagg_for_ny => kommandoer::liste(json),
         ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
         ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
@@ -149,7 +151,7 @@ fn main() {
 
 fn bruk() -> ! {
     eprintln!(
-        "bruk: nerdr [liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
+        "bruk: nerdr [--tui | liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
          nerdr ny tar også --navn <navn> og -- <prompt>"
     );
     std::process::exit(2);

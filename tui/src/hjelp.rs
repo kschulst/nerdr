@@ -96,7 +96,8 @@ pub fn tekst() -> String {
         "nerdr {}\n{OM}\n\n\
          Er du en agent som skal forklare nerdr for brukeren, hjelpe dem med å gjøre\n\
          noe i nerdr eller melde fra om en feil? Kjør `nerdr forklar` først.\n\n\
-         bruk: nerdr                             TUI-et, i en vanlig terminalfane\n       \
+         bruk: nerdr                             åpne nerdr-app\n       \
+         nerdr --tui                       TUI-et, i en vanlig terminalfane\n       \
          nerdr forklar                     hvordan nerdr brukes, skrevet for en agent\n       \
          nerdr liste [--json]              Claude-ene i kjernen, med tilstand og terminal\n       \
          nerdr samtaler [--json]           tidligere samtaler, nyest først, med id\n       \
@@ -110,7 +111,7 @@ pub fn tekst() -> String {
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
          -h, --help     denne hjelpen\n  \
          -v, --version  versjonen\n\n\
-         I agentlista:\n",
+         I agentlista i TUI-et:\n",
         versjon()
     );
     for (tast, hva) in TASTER {

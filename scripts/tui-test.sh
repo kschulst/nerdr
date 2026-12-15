@@ -209,7 +209,7 @@ ALFA_NAVN=nerdr-3
 # etter `=` med det ekte hjemmet før HOME er satt.
 MILJO="NERDR_TEST=fra-nerdr HOME=$KONFIG XDG_DATA_HOME=$KONFIG/data PATH=$KONFIG/bin:$PATH SHELL=$KONFIG/bin/skall NERDR_MAPPER=git:$KONFIG/kode CLAUDE_CONFIG_DIR=$KONFIG NERDR_CORE=$NERDR_CORE NERDR_CORE_SOCKET=$KJ/maal.sock"
 vert -f /dev/null start-server \; set -g window-style 'fg=#d0d1d2,bg=#0a0b0c' \; \
-  new-session -d -s vert -x 110 -y 20 "env $MILJO $NERDR; echo nerdr avsluttet \$?; sleep 30"
+  new-session -d -s vert -x 110 -y 20 "env $MILJO $NERDR --tui; echo nerdr avsluttet \$?; sleep 30"
 
 sjekk "paner=bokser fra fila gir bokser, med versjonen og hjelp øverst i agentlista" linje_har 1 '^ nerdr [0-9].* \? hjelp │╭─+╮$'
 sjekk "så ny sesjon og sorteringen, høyrestilt" linje_har 2 '^ \+ ny sesjon +prioritert ││'
@@ -647,7 +647,7 @@ sjekk "og Claude-ene kjører videre i kjernen" i_pane "$ALFA" 'historikk 25'
 # Etter en omstart har kortene de samme merkene, fordi tiden og når du sist
 # var inne, står i kjernen.
 vert kill-session -t vert
-vert new-session -d -s vert -x 110 -y 20 "env $MILJO $NERDR; sleep 30"
+vert new-session -d -s vert -x 110 -y 20 "env $MILJO $NERDR --tui; sleep 30"
 sjekk "etter omstart spør alfa fortsatt, blant de aktive" har '^  ●  Fiks testene'
 sjekk "og gamma er ledig, fordi du har sett den" har '^  ○  gamma-navn'
 sjekk "og ingen er ulest" mangler '◆'
@@ -656,7 +656,7 @@ klikk_paa 'lukk nerdr'
 # Igjen er bare en Claude i en vanlig terminal, med testen som prosessen.
 start_kjerne tom
 printf '{"kind":"interactive","status":"idle"}' > "$KONFIG/sessions/$$.json"
-vert new-session -d -s tom -x 110 -y 20 "env $MILJO NERDR_PREFIKS=C-a NERDR_CORE_SOCKET=$KJ/tom.sock $NERDR; echo nerdr avsluttet \$?; sleep 30"
+vert new-session -d -s tom -x 110 -y 20 "env $MILJO NERDR_PREFIKS=C-a NERDR_CORE_SOCKET=$KJ/tom.sock $NERDR --tui; echo nerdr avsluttet \$?; sleep 30"
 skjerm_til=tom
 sjekk "uten Claude forklarer nerdr hva lista er" vert_har tom 'Her er det tomt foreløpig'
 sjekk "og at én Claude kjører utenfor nerdr" vert_har tom 'Du har én Claude åpen i en vanlig'
@@ -665,10 +665,10 @@ sjekk "NERDR_PREFIKS gir et annet prefiks, og hintet viser det" vert_har tom 'C-
 vert send-keys -t tom w q C-a d
 sjekk "q gjør ingenting, og C-a d avslutter" vert_har tom 'nerdr avsluttet 0'
 
-printf '#!/bin/sh\n%s\necho slutt $?\nexec cat\n' "$NERDR" > "$KONFIG/inne.sh"
+printf '#!/bin/sh\n%s --tui\necho slutt $?\nexec cat\n' "$NERDR" > "$KONFIG/inne.sh"
 INNE=$(cd "$MAPPE" && kjerne start --json -- sh "$KONFIG/inne.sh" | grep -o '"id":"t[0-9]*"' | cut -d'"' -f4)
 sjekk "inne i en terminal i kjernen sier nerdr fra og avslutter" i_pane "$INNE" 'du er allerede inne i nerdr.'
 sjekk "med 1" i_pane "$INNE" 'slutt 1'
-sjekk "uten nerdr-core sier nerdr fra" inneholder "$(NERDR_CORE=/finnes/ikke NERDR_CORE_SOCKET=$KJ/ingen.sock "$NERDR" 2>&1)" 'Fant ikke eller kunne ikke starte /finnes/ikke'
+sjekk "uten nerdr-core sier nerdr fra" inneholder "$(NERDR_CORE=/finnes/ikke NERDR_CORE_SOCKET=$KJ/ingen.sock "$NERDR" --tui 2>&1)" 'Fant ikke eller kunne ikke starte /finnes/ikke'
 
 echo "$antall sjekker, alle grønne"

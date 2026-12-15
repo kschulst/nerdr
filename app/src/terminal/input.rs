@@ -12,7 +12,7 @@ use super::{Dir, TerminalView};
 impl TerminalView {
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if self.in_list && self.task.is_none() && self.picker.is_none() && self.list_key(k, window) {
+        if self.in_list && !self.popup_open() && self.list_key(k, window) {
             cx.stop_propagation();
             cx.notify();
             return;
@@ -26,6 +26,7 @@ impl TerminalView {
                 }
                 "v" if self.diff().is_none() => self.paste(cx),
                 "q" => cx.quit(),
+                "," => self.toggle_settings(cx),
                 // With Shift as in Ghostty.
                 "enter" => self.toggle_zoom(),
                 "w" => self.close_focused(),
@@ -35,6 +36,12 @@ impl TerminalView {
                     None => self.command_key(key, window, cx),
                 },
             }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.settings.is_some() {
+            self.settings_key(k, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -142,7 +149,7 @@ impl TerminalView {
                 self.set_zoom(None, window);
                 None
             }
-            "b" => {
+            "s" => {
                 self.toggle_list(window);
                 None
             }

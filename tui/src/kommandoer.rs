@@ -129,7 +129,11 @@ pub fn ny(mappe: Option<&str>, valg: start::Valg, som_json: bool) -> io::Result<
         Some(c) => c,
         None => forbindelse_med_start()?,
     };
-    let svar = c.request("terminal.start", json!(start::claude(&mappe, valg))).map_err(kjernefeil)?;
+    let mut params = start::claude(&mappe, valg);
+    if let Some(forelder) = std::env::var("NERDR_CORE_TERMINAL").ok().filter(|t| !t.is_empty()) {
+        params.labels.insert(terminaler::FORELDER.into(), forelder);
+    }
+    let svar = c.request("terminal.start", json!(params)).map_err(kjernefeil)?;
     let startet: KjerneTerminal = serde_json::from_value(svar).map_err(io::Error::other)?;
     // Kjernen kan ha lagt et tall på navnet, og svaret har bare id-en.
     let svar = c.request("session.list", json!({})).map_err(kjernefeil)?;
@@ -315,6 +319,7 @@ mod tester {
             sett: Some(1_700_000_000_000),
             fra_nerdr: true,
             claude: true,
+            forelder: None,
             avsluttet: None,
             status: None,
             startet: nå_ms(),

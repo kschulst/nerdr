@@ -20,6 +20,9 @@ pub const DIFF: &str = "nerdr.diff";
 pub const DIFF_PR: &str = "nerdr.diff.pr";
 /// Da `nerdr diff` sist ble kjørt, så samme kilde to ganger viser den på nytt.
 pub const DIFF_BEDT: &str = "nerdr.diff.bedt";
+/// Terminalen som kjørte `nerdr ny`, så Claude-ene en annen Claude starter, kan
+/// vises sammen.
+pub const FORELDER: &str = "nerdr.forelder";
 
 const CLAUDE_CODE: &str = "claude-code";
 
@@ -43,6 +46,7 @@ pub struct Terminal {
     pub sett: Option<u64>,
     pub fra_nerdr: bool,
     pub claude: bool,
+    pub forelder: Option<String>,
     pub avsluttet: Option<kjernen::Exit>,
     pub status: Option<kjernen::Status>,
     /// Da kjernen startet terminalen, i millisekunder siden 1970.
@@ -91,6 +95,7 @@ pub fn fra_kjernen(t: &kjernen::Terminal, sesjoner: &[Session]) -> Terminal {
         sett: t.labels.get(SETT).and_then(|s| s.parse().ok()),
         fra_nerdr: t.labels.contains_key(STARTET),
         claude: t.labels.contains_key(CLAUDE) || status_claude,
+        forelder: t.labels.get(FORELDER).filter(|f| !f.is_empty()).cloned(),
         avsluttet: t.exit.clone(),
         status: t.status.clone(),
         startet: t.started,
@@ -179,6 +184,7 @@ pub(crate) fn prøve(id: &str) -> Terminal {
         sett: None,
         fra_nerdr: false,
         claude: false,
+        forelder: None,
         avsluttet: None,
         status: None,
         startet: 0,
@@ -258,6 +264,8 @@ mod tester {
         assert_eq!(t.sett, Some(1234));
         assert!(t.fra_nerdr && t.claude);
         assert_eq!(fra_kjernen_uten(&kjerne_terminal(&[(SETT, "ikke et tall")])).sett, None);
+        assert_eq!(fra_kjernen_uten(&kjerne_terminal(&[(FORELDER, "t3")])).forelder.as_deref(), Some("t3"));
+        assert_eq!(fra_kjernen_uten(&kjerne_terminal(&[(FORELDER, "")])).forelder, None);
     }
 
     #[test]

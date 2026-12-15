@@ -19,7 +19,7 @@ use super::{TerminalView, BORDER, PADDING_TOP, PADDING_SIDE, PADDING_BOTTOM, INS
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.link = (window.modifiers().platform && self.picker.is_none()).then(|| self.link_at(window.mouse_position())).flatten();
+        self.link = (window.modifiers().platform && !self.popup_open()).then(|| self.link_at(window.mouse_position())).flatten();
         if !cx.has_active_drag() {
             self.dragging = None;
             self.drop_target = None;
@@ -134,6 +134,7 @@ impl Render for TerminalView {
             .child(body)
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
             .children(self.task.as_ref().map(|t| crate::task::render_popup(self, t, cx)))
+            .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
     }
 }
 
@@ -187,7 +188,7 @@ impl TerminalView {
         };
         if i == self.focused {
             // The popups read their keys in `key_down`, which the diff would take first.
-            if self.picker.is_some() || self.task.is_some() {
+            if self.popup_open() {
                 self.focus.focus(window);
             } else if self.focus.is_focused(window) {
                 window.focus(&view.focus_handle(cx));

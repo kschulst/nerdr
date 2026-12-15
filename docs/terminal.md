@@ -1,14 +1,15 @@
 # nerdr i terminalen
 
-`nerdr` i en vanlig terminalfane gir den samme lista som appen, som et TUI. De
-viser de samme Claude-ene, så du kan bruke begge om hverandre. Installeringen
-står i [README](../README.md).
+`nerdr --tui` i en vanlig terminalfane gir den samme lista som appen, som et TUI.
+De viser de samme Claude-ene, så du kan bruke begge om hverandre. `nerdr` uten
+argumenter åpner appen. TUI-et vedlikeholdes, men nye funksjoner kommer bare i
+appen. Installeringen står i [README](../README.md).
 
 ![nerdr i terminalen](nerdr.png)
 
 ## Kom i gang
 
-1. Kjør `nerdr` i en vanlig terminalfane.
+1. Kjør `nerdr --tui` i en vanlig terminalfane.
 2. Start en Claude med prefikset og `f`, eller «+ ny sesjon» øverst i agentlista,
    og velg en mappe. Du er inne i den nye Claude-en med en gang.
 3. Prefikset og `w` tar deg tilbake til agentlista. Der blar du med piltastene og
@@ -18,7 +19,7 @@ står i [README](../README.md).
 
 ## Bruk
 
-Kjør `nerdr` i en vanlig terminalfane. Bare Claude som er startet i nerdr eller
+Kjør `nerdr --tui` i en vanlig terminalfane. Bare Claude som er startet i nerdr eller
 med `nerdr-core`, vises. Er ingen kjerne i gang, starter nerdr en.
 
 ### Agentlista
@@ -56,7 +57,7 @@ en side.
 sorteringen, med en strek under som er lik i alle sorteringene. «lukk nerdr»
 står til høyre på raden med fanene. Etter prefikset står tastene du kan trykke,
 nederst i agentlista. Claude-ene kjører videre i `nerdr-core` når nerdr
-avslutter, og er der neste gang du starter nerdr. Vil du stoppe en av dem uten
+avslutter, og er der neste gang du starter nerdr eller appen. Vil du stoppe en av dem uten
 nerdr, er det `nerdr-core stop <id>`, med id fra `nerdr liste --json`.
 
 Prefikset og `:` viser handlingene: alt nerdr kan gjøre, med tasten ved siden av,
@@ -183,6 +184,7 @@ med et `versjon`-felt.
 
 | | |
 | --- | --- |
+| `nerdr` | Åpne appen, eller hent den fram om den kjører |
 | `nerdr liste` | Claude-ene i kjernen, gruppert som i TUI-et, med terminal, mappe, repo, branch og oppgave |
 | `nerdr samtaler` | Tidligere samtaler, nyest først, med id, mappe og tittel |
 | `nerdr ny <mappe>` | Start en Claude i mappa, som «+ ny sesjon» |

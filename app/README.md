@@ -48,13 +48,14 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+D | diffen til mappa, eller det `nerdr diff` sist ba om, fra jetdiff, i stedet for terminalen i kortet, eller tilbake |
 | c eller dobbeltklikk | i diffen: kommentar på linja, som Claude-en får når du trykker Enter |
 | Cmd+↓ eller F4 | i diffen: Neovim på linja, i et kort ved siden av. Når du går ut, er du tilbake i diffen |
-| Cmd+B | skjul eller vis lista |
+| Cmd+S | skjul eller vis lista |
 | Cmd+G | flatt eller lilla og turkis bak vinduet |
 | Cmd+I | vis eller skjul det Claude sa sist, under tittelen på kortet |
 | Cmd+H J K L / Cmd+piler | kortet til venstre, under, over eller til høyre i vinduet. Fra kortet lengst til venstre går et nytt trykk til venstre inn i lista, når den vises |
 | I lista: Cmd+↑ ↓ eller Cmd+J K | raden over eller under, som vinduet viser med en gang. Du er i lista så lenge Cmd holdes, og slipper du, er tastene i kortet igjen |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
+| Cmd+, | innstillingene: skrift, skriftstørrelse, farger, siste melding, gruppering og oppdateringer |
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 
 Terminalene i en sesjon hører sammen, også en Claude du starter i et av skallene, som får sitt eget kort i lista. Skallene står under agenten når du er i den. Alle terminalene i sesjonen står på skjermen, hver i sitt kort, og et klikk på en rad gir den tastene. Radene som vises, er markert, og den som har tastene, sterkest. Et klikk i et kort gir det tastene. Drar du i tittelen, følger kortet musa, og slipper du det ved kanten av et annet kort, havner det ved siden av, og i midten over eller under det. Med to kolonner endres bredden ved å dra i mellomrommet mellom dem. Står musa over et kort, kommer knappene øverst til høyre: `+` lager en ny terminal ved siden av, firkanten gir kortet hele vinduet, og `×` stopper terminalen, som Cmd+W. Agenten har ingen `×`. Knappen ved siden av lista, eller Cmd+Enter, viser bare kortet med tastene, eller alle igjen. Med bare ett vist gir et klikk på en annen rad den plassen.
@@ -67,7 +68,10 @@ Bredden på lista endres ved å dra i kanten. Krysset på en rad stopper termina
 diffen der, med kommentarene til Claude-en i terminalen. En PR hentes i en lokal klone: repoet
 du står i, eller et i `NERDR_MAPPER`.
 
-`NERDR_FONT` og `NERDR_FONT_SIZE` overstyrer JetBrains Mono NL 13. Den er bygget inn i
+Innstillingene lagres i `~/.config/nerdr/innstillinger`, eller under `$XDG_CONFIG_HOME`,
+som linjer med `navn=verdi`. Slettes fila, er alt som standard. Skriften og størrelsen
+derfra, eller fra `NERDR_FONT` og `NERDR_FONT_SIZE`, som går foran, overstyrer
+JetBrains Mono NL 13. Den er bygget inn i
 appen fra `app/fonts/`, med lisensen (OFL) i `OFL.txt`, som `pakk-app.sh` legger i
 bundelen.
 
@@ -91,6 +95,7 @@ bundelen.
 - `grid.rs`: deler en rad i biter som formes hver for seg på riktig kolonne.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
 - `popup.rs`: det popupene har felles: bakgrunnen, panelet, feltet og linja nederst med tastene.
+- `settings.rs`: innstillingene (Cmd+,) og fila de lagres i.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
 - `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `kjerne::ny`, det
   samme som i TUI-en.

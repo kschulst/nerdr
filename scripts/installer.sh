@@ -127,7 +127,7 @@ else
   echo "nerdr er oppdatert fra $gammel til $ny."
 fi
 echo
-printf '  %-12s %-16s %s\n' nerdr "$(vis "$bin")" "kjør nerdr i en terminal"
+printf '  %-12s %-16s %s\n' nerdr "$(vis "$bin")" "åpner appen, og nerdr --tui gir TUI-et"
 printf '  %-12s %-16s %s\n' nerdr-core "$(vis "$bin")" "kjernen, som nerdr og appen starter selv"
 if [ -n "$appen" ]; then
   printf '  %-12s %-16s %s\n' nerdr.app "$(vis "$apps")" "åpne nerdr fra Spotlight eller Finder"
