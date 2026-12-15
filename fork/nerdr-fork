@@ -121,7 +121,7 @@ def oppdater() -> None:
             f"\nKjernen er ny ({kjerne_før} → {kjerneversjon()}). Kjør `nerdr oppgrader` "
             "når det passer. Claude-ene startes på nytt og fortsetter samtalen."
         )
-    print("Start nerdr på nytt for å bruke bygget. «nerdr fork.app» får det ved neste oppstart.")
+    print("Start nerdr på nytt for å bruke bygget. «nerdr-fork.app» får det ved neste oppstart.")
 
 
 def varsle() -> None:

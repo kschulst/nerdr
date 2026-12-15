@@ -13,9 +13,9 @@ til `nicolayro/nerdr`.
 - `origin` er `kschulst/nerdr` og `upstream` er `nicolayro/nerdr`. Push til `upstream` er slått av.
 - `~/.local/bin/nerdr` og `nerdr-core` peker på `~/git/nerdr-fork/target/release`.
   De står før `~/opt/bin` i PATH, så den installerte versjonen fra `installer.sh` står urørt der som reserve.
-- `~/Applications/nerdr fork.app` starter `nerdr-app` fra det samme bygget mot kjernen `default`.
+- `~/Applications/nerdr-fork.app` starter `nerdr-app` fra det samme bygget mot kjernen `default`.
   Ikonet er `fork/ikon.svg`. Det tegnes til PNG med `qlmanage -t -s 1024 -o <mappe> fork/ikon.svg`
-  og legges inn med `NERDR_APP_NAVN="nerdr fork" scripts/app-dev.sh fork/ikon.png`.
+  og legges inn med `NERDR_APP_NAVN="nerdr-fork" scripts/app-dev.sh fork/ikon.png`.
 
 ## Ta inn nye endringer fra Nicolai
 
