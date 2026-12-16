@@ -34,5 +34,16 @@ Den andre Claude-en vet bare det du skriver til den, så ta med konteksten den
 trenger, og be den avslutte med et sammendrag. Skal flere endre filer i samme
 repo, be hver jobbe i et eget worktree.
 
+Starter du flere som bygger det samme på hvert sitt sted, skriv oppgavene slik:
+
+- Bestem det som skal bli likt på tvers før du starter dem, som tekst til
+  brukeren, hendelser, navn og testmønster. Kommer det en ny beslutning
+  underveis, send den selv til alle det gjelder. Brukeren skal ikke måtte bære
+  den mellom dem.
+- Les kildene du peker til før du skriver oppgaven, så den ikke motsier dem.
+  Gi ikke to krav som kan stå mot hverandre uten å si hvilket som går foran.
+- List det du antar finnes, som inngangene til en side, og be den sjekke at de
+  stemmer. Si hva som må verifiseres mot kilden eller prod før den er ferdig.
+
 Send ikke til en Claude som `spør`, for da blir teksten svaret på spørsmålet.
 Skriv aldri til din egen terminal, og spør brukeren før du stopper en.
