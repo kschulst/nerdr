@@ -13,7 +13,7 @@ use nerdr_kjerne::oppdatering::{self, Release};
 
 use crate::scale::px;
 use crate::terminal::TerminalView;
-use crate::theme::{hsla, mix};
+use crate::theme::hsla;
 
 /// GitHub allows 60 calls an hour without a token, so this stays far under it.
 const EVERY: Duration = Duration::from_secs(60 * 60);
@@ -255,6 +255,7 @@ fn busy(view: &TerminalView) -> Vec<&crate::agents::Card> {
 }
 
 struct Look {
+    theme: &'static crate::theme::Theme,
     bright: Hsla,
     dim: Hsla,
     quiet: Hsla,
@@ -264,7 +265,7 @@ struct Look {
 
 impl Look {
     fn glass(&self, a: f32) -> Hsla {
-        Hsla { a, ..self.bright }
+        self.theme.glass(a)
     }
 }
 
@@ -285,9 +286,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
     let update = view.update.as_ref()?;
     let t = view.theme;
     let l = Look {
+        theme: t,
         bright: hsla(t.foreground),
-        dim: hsla(t.dim()),
-        quiet: hsla(mix(t.foreground, t.background, 0.65)),
+        dim: hsla(t.on_list(0.55)),
+        quiet: hsla(t.on_list(0.35)),
         accent: hsla(t.ansi[4]),
         warn: hsla(t.accent),
     };

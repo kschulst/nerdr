@@ -14,7 +14,7 @@ use crate::shortcuts::{self, Command};
 use crate::popup::Look;
 use crate::topbar;
 use crate::element::TerminalElement;
-use crate::theme::{UI_FONT, hsla, mix};
+use crate::theme::{UI_FONT, hsla};
 
 use super::pane::Edge;
 use super::{TerminalView, BORDER, PADDING_TOP, PADDING_SIDE, PADDING_BOTTOM, INSET};
@@ -178,7 +178,7 @@ impl Render for TerminalView {
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
             .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
             .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)));
-        frame::render(root, hsla(mix(self.panel(), self.theme.foreground, 0.15)), window)
+        frame::render(root, hsla(self.theme.ink(self.panel(), 0.15)), window)
     }
 }
 
@@ -193,7 +193,7 @@ impl TerminalView {
 
     /// `strong` marks the one you type in.
     fn card(&self, bg: Hsla, strong: bool) -> gpui::Div {
-        let edge = if strong { mix(self.terminal_bg(), self.theme.foreground, 0.42) } else { self.line() };
+        let edge = if strong { self.theme.ink(self.terminal_bg(), 0.42) } else { self.line() };
         div()
             .relative()
             .flex()
@@ -314,8 +314,9 @@ impl TerminalView {
             title_height: gpui::px(z * topbar::TITLE_HEIGHT),
             bg: hsla(pane.background(self.theme)),
             dim: hsla(self.theme.dim()),
-            edge: hsla(mix(self.terminal_bg(), self.theme.foreground, 0.42)),
+            edge: hsla(self.theme.ink(self.terminal_bg(), 0.42)),
             line: hsla(self.line()),
+            shadow: self.theme.shade(0.45),
         };
         let movable = self.panes.len() > 1 && !self.zoomed;
         let view = cx.entity().downgrade();
@@ -349,7 +350,7 @@ impl TerminalView {
         let agent = self.is_agent(&id);
         let dim = hsla(self.theme.dim());
         let bright = hsla(self.theme.foreground);
-        let hover = hsla(mix(self.terminal_bg(), self.theme.foreground, 0.12));
+        let hover = hsla(self.theme.ink(self.terminal_bg(), 0.12));
         let button = |name: &'static str, text: &'static str| {
             div()
                 .id((name, i))
@@ -490,8 +491,8 @@ impl TerminalView {
                     .py(px(6.0))
                     .rounded(px(7.0))
                     .text_color(hsla(self.theme.foreground))
-                    .bg(hsla(mix(self.theme.background, self.theme.foreground, 0.08)))
-                    .hover(|s| s.bg(hsla(mix(self.theme.background, self.theme.foreground, 0.14))))
+                    .bg(hsla(self.theme.ink(self.theme.background, 0.08)))
+                    .hover(|s| s.bg(hsla(self.theme.ink(self.theme.background, 0.14))))
                     .flex()
                     .items_center()
                     .gap(px(8.0))
@@ -524,6 +525,7 @@ struct Ghost {
     dim: Hsla,
     edge: Hsla,
     line: Hsla,
+    shadow: Hsla,
 }
 
 impl Render for Ghost {
@@ -538,7 +540,7 @@ impl Render for Ghost {
             .border_color(self.edge)
             .bg(Hsla { a: 0.92, ..self.bg })
             .shadow(vec![gpui::BoxShadow {
-                color: Hsla { a: 0.45, ..gpui::black() },
+                color: self.shadow,
                 offset: gpui::point(gpui::px(0.0), gpui::px(10.0)),
                 blur_radius: gpui::px(30.0),
                 spread_radius: gpui::px(0.0),

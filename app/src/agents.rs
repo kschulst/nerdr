@@ -13,11 +13,8 @@ use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
 
 use crate::terminal::TerminalView;
-use crate::theme::{UI_FONT, hsla, mix};
+use crate::theme::{UI_FONT, hsla};
 
-const PURPLE: u32 = 0x8b5cf6;
-const TEAL: u32 = 0x14b8a6;
-const BLACK: nerdr_core_protocol::display::Rgb = nerdr_core_protocol::display::Rgb { r: 0, g: 0, b: 0 };
 
 pub const WIDTH: f32 = 310.0;
 pub const MIN_WIDTH: f32 = 200.0;
@@ -294,6 +291,7 @@ pub fn ago(since: u64, now: u64) -> String {
 }
 
 struct Look {
+    theme: &'static crate::theme::Theme,
     now: u64,
     mono: SharedString,
     scale: f32,
@@ -316,16 +314,17 @@ impl Look {
         let theme = view.theme;
         let panel = view.panel();
         Look {
+            theme,
             now: nerdr_kjerne::nå_ms(),
             mono: view.metrics.regular.family.clone(),
             scale: scale * view.zoom(),
             zoom: view.zoom(),
-            dim: hsla(theme.dim()),
-            panel_top: hsla(mix(panel, BLACK, 0.45)),
-            panel_bottom: hsla(mix(panel, BLACK, 0.6)),
-            hovered_more: hsla(mix(theme.background, theme.foreground, 0.16)),
+            dim: hsla(theme.on_list(0.55)),
+            panel_top: hsla(theme.sink(panel, 0.45)),
+            panel_bottom: hsla(theme.sink(panel, 0.6)),
+            hovered_more: hsla(theme.ink(theme.background, 0.16)),
             bright: hsla(theme.foreground),
-            quiet: hsla(mix(theme.foreground, theme.background, 0.65)),
+            quiet: hsla(theme.on_list(0.35)),
             ask: hsla(theme.accent),
             failed: hsla(theme.ansi[1]),
             done: hsla(theme.ansi[4]),
@@ -335,7 +334,7 @@ impl Look {
     }
 
     fn glass(&self, a: f32) -> Hsla {
-        Hsla { a, ..self.bright }
+        self.theme.glass(a)
     }
 
     /// The color of what the card wants from you; nothing when it wants nothing.
@@ -383,7 +382,8 @@ fn halo(color: Hsla, spread: f32, alpha: f32, scale: f32) -> Div {
 fn status_dot(c: &Card, l: &Look) -> AnyElement {
     let dot = |color: Hsla| div().absolute().size(px(DOT)).rounded_full().bg(color);
     let halo = |color, spread, alpha| halo(color, spread, alpha, l.scale);
-    let ring = halo(gpui::black(), 1.5, 0.6);
+    let shade = l.theme.shade(0.6);
+    let ring = halo(shade, 1.5, shade.a);
     let base = div().relative().flex_none().size(px(DOT));
     match (c.merke, l.accent(c.merke)) {
         (Some(Merke::Jobber), Some(color)) => {
@@ -716,14 +716,14 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
         .inset_0()
         .overflow_hidden()
         .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
-        .child(glow(PURPLE, 1.2, 1.0, look.zoom).top(px(-40.0)).left(px(-20.0)))
-        .child(glow(TEAL, 1.0, 0.75, look.zoom).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
+        .child(glow(look.theme.glows[0], 1.2, 1.0, look.zoom).top(px(-40.0)).left(px(-20.0)))
+        .child(glow(look.theme.glows[1], 1.0, 0.75, look.zoom).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
 }
 
 /// A wide faint glow with a brighter core, made of shadows since GPUI has no radial
 /// gradient. `strength` scales how strong it is, `reach` how far it spreads.
-fn glow(color: u32, strength: f32, reach: f32, zoom: f32) -> Div {
-    let color = Hsla::from(gpui::rgb(color));
+fn glow(color: nerdr_core_protocol::display::Rgb, strength: f32, reach: f32, zoom: f32) -> Div {
+    let color = hsla(color);
     let tone = |a: f32| Hsla { a: a * strength, ..color };
     div().absolute().size(px(80.0)).rounded_full().shadow(vec![
         shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach, zoom),
@@ -948,7 +948,7 @@ fn on_click(row: Stateful<Div>, id: &str, cx: &mut Context<TerminalView>) -> Sta
 fn surface(row: Stateful<Div>, shown: Shown, l: &Look) -> Stateful<Div> {
     match shown {
         Shown::Focused => {
-            let mut shadows = vec![shadow(Hsla { a: 0.5, ..gpui::black() }, 2.0, 8.0, -2.0, l.zoom)];
+            let mut shadows = vec![shadow(l.theme.shade(0.5), 2.0, 8.0, -2.0, l.zoom)];
             // A frame as a shadow, since a border would make the row taller.
             if l.ring {
                 shadows.push(shadow(l.glass(0.18), 0.0, 0.0, 1.0, l.zoom));

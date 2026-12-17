@@ -76,7 +76,8 @@ fn main() {
         if let Err(e) = cx.text_system().add_fonts(FONT_FILES.map(Cow::Borrowed).to_vec()) {
             eprintln!("nerdr-app: could not load {FONT}: {e}");
         }
-        diff::setup(settings::Saved::load().font_size(), cx);
+        let saved = settings::Saved::load();
+        diff::setup(saved.font_size(), theme::named(saved.get("theme")), cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         // Without a Dock to open the next window, a process with none left is lost.
         #[cfg(not(target_os = "macos"))]

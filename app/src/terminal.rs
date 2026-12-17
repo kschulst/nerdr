@@ -16,7 +16,7 @@ use crate::links;
 use crate::scale;
 use crate::shell_env;
 use crate::topbar;
-use crate::theme::{NERDR, Theme, mix};
+use crate::theme::Theme;
 
 mod history;
 mod input;
@@ -165,7 +165,7 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TerminalView {
-        let theme = &NERDR;
+        let theme = crate::theme::named(saved.get("theme"));
         core.call::<DisplaySet>(display(theme, &metrics, window), None);
         core.call::<EventsSubscribe>(Empty {}, None);
 
@@ -380,6 +380,13 @@ impl TerminalView {
         self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
     }
 
+    pub fn set_theme(&mut self, theme: &'static Theme, window: &mut Window, cx: &mut App) {
+        self.theme = theme;
+        crate::diff::set_theme(theme, cx);
+        self.panes.iter_mut().for_each(Pane::forget_paint);
+        self.core.call::<DisplaySet>(display(theme, &self.metrics, window), None);
+    }
+
     /// How much bigger the terminal is than at the start, which the rest of the window follows.
     pub fn zoom(&self) -> f32 {
         f32::from(self.metrics.size) / self.base_size
@@ -525,11 +532,11 @@ impl TerminalView {
     }
 
     pub fn panel(&self) -> nerdr_core_protocol::display::Rgb {
-        mix(self.theme.surround, self.theme.background, 0.2)
+        self.theme.panel()
     }
 
     pub fn line(&self) -> nerdr_core_protocol::display::Rgb {
-        mix(self.terminal_bg(), self.theme.foreground, 0.18)
+        self.theme.ink(self.terminal_bg(), 0.18)
     }
 
     fn terminal_bg(&self) -> nerdr_core_protocol::display::Rgb {
@@ -595,7 +602,7 @@ impl TerminalView {
         let batches = if self.batches { "on" } else { "off" };
         let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
         folded.sort();
-        let mut text = format!("groups={groups}\nlook={look}\nsaid={said}\nbatches={batches}\nfolded={}\n", folded.join(","));
+        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\nsaid={said}\nbatches={batches}\nfolded={}\n", self.theme.name, folded.join(","));
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }

@@ -104,6 +104,7 @@ pub struct Panel {
 enum Row {
     Font,
     Size,
+    Theme,
     Color,
     Replies,
     Groups,
@@ -111,12 +112,12 @@ enum Row {
     Updates,
 }
 
-const ROWS: [Row; 7] = [Row::Font, Row::Size, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates];
+const ROWS: [Row; 8] = [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates];
 
 /// In the order of `ROWS`, so moving up and down goes from one to the next.
 const SECTIONS: [(&str, &[Row]); 3] = [
     ("Skrift", &[Row::Font, Row::Size]),
-    ("Visning", &[Row::Color, Row::Replies, Row::Groups, Row::Batches]),
+    ("Visning", &[Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches]),
     ("Oppdateringer", &[Row::Updates]),
 ];
 
@@ -177,6 +178,13 @@ impl TerminalView {
                 self.set_font(self.metrics.regular.family.clone(), size, window);
                 self.save_settings();
             }
+            Row::Theme => {
+                let themes = crate::theme::THEMES;
+                let now = themes.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0);
+                let next = themes[(now as i32 + step).rem_euclid(themes.len() as i32) as usize];
+                self.set_theme(next, window, cx);
+                self.save_settings();
+            }
             Row::Color => self.toggle_color(),
             Row::Replies => self.toggle_replies(),
             Row::Groups => self.toggle_groups(),
@@ -190,6 +198,7 @@ impl TerminalView {
         match row {
             Row::Font => self.metrics.regular.family.clone(),
             Row::Size => format!("{}", self.base_size).into(),
+            Row::Theme => SharedString::from(self.theme.label),
             Row::Color => on(self.color),
             Row::Replies => on(self.replies_shown),
             Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
@@ -203,6 +212,7 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
     match row {
         Row::Font => ("Skrift", None),
         Row::Size => ("Skriftstørrelse", None),
+        Row::Theme => ("Tema", None),
         Row::Color => ("Farger", Some(shortcuts::label(Command::Color))),
         Row::Replies => ("Siste melding", Some(shortcuts::label(Command::Replies))),
         Row::Groups => ("Grupper", None),

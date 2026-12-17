@@ -3,7 +3,7 @@
 //! corners are square, as GPUI clips to rectangles and the glow of the color look would show past round ones.
 
 use gpui::{
-    BoxShadow, CursorStyle, Decorations, Div, Edges, Hsla, MouseButton, Pixels, ResizeEdge, Size, Tiling, Window, black, div,
+    BoxShadow, CursorStyle, Decorations, Div, Edges, Hsla, MouseButton, Pixels, ResizeEdge, Size, Tiling, Window, div,
     point, prelude::*, px, size,
 };
 
@@ -33,7 +33,7 @@ pub fn render(content: Div, line: Hsla, window: &mut Window) -> Div {
     };
     window.set_client_inset(SHADOW);
     let border = sides(tiling, BORDER);
-    let shadow = BoxShadow { color: Hsla { a: 0.4, ..black() }, offset: point(px(0.0), px(0.0)), blur_radius: SHADOW / 2.0, spread_radius: px(0.0) };
+    let shadow = BoxShadow { color: crate::theme::outside(0.4), offset: point(px(0.0), px(0.0)), blur_radius: SHADOW / 2.0, spread_radius: px(0.0) };
     let content = content
         .border_color(line)
         .border_t(border.top)

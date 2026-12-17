@@ -13,7 +13,7 @@ use gpui::{
 use crate::scale::px;
 
 use crate::terminal::TerminalView;
-use crate::theme::{Theme, UI_FONT, hsla, mix};
+use crate::theme::{Theme, UI_FONT, hsla};
 
 pub const HEIGHT: f32 = 38.0;
 pub const TITLE_HEIGHT: f32 = 30.0;
@@ -184,10 +184,10 @@ impl Button {
         let theme = view.theme;
         let panel = view.panel();
         Button {
-            icon: hsla(mix(theme.foreground, theme.background, 0.4)),
+            icon: hsla(theme.on_list(0.6)),
             bright: hsla(theme.foreground),
-            hover: hsla(mix(panel, theme.foreground, 0.08)),
-            pressed: hsla(mix(panel, theme.foreground, 0.14)),
+            hover: hsla(theme.ink(panel, 0.08)),
+            pressed: hsla(theme.ink(panel, 0.14)),
         }
     }
 
@@ -221,7 +221,7 @@ fn logo(theme: &Theme) -> Div {
         .pl(px(8.0))
         .text_size(px(13.5))
         .font_weight(FontWeight::BOLD)
-        .text_color(hsla(mix(theme.foreground, theme.background, 0.15)))
+        .text_color(hsla(theme.on_list(0.85)))
         .child("nerd")
         .child(div().text_color(hsla(theme.accent)).child("r"))
 }
@@ -243,7 +243,7 @@ pub fn build_tag(view: &TerminalView) -> Option<Div> {
         })
         .as_ref()?;
     let theme = view.theme;
-    let color = if cfg!(debug_assertions) { hsla(theme.accent) } else { hsla(mix(theme.foreground, theme.background, 0.55)) };
+    let color = if cfg!(debug_assertions) { hsla(theme.accent) } else { hsla(theme.on_list(0.45)) };
     let tag = div()
         .flex_none()
         .min_w_0()

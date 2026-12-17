@@ -4,14 +4,27 @@ use nerdr_core_protocol::screen::{Color, ColorOverrides, Style};
 
 pub const UI_FONT: &str = ".SystemUIFont";
 
+/// Colors the app mixes itself are not here, but come from `ink`, `glass`, `shade` and
+/// `sink`, so what is drawn for the dark theme keeps its contrast in the others.
 pub struct Theme {
+    /// What the settings file says, so the choice survives a restart.
+    pub name: &'static str,
+    pub label: &'static str,
     pub foreground: Rgb,
+    /// The terminal.
     pub background: Rgb,
-    /// Around the terminal, darker so the terminal stands out from the app.
+    /// Around the terminal, so the terminal stands out from the app.
     pub surround: Rgb,
-    /// The orange of nerdr, as in the TUI: what waits for you, and search hits.
+    /// Popups, over the terminal.
+    pub raised: Rgb,
+    /// What `glass` lays over the list: light where raised is light, so the chosen row comes
+    /// forward in both.
+    pub lift: Rgb,
+    /// What waits for you, and search hits.
     pub accent: Rgb,
     pub cursor: Rgb,
+    /// The glows behind the list, top left and bottom right.
+    pub glows: [Rgb; 2],
     pub ansi: [Rgb; 16],
 }
 
@@ -23,12 +36,20 @@ const fn hex(c: u32) -> Rgb {
     }
 }
 
-pub const NERDR: Theme = Theme {
+const BLACK: Rgb = hex(0x000000);
+const WHITE: Rgb = hex(0xffffff);
+
+pub static NERDR: Theme = Theme {
+    name: "dark",
+    label: "Mørk",
     foreground: hex(0xd4d6de),
     background: hex(0x17181d),
     surround: hex(0x0f1014),
+    raised: hex(0x17181d),
+    lift: hex(0xd4d6de),
     accent: hex(0xd97757),
     cursor: hex(0xf0b86e),
+    glows: [hex(0x8b5cf6), hex(0x14b8a6)],
     ansi: [
         hex(0x22232c),
         hex(0xe46c6c),
@@ -48,6 +69,49 @@ pub const NERDR: Theme = Theme {
         hex(0xeef0f6),
     ],
 };
+
+/// 7 and 15 are dark, since programs print them on the default background.
+const LIGHT_ANSI: [Rgb; 16] = [
+    hex(0x2b2a31),
+    hex(0xc62f3e),
+    hex(0x277841),
+    hex(0x906000),
+    hex(0x2563c9),
+    hex(0x9333b8),
+    hex(0x0d767f),
+    hex(0x6a6974),
+    hex(0x8a8893),
+    hex(0xce2336),
+    hex(0x2d7846),
+    hex(0x8e6214),
+    hex(0x2465d3),
+    hex(0xa134ce),
+    hex(0x20747b),
+    hex(0x121116),
+];
+
+/// The orange of the dark theme, dark enough for light grounds.
+const LIGHT_ACCENT: Rgb = hex(0xc95530);
+
+pub static LIGHT: Theme = Theme {
+    name: "light",
+    label: "Lys",
+    foreground: hex(0x24272e),
+    background: hex(0xeceef1),
+    surround: hex(0xd8dbe1),
+    raised: WHITE,
+    lift: WHITE,
+    accent: LIGHT_ACCENT,
+    cursor: LIGHT_ACCENT,
+    glows: [hex(0x8b5cf6), hex(0x14b8a6)],
+    ansi: LIGHT_ANSI,
+};
+
+pub static THEMES: [&Theme; 2] = [&NERDR, &LIGHT];
+
+pub fn named(name: Option<&str>) -> &'static Theme {
+    THEMES.into_iter().find(|t| Some(t.name) == name).unwrap_or(&NERDR)
+}
 
 /// Colors 16–255 are the xterm cube and gray ramp, so programs that pick them get what
 /// they expect in every theme.
@@ -91,11 +155,77 @@ impl Theme {
     }
 
     pub fn dim(&self) -> Rgb {
-        mix(self.foreground, self.background, 0.45)
+        self.ink(self.background, 0.55)
     }
 
     pub fn subdued(&self) -> Rgb {
-        mix(self.foreground, self.background, 0.5)
+        self.ink(self.background, 0.5)
+    }
+
+    /// Behind the list and the bars.
+    pub fn panel(&self) -> Rgb {
+        mix(self.surround, self.background, 0.2)
+    }
+
+    /// `amount` of the way from `on` to the foreground in the dark theme, and in the others
+    /// as far as it takes to get the same contrast.
+    pub fn ink(&self, on: Rgb, amount: f32) -> Rgb {
+        mix(on, self.foreground, self.equal(on, self.foreground, NERDR.background, NERDR.foreground, amount))
+    }
+
+    /// Toward black, as `ink` is toward the foreground.
+    pub fn sink(&self, on: Rgb, amount: f32) -> Rgb {
+        mix(on, BLACK, self.equal(on, BLACK, NERDR.panel(), BLACK, amount))
+    }
+
+    /// `lift` laid over the panel, for surfaces and lines that show what is under.
+    pub fn glass(&self, alpha: f32) -> Hsla {
+        let a = self.equal(self.panel(), self.lift, NERDR.panel(), NERDR.lift, alpha);
+        Hsla { a, ..hsla(self.lift) }
+    }
+
+    /// Black laid over the panel, for shadows.
+    pub fn shade(&self, alpha: f32) -> Hsla {
+        let a = self.equal(self.panel(), BLACK, NERDR.panel(), BLACK, alpha);
+        Hsla { a, ..hsla(BLACK) }
+    }
+
+    /// Behind the list, halfway down its gradient.
+    pub fn list(&self) -> Rgb {
+        self.sink(self.panel(), 0.52)
+    }
+
+    /// Text on the list, mixed as `ink` from the background but matched against the list,
+    /// since the list is darker than the terminal in both themes.
+    pub fn on_list(&self, amount: f32) -> Rgb {
+        let target = contrast_f(mix_f(NERDR.background, NERDR.foreground, amount), lin(NERDR.list()));
+        let s = self.reach(self.background, self.foreground, self.list(), target, amount);
+        mix(self.background, self.foreground, s)
+    }
+
+    /// How far from `on` toward `to` gives the contrast the dark theme gets from `amount`
+    /// of the way from `like_on` to `like_to`.
+    fn equal(&self, on: Rgb, to: Rgb, like_on: Rgb, like_to: Rgb, amount: f32) -> f32 {
+        let target = contrast_f(mix_f(like_on, like_to, amount), lin(like_on));
+        self.reach(on, to, on, target, amount)
+    }
+
+    /// How far from `from` toward `to` reaches `target` against `against`. The dark theme
+    /// is where the targets come from, so it keeps `amount`.
+    fn reach(&self, from: Rgb, to: Rgb, against: Rgb, target: f32, amount: f32) -> f32 {
+        if std::ptr::eq(self, &NERDR) {
+            return amount;
+        }
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..20 {
+            let mid = (low + high) / 2.0;
+            if contrast_f(mix_f(from, to, mid), lin(against)) < target {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        high
     }
 
     fn default_fg(&self, o: &ColorOverrides, reverse: bool) -> Rgb {
@@ -146,6 +276,29 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     }
 }
 
+fn channel(v: f32) -> f32 {
+    let v = v / 255.0;
+    if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+
+fn mix_f(a: Rgb, b: Rgb, t: f32) -> f32 {
+    let m = |x: u8, y: u8| channel(x as f32 + (y as f32 - x as f32) * t);
+    0.2126 * m(a.r, b.r) + 0.7152 * m(a.g, b.g) + 0.0722 * m(a.b, b.b)
+}
+
+fn lin(c: Rgb) -> f32 {
+    mix_f(c, c, 0.0)
+}
+
+fn contrast_f(a: f32, b: f32) -> f32 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// A shadow outside the window, on the desktop, which is the same in every theme.
+pub fn outside(alpha: f32) -> Hsla {
+    Hsla { a: alpha, ..hsla(BLACK) }
+}
+
 pub fn hsla(c: Rgb) -> Hsla {
     Rgba {
         r: c.r as f32 / 255.0,
@@ -159,6 +312,75 @@ pub fn hsla(c: Rgb) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The WCAG ratio, from 1 for the same color to 21 for black on white.
+    fn contrast(a: Rgb, b: Rgb) -> f32 {
+        contrast_f(lin(a), lin(b))
+    }
+
+    #[test]
+    fn every_theme_keeps_the_contrast_of_the_dark_one() {
+        for t in THEMES {
+            for amount in [0.04, 0.08, 0.12, 0.18, 0.35, 0.42, 0.55, 0.85] {
+                let want = contrast(NERDR.ink(NERDR.background, amount), NERDR.background);
+                let got = contrast(t.ink(t.background, amount), t.background);
+                assert!((got / want - 1.0).abs() < 0.03, "{} ink {amount}: {got} against {want}", t.name);
+                let want = contrast(NERDR.on_list(amount), NERDR.list());
+                let got = contrast(t.on_list(amount), t.list());
+                assert!((got / want - 1.0).abs() < 0.03, "{} on the list {amount}: {got} against {want}", t.name);
+            }
+        }
+    }
+
+    #[test]
+    fn text_can_be_read_in_every_theme() {
+        for t in THEMES {
+            let readable = |what: &str, a: Rgb, b: Rgb, least: f32| {
+                let c = contrast(a, b);
+                assert!(c >= least, "{}: {what} is {c:.2}", t.name);
+            };
+            readable("dim", t.dim(), t.background, 4.5);
+            readable("the accent", t.accent, t.background, 3.0);
+            readable("text on the accent", t.background, t.accent, 3.0);
+            for i in (1..=7).chain(9..=15) {
+                readable(&format!("ansi {i}"), t.ansi[i], t.background, 4.5);
+            }
+            readable("dim on the list", t.on_list(0.55), t.list(), 4.5);
+            readable("the accent on the list", t.accent, t.list(), 3.0);
+            for i in [1, 2, 4] {
+                readable(&format!("ansi {i} on the list"), t.ansi[i], t.list(), 3.0);
+            }
+        }
+    }
+
+    /// A color written somewhere else is one the other themes do not get to choose.
+    #[test]
+    fn colors_come_from_the_theme() {
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    files(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("theme.rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        for p in found {
+            let text = std::fs::read_to_string(&p).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                let hex = line.match_indices("0x").any(|(i, _)| {
+                    let digits = line[i + 2..].chars().take_while(char::is_ascii_hexdigit).count();
+                    digits == 6
+                });
+                let line = line.replace("transparent_black()", "").replace("transparent_white()", "");
+                let named = ["black()", "white()", "gpui::rgb(", "gpui::rgba("].iter().any(|c| line.contains(c));
+                assert!(!hex && !named, "{}:{}: {}", p.display(), n + 1, line.trim());
+            }
+        }
+    }
 
     #[test]
     fn the_cube_and_the_gray_ramp_are_xterms() {
