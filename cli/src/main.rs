@@ -1,5 +1,7 @@
 mod appen;
 mod diff;
+#[cfg(test)]
+mod fasit;
 mod forklar;
 mod hjelp;
 mod kommandoer;

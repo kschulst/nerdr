@@ -42,13 +42,18 @@ pub(crate) struct Oppføring<'a> {
 /// og `liste` starter ingen.
 pub fn liste(som_json: bool) -> io::Result<()> {
     let terminaler = terminaler_uten_start()?.unwrap_or_default();
-    let oppføringer = oppføringer(&terminaler, &registeret());
+    skriv(&liste_ut(&terminaler, &registeret(), som_json))
+}
+
+/// Det `liste` skriver, uten kjernen, så fasiten kan lages fra en fast liste.
+pub(crate) fn liste_ut(terminaler: &[Terminal], registeret: &Path, som_json: bool) -> String {
+    let oppføringer = oppføringer(terminaler, registeret);
     let kort: Vec<Terminal> = oppføringer.iter().map(|o| o.terminal.clone()).collect();
     let rader = rader(&kort, &oppføringer);
     let i_rekkefølge: Vec<&Oppføring> = rader.iter().filter_map(|r| oppføring(&oppføringer, r)).collect();
 
     if som_json {
-        return skriv(&format!("{}\n", liste_json(&i_rekkefølge)));
+        return format!("{}\n", liste_json(&i_rekkefølge));
     }
     let mut ut = String::new();
     if oppføringer.is_empty() {
@@ -73,16 +78,21 @@ pub fn liste(som_json: bool) -> io::Result<()> {
         let sesjon = &o.terminal.sesjonsnavn;
         let _ = writeln!(ut, "{}  {:<5}  {sesjon}  {navn}{branch}{oppgave}", glyf(o.merke), o.terminal.id);
     }
-    skriv(&ut)
+    ut
 }
 
 pub fn samtaler(som_json: bool) -> io::Result<()> {
     let terminaler = terminaler_uten_start()?.unwrap_or_default();
-    let kjører = kjørende_samtaler(&terminaler, &registeret());
-    let samtaler = samtaler::siste(&konfigkatalog().join("projects"), ny::SAMTALER, &kjører);
+    skriv(&samtaler_ut(&terminaler, &konfigkatalog(), som_json))
+}
+
+/// `konfig` er mappa til Claude Code, med `sessions` og `projects`.
+pub(crate) fn samtaler_ut(terminaler: &[Terminal], konfig: &Path, som_json: bool) -> String {
+    let kjører = kjørende_samtaler(terminaler, &konfig.join("sessions"));
+    let samtaler = samtaler::siste(&konfig.join("projects"), ny::SAMTALER, &kjører);
 
     if som_json {
-        return skriv(&format!("{}\n", samtaler_json(&samtaler)));
+        return format!("{}\n", samtaler_json(&samtaler));
     }
     let mut ut = String::new();
     if samtaler.is_empty() {
@@ -92,7 +102,7 @@ pub fn samtaler(som_json: bool) -> io::Result<()> {
         let alder = varighet(nå_ms().saturating_sub(ms(s.endret)));
         let _ = writeln!(ut, "{alder:>4}  {}  {}  {}", s.id, mappenavn(&s.mappe), s.tittel);
     }
-    skriv(&ut)
+    ut
 }
 
 /// Uten `mappe` fortsettes samtalen i mappa den hørte til.

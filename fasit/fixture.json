@@ -1,0 +1,160 @@
+{
+  "terminal_list": {
+    "sessions": [
+      { "id": "s1", "name": "nerdr" },
+      { "id": "s2", "name": "api" },
+      { "id": "s3", "name": "Fiks reconnect" },
+      { "id": "s4", "name": "starter" },
+      { "id": "s5", "name": "feilet" },
+      { "id": "s6", "name": "utenfra" },
+      { "id": "s7", "name": "rest" },
+      { "id": "s8", "name": "ny-status" },
+      { "id": "s9", "name": "api-2" }
+    ],
+    "terminals": [
+      {
+        "id": "t1", "session": "s1", "command": ["claude"], "cwd": "$ROT/nerdr", "start_cwd": "$ROT/nerdr",
+        "pid": 101, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1", "nerdr.sett": "1700000000500" },
+        "title": "✳ Fiks testene",
+        "foreground": { "pid": 1001, "name": "claude" },
+        "status": { "state": "blocked", "kind": "permission", "app": "claude-code", "changed": 1700000001000 }
+      },
+      {
+        "id": "t2", "session": "s2", "command": ["claude"], "cwd": "$ROT/api", "start_cwd": "$ROT/api",
+        "pid": 102, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1", "nerdr.sett": "1700000002000" },
+        "title": "✳ Skriv dokumentasjonen",
+        "foreground": { "pid": 1002, "name": "claude" },
+        "status": { "state": "idle", "app": "claude-code", "changed": 1700000003000 }
+      },
+      {
+        "id": "t3", "session": "s3", "command": ["claude"], "cwd": "$ROT/nerdr/app", "start_cwd": "$ROT/nerdr",
+        "pid": 103, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1", "nerdr.forelder": "t1" },
+        "title": "⠐ Koble til på nytt",
+        "foreground": { "pid": 1003, "name": "claude" },
+        "status": { "state": "working", "app": "claude-code", "changed": 1700000004000 }
+      },
+      {
+        "id": "t4", "session": "s4", "command": ["claude"], "cwd": "$ROT/api", "start_cwd": "$ROT/api",
+        "pid": 104, "cols": 80, "rows": 24, "started": 0,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1" },
+        "title": ""
+      },
+      {
+        "id": "t5", "session": "s5", "command": ["claude"], "cwd": "$ROT/api", "start_cwd": "$ROT/api",
+        "pid": 105, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1" },
+        "title": "",
+        "exit": { "code": 127 }
+      },
+      {
+        "id": "t6", "session": "s6", "command": ["zsh"], "cwd": "$ROT/nerdr", "start_cwd": "$ROT",
+        "pid": 106, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": {},
+        "title": "✳ Se over PR-en",
+        "foreground": { "pid": 1006, "name": "claude" },
+        "status": { "state": "done", "app": "claude-code", "changed": 1700000005000 }
+      },
+      {
+        "id": "t7", "session": "s1", "command": ["zsh", "-l"], "cwd": "$ROT/nerdr", "start_cwd": "$ROT/nerdr",
+        "pid": 107, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1" },
+        "title": "maskin.local",
+        "foreground": { "pid": 107, "name": "-zsh" }
+      },
+      {
+        "id": "t8", "session": "s7", "command": ["zsh", "-l"], "cwd": "$ROT/api", "start_cwd": "$ROT/api",
+        "pid": 108, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1" },
+        "title": "nvim",
+        "foreground": { "pid": 1008, "name": "nvim" }
+      },
+      {
+        "id": "t9", "session": "s1", "command": ["claude"], "cwd": "$ROT/nerdr", "start_cwd": "$ROT/nerdr",
+        "pid": 109, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1", "nerdr.sett": "1700000009000" },
+        "title": "✳ Rydd i README",
+        "foreground": { "pid": 1009, "name": "claude" },
+        "status": { "state": "done", "app": "claude-code", "changed": 1700000006000 }
+      },
+      {
+        "id": "t10", "session": "s8", "command": ["claude"], "cwd": "$ROT/nerdr", "start_cwd": "$ROT/nerdr",
+        "pid": 110, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1" },
+        "title": "✳ Prøv noe nytt",
+        "foreground": { "pid": 1010, "name": "claude" },
+        "status": { "state": "noe-nytt", "app": "claude-code", "changed": 0 }
+      },
+      {
+        "id": "t11", "session": "s9", "command": ["claude"], "cwd": "$ROT/api", "start_cwd": "$ROT/api",
+        "pid": 111, "cols": 80, "rows": 24, "started": 1700000000000,
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1", "nerdr.sett": "1700000000000" },
+        "title": "✳ Hent token",
+        "foreground": { "pid": 1011, "name": "claude" },
+        "status": { "state": "error", "app": "claude-code", "changed": 1700000007000 }
+      }
+    ]
+  },
+  "registry": {
+    "1001": { "sessionId": "11111111-1111-4111-8111-111111111111", "updatedAt": 1700000001000, "kind": "interactive" },
+    "1006": { "sessionId": "66666666-6666-4666-8666-666666666666", "updatedAt": 1700000005000, "statusUpdatedAt": 1700000004500, "kind": "interactive" },
+    "1010": { "sessionId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "updatedAt": 1700000008000, "statusUpdatedAt": 1700000007500, "kind": "interactive" }
+  },
+  "transcripts": [
+    {
+      "project": "-rot-nerdr", "id": "11111111-1111-4111-8111-111111111111", "modified": 1700000009000,
+      "lines": [
+        { "type": "user", "cwd": "$ROT/nerdr" },
+        { "type": "ai-title", "aiTitle": "Kjører i t1" }
+      ]
+    },
+    {
+      "project": "-rot-nerdr", "id": "22222222-2222-4222-8222-222222222222", "modified": 1700000008000,
+      "lines": [
+        { "type": "user", "cwd": "$ROT/nerdr" },
+        { "type": "ai-title", "aiTitle": "Laget av Claude" },
+        { "type": "custom-title", "customTitle": "Gitt av brukeren" }
+      ]
+    },
+    {
+      "project": "-rot-api", "id": "33333333-3333-4333-8333-333333333333", "modified": 1700000007000,
+      "lines": [
+        { "type": "user", "cwd": "$ROT/api" },
+        { "type": "ai-title", "aiTitle": "Bare fra Claude" }
+      ]
+    },
+    {
+      "project": "-rot-api", "id": "44444444-4444-4444-8444-444444444444", "modified": 1700000006000,
+      "lines": [
+        { "type": "user", "cwd": "$ROT/api" },
+        { "type": "last-prompt", "lastPrompt": "\n  Første linje i meldingen\nog den andre" }
+      ]
+    },
+    {
+      "project": "-rot-borte", "id": "55555555-5555-4555-8555-555555555555", "modified": 1700000005000,
+      "lines": [
+        { "type": "user", "cwd": "$ROT/borte" },
+        { "type": "ai-title", "aiTitle": "Mappa finnes ikke" }
+      ]
+    },
+    {
+      "project": "-rot-api", "id": "77777777-7777-4777-8777-777777777777", "modified": 1700000004000,
+      "lines": [
+        { "type": "user", "cwd": "$ROT/api" }
+      ]
+    },
+    {
+      "project": "-rot-api", "id": "rart; navn", "modified": 1700000003000,
+      "lines": [
+        { "type": "user", "cwd": "$ROT/api" },
+        { "type": "ai-title", "aiTitle": "Ugyldig id" }
+      ]
+    }
+  ],
+  "repos": [
+    { "folder": "$ROT/nerdr", "head": "ref: refs/heads/main" }
+  ],
+  "folders": ["$ROT/nerdr/app", "$ROT/api"]
+}
