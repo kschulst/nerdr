@@ -6,7 +6,7 @@ hvem som er ferdig og hvem som jobber, og klikker deg inn i den du vil.
 
 Claude-ene kjører videre når du lukker vinduet, og er der når du åpner det igjen.
 
-<!-- Skjermbilde av appen fra scripts/eksempel.sh -->
+![nerdr med sju Claude-er, der én spør, to er ferdige og én jobber](docs/nerdr-app.png)
 
 ## Installer
 
@@ -114,7 +114,8 @@ sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
 - `scripts/tui-test.sh` kjører nerdr mot en falsk Claude og en isolert kjerne,
   i en egen tmux-server som bare er verten for nerdr. Den trenger tmux.
 - `scripts/eksempel.sh` åpner appen mot en egen kjerne, til skjermbilder, med
-  ett kort for hver tilstand.
+  ekte Claude-er som spør, jobber og er ferdige. `NERDR_EKSEMPEL=~/git` gir
+  stien `~/git/nerdr` i Claude Code, som i `docs/nerdr-app.png`.
 - `scripts/installer-test.sh` kjører installeringen og avinstalleringen mot en
   release i en lokal mappe og et falskt `HOME`.
 - En tag som `v1.0.0` får `.github/workflows/release.yml` til å bygge nerdr og
