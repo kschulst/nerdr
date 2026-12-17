@@ -3,9 +3,9 @@
 use nerdr_core_protocol::input::{InputEvent, Key, KeyAction, KeyEvent as KjerneTast, Mod, MouseAction, MouseButton as KjerneKnapp, MouseEvent as KjerneMus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-pub use nerdr_kjerne::prefiks::Prefiks;
+pub use crate::prefiks::Prefiks;
 
-/// Prefikset som tast. Utenfor `nerdr-kjerne`, som ikke kjenner crossterm.
+/// Prefikset som tast.
 pub trait PrefiksTast {
     fn er(&self, k: &KeyEvent) -> bool;
 

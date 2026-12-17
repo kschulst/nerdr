@@ -1,10 +1,13 @@
 //! Tilstanden til nerdr og hendelsesløkka.
 
-use nerdr_core_protocol::session::Session;
-use nerdr_core_protocol::terminal::Terminal as KjerneTerminal;
-use nerdr_kjerne::register::Registrert;
-use nerdr_kjerne::terminaler::Terminal;
-use nerdr_kjerne::{git, konfigkatalog};
+use nerdr_client::agent::Agent;
+use nerdr_client::cleanup::Cleanup;
+use nerdr_client::claude_code::ClaudeCode;
+use nerdr_client::id::TerminalId;
+use nerdr_client::repo::Repo;
+use nerdr_client::roster::Roster;
+use nerdr_client::terminal::Terminal;
+use nerdr_client::time::Timestamp;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::execute;
@@ -18,8 +21,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use crate::{AktivPane, innstillinger, Fokus, Hendelse, Svar, bokser, tegn};
-use nerdr_kjerne::agent::Agent;
-use nerdr_kjerne::grupper::Plassering;
+use crate::grupper::Plassering;
 use crate::omverden::Omverden;
 use crate::popup::Popup;
 use crate::tegn::Mål;
@@ -49,52 +51,46 @@ pub(crate) struct App {
     /// Hva svaret på et kall gjelder, etter id-en kallet fikk.
     pub(crate) venter: HashMap<u64, Svar>,
 
-    /// Terminalene i kjernen slik kjernen sender dem. `terminaler` regnes ut
-    /// av dem, så hendelsene bare endrer det kjernen har sagt.
-    pub(crate) rå: Vec<KjerneTerminal>,
-    /// Sesjonene i kjernen, med navnene.
-    pub(crate) sesjoner: Vec<Session>,
-    /// Alle terminalene, etter når de ble laget.
-    pub(crate) terminaler: Vec<Terminal>,
+    /// Terminalene og sesjonene i kjernen, med samtalene registeret har for
+    /// Claude-ene. Hendelsene endrer bare det kjernen har sagt.
+    pub(crate) roster: Roster,
     /// Terminalene som har et kort i lista.
     pub(crate) agent_terminaler: Vec<Terminal>,
     /// Terminal-id → det kortet i lista står for.
-    pub(crate) agenter: HashMap<String, Agent>,
-    /// Terminal-id → samtalen registeret har for Claude-en.
-    pub(crate) samtaler: HashMap<String, Registrert>,
+    pub(crate) agenter: HashMap<TerminalId, Agent>,
     /// Terminaler nerdr har bedt kjernen fjerne.
-    pub(crate) stoppet: HashSet<String>,
-    /// Konfigurasjonskatalogen til Claude Code, med samtalene i `projects`.
-    pub(crate) konfig: PathBuf,
+    pub(crate) stoppet: HashSet<TerminalId>,
+    /// Registeret og samtalene til Claude Code.
+    pub(crate) claude_code: ClaudeCode,
     /// Lest bare når lista er tom, for det er da du lurer på hvor de er.
     pub(crate) utenfor_kjernen: usize,
     /// Terminal-id → repoet og branchen mappa til Claude-en står i.
-    pub(crate) repoer: HashMap<String, git::Repo>,
+    pub(crate) repoer: HashMap<TerminalId, Repo>,
     /// Terminal-id → da du sist var inne i terminalen, også skrevet som etikett.
     /// En Claude nerdr ikke har sett før, regnes som sett, så ingenting havner
     /// i «venter på deg» første gang nerdr starter.
-    pub(crate) sett: HashMap<String, u64>,
+    pub(crate) sett: HashMap<TerminalId, Timestamp>,
     /// Terminalen du er inne i, og plassen den hadde da du gikk inn. Den blir
     /// stående der i delen til du går ut, så kortet ikke flytter seg for hver
     /// melding.
-    pub(crate) låst: Option<(String, Plassering)>,
+    pub(crate) låst: Option<(TerminalId, Plassering)>,
     /// Terminalen du sist gikk ut av, med plassen fra `låst` og når du gikk
     /// ut. Den holdes til neste endring fra kjernen, fordi tilstanden nerdr
     /// har, kan være eldre enn prompten du nettopp sendte.
-    pub(crate) forlatt: Option<(String, Plassering, Instant)>,
+    pub(crate) forlatt: Option<(TerminalId, Plassering, Instant)>,
     /// Da repoene og branchene sist ble lest. Kjernen sier ikke fra når en
     /// branch byttes.
     pub(crate) repoer_lest: Instant,
     /// Da en sesjon nerdr har startet, ble stående med bare skall.
-    pub(crate) bare_skall_siden: HashMap<String, Instant>,
+    pub(crate) rydding: Cleanup,
     /// Prosjektene som er brettet sammen, når lista er ordnet etter mappe.
     pub(crate) brettet: HashSet<String>,
 
     /// Claude-en som er valgt i lista, og som vises til høyre.
-    pub(crate) valgt: Option<String>,
+    pub(crate) valgt: Option<TerminalId>,
     /// Id-en til kortet piltastene står på i lista. Den byttes til først med
     /// `⏎`, så du kan bla forbi andre uten å bytte Claude.
-    pub(crate) peker: Option<String>,
+    pub(crate) peker: Option<TerminalId>,
     /// Bredden på lista med skillelinja, når den ikke er en stripe.
     pub(crate) liste_bredde: u16,
     /// Lista er en stripe med bare tegnene.
@@ -107,14 +103,14 @@ pub(crate) struct App {
     /// Lista ruller så den valgte vises, til du ruller den selv.
     pub(crate) liste_følger: bool,
     /// Terminalen som vises til høyre, og som nerdr er koblet til.
-    pub(crate) vist: Option<String>,
-    pub(crate) forrige_fane: Option<String>,
+    pub(crate) vist: Option<TerminalId>,
+    pub(crate) forrige_fane: Option<TerminalId>,
     /// Terminalen nerdr er koblet til som `control`. Er det en annen enn
     /// `vist`, er `terminal.detach` på vei.
-    pub(crate) festet: Option<String>,
+    pub(crate) festet: Option<TerminalId>,
     /// Terminalen og størrelsen nerdr sist ba om, så en tegning med samme boks
     /// ikke gir et nytt kall.
-    pub(crate) sendt_størrelse: Option<(String, (u16, u16))>,
+    pub(crate) sendt_størrelse: Option<(TerminalId, (u16, u16))>,
     pub(crate) markørform: SetCursorStyle,
     /// Vertsterminalen har fokus. Terminalen som vises, har det da også, og
     /// det er det som gir nerdr ledelsen over størrelsen.
@@ -141,8 +137,10 @@ pub(crate) struct App {
     /// Det nerdr ikke kunne gjøre, og når det skjedde.
     pub(crate) beskjed: Option<(String, Instant)>,
     /// Terminalen nerdr skal gå inn i når den dukker opp.
-    pub(crate) gå_inn_i: Option<String>,
+    pub(crate) gå_inn_i: Option<TerminalId>,
     pub(crate) ferdig: Option<String>,
+    /// Klokka, så en test kan la tiden gå.
+    pub(crate) klokke: fn() -> Timestamp,
 }
 
 impl App {
@@ -151,21 +149,18 @@ impl App {
             ut,
             tx,
             venter: HashMap::new(),
-            rå: Vec::new(),
-            sesjoner: Vec::new(),
-            terminaler: Vec::new(),
+            roster: Roster::default(),
             agent_terminaler: Vec::new(),
             agenter: HashMap::new(),
-            samtaler: HashMap::new(),
             stoppet: HashSet::new(),
-            konfig: konfigkatalog(),
+            claude_code: ClaudeCode::from_env(),
             utenfor_kjernen: 0,
             repoer: HashMap::new(),
             sett: HashMap::new(),
             låst: None,
             forlatt: None,
             repoer_lest: Instant::now(),
-            bare_skall_siden: HashMap::new(),
+            rydding: Cleanup::default(),
             brettet: HashSet::new(),
             valgt: None,
             peker: None,
@@ -196,6 +191,7 @@ impl App {
             beskjed: None,
             gå_inn_i: None,
             ferdig: None,
+            klokke: Timestamp::now,
         }
     }
 

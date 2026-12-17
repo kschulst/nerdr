@@ -15,7 +15,6 @@ mod tilkobling;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -23,9 +22,11 @@ use nerdr_core_protocol::rpc::{JsonRpc, Notification, RpcError};
 use nerdr_core_protocol::screen::{Row, Run, Style};
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::{self as kjernen, State, Status};
-use nerdr_kjerne::kobling::Melding;
-use nerdr_kjerne::register::Registrert;
-use nerdr_kjerne::terminaler::{CLAUDE, STARTET};
+use nerdr_client::agent::Registered;
+use nerdr_client::claude_code::ClaudeCode;
+use nerdr_client::event::Event as KjerneHendelse;
+use nerdr_client::id::ConversationId;
+use nerdr_client::time::Timestamp;
 use ratatui::Terminal as Skjerm;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -34,7 +35,7 @@ use ratatui::text::Span;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::omverden::Omverden;
+use crate::omverden::{Melding, Omverden};
 use crate::{App, Hendelse, taster, tegn};
 
 #[derive(Default)]
@@ -43,7 +44,7 @@ struct Logg {
     alle: Vec<(u64, &'static str, Value)>,
     /// Kallene siden sist `kalt` ble spurt.
     sendt: Vec<(&'static str, Value)>,
-    samtaler: HashMap<u32, Registrert>,
+    samtaler: HashMap<u32, Registered>,
 }
 
 struct Falsk(Rc<RefCell<Logg>>);
@@ -61,7 +62,7 @@ impl Omverden for Falsk {
         true
     }
 
-    fn samtale(&self, pid: u32) -> Option<Registrert> {
+    fn registrert(&self, pid: u32) -> Option<Registered> {
         self.0.borrow().samtaler.get(&pid).cloned()
     }
 
@@ -84,7 +85,7 @@ pub fn kjerne_terminal(id: &str) -> kjernen::Terminal {
         cols: 80,
         rows: 24,
         labels: BTreeMap::new(),
-        started: crate::nå_ms(),
+        started: nerdr_client::time::Timestamp::now().millis(),
         exit: None,
         title: String::new(),
         foreground: None,
@@ -95,7 +96,7 @@ pub fn kjerne_terminal(id: &str) -> kjernen::Terminal {
 /// En terminal nerdr har startet for en Claude, uten status.
 pub fn nerdr_claude(id: &str) -> kjernen::Terminal {
     let mut t = kjerne_terminal(id);
-    t.labels = BTreeMap::from([(STARTET.into(), "1".into()), (CLAUDE.into(), "1".into())]);
+    t.labels = BTreeMap::from([("nerdr.startet".into(), "1".into()), ("nerdr.claude".into(), "1".into())]);
     t
 }
 
@@ -143,7 +144,7 @@ impl Prøve {
         let (tx, _) = std::sync::mpsc::channel();
         let mut app = App::ny(Box::new(Falsk(logg.clone())), tx);
         app.prefiks = taster::Prefiks::default();
-        app.konfig = PathBuf::from("/finnes/ikke");
+        app.claude_code = ClaudeCode::at("/finnes/ikke");
         let mut p = Prøve { app, logg, kjerne: Vec::new(), sesjoner: Vec::new() };
         p.app.start_kjernen();
         p
@@ -178,7 +179,7 @@ impl Prøve {
 
     pub fn varsel(&mut self, metode: &str, params: impl Serialize) -> bool {
         let params = serde_json::to_value(params).expect("serialiserbar");
-        self.melding(Melding::Varsel(Notification { jsonrpc: JsonRpc, method: metode.into(), params }))
+        self.melding(Melding::Hendelse(KjerneHendelse::parse(Notification { jsonrpc: JsonRpc, method: metode.into(), params })))
     }
 
     /// `events.started` for en terminal nerdr har startet i sesjonen med
@@ -192,7 +193,7 @@ impl Prøve {
     /// `events.started` for en ferdig terminal. Finnes ikke sesjonen, kommer
     /// `events.session` først, med navnet til mappa, som i kjernen.
     pub fn start_terminal(&mut self, t: kjernen::Terminal) {
-        let navn = nerdr_kjerne::tekst::mappenavn(std::path::Path::new(&t.cwd));
+        let navn = nerdr_client::text::folder_name(std::path::Path::new(&t.cwd));
         self.start_i_sesjon(t, &navn);
     }
 
@@ -243,7 +244,7 @@ impl Prøve {
     }
 
     pub fn samtale(&mut self, pid: u32, id: &str, endret: u64) {
-        self.logg.borrow_mut().samtaler.insert(pid, Registrert { id: id.into(), endret: Some(endret) });
+        self.logg.borrow_mut().samtaler.insert(pid, Registered { conversation: ConversationId::parse(id).unwrap(), changed: Some(Timestamp::from_millis(endret)) });
     }
 
     /// `"C-b"`, `"Enter"` eller ett tegn.
@@ -349,7 +350,7 @@ pub fn rader(linjer: &[&str]) -> Vec<Row> {
 /// Terminalene spørsmålet i popupen stopper, når det er et slikt spørsmål.
 pub fn stoppes(p: &Prøve) -> Option<Vec<String>> {
     match &p.app.spørsmål()?.svar {
-        crate::Ja::Stopp(terminaler) => Some(terminaler.clone()),
+        crate::Ja::Stopp(terminaler) => Some(terminaler.iter().map(|t| t.to_string()).collect()),
         _ => None,
     }
 }

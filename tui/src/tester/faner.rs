@@ -1,18 +1,17 @@
 use nerdr_core_protocol::terminal::{self as kjernen, Process};
-use nerdr_kjerne::terminaler::STARTET;
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Prøve, kjerne_terminal, sesjon_id, stoppes};
-use nerdr_kjerne::agent::Agent;
-use crate::{Fokus, tester};
+use nerdr_client::agent::Agent;
+use crate::Fokus;
 
 /// En skallterminal i sesjonen, som `c` lager den.
 fn fane(id: &str, sesjon: &str, program: &str) -> kjernen::Terminal {
     let mut t = kjerne_terminal(id);
     t.session = sesjon_id(sesjon);
-    t.labels = BTreeMap::from([(STARTET.into(), "1".into())]);
+    t.labels = BTreeMap::from([("nerdr.startet".into(), "1".into())]);
     t.foreground = Some(Process { pid: 1, name: program.into() });
     t
 }
@@ -26,7 +25,7 @@ fn med_claude() -> Prøve {
 }
 
 fn navn(p: &Prøve) -> Vec<(String, String)> {
-    p.app.faner().iter().map(|t| (t.id.clone(), t.fanenavn().to_string())).collect()
+    p.app.faner().iter().map(|t| (t.id.to_string(), t.tab_name().to_string())).collect()
 }
 
 #[test]
@@ -55,9 +54,9 @@ fn c_starter_et_skall_i_mappa_og_sesjonen_og_går_inn_i_det() {
     assert_eq!(params["command"][1], "-l");
 
     p.svar_på("terminal.start", json!(fane("t2", "a", "zsh")));
-    assert_eq!(p.app.vist.as_deref(), Some("t2"));
+    assert_eq!(p.app.vist.as_ref().map(|i| i.as_str()), Some("t2"));
     assert!(p.app.fokus == Fokus::Pane);
-    assert_eq!(p.app.valgt.as_deref(), Some("t1"), "kortet er fortsatt Claude-en");
+    assert_eq!(p.app.valgt.as_ref().map(|i| i.as_str()), Some("t1"), "kortet er fortsatt Claude-en");
     assert!(p.kalt().iter().any(|(m, k)| *m == "terminal.attach" && k["id"] == "t2"));
 }
 
@@ -68,7 +67,7 @@ fn fra_lista_går_du_inn_i_claude_fanen() {
     p.app.vis_fane("t2".into());
     p.app.bytt_fokus(Fokus::Liste);
     p.tast("Enter");
-    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    assert_eq!(p.app.vist.as_ref().map(|i| i.as_str()), Some("t1"));
 }
 
 #[test]
@@ -95,7 +94,7 @@ fn og_på_en_fane_blant_flere_stopper_bare_den() {
     p.tast("y");
     p.fjern("t2");
     assert_eq!(p.app.agent_terminaler.len(), 1);
-    assert_eq!(p.app.vist.as_deref(), Some("t1"), "Claude-fanen tar over");
+    assert_eq!(p.app.vist.as_ref().map(|i| i.as_str()), Some("t1"), "Claude-fanen tar over");
 }
 
 #[test]
@@ -125,7 +124,7 @@ fn et_program_som_står_igjen_uten_claude_blir_et_kort() {
     p.start_terminal(fane("t2", "a", "nvim"));
     p.varsel("events.exited", json!({ "id": "t1", "exit": { "code": 0 } }));
     p.fjern("t1");
-    assert!(matches!(p.app.agenter.get("t2"), Some(Agent::Rest)));
+    assert!(matches!(p.app.agenter.get("t2"), Some(Agent::Leftover)));
     assert!(p.skjerm().iter().any(|l| l.contains("nvim kjører")));
 }
 
@@ -137,7 +136,6 @@ fn bare_skall_i_ti_sekunder_stopper_sesjonen_når_tiden_går() {
     p.fjern("t1");
     p.kalt();
     assert!(!p.app.tikk() || p.kalt().is_empty(), "for tidlig");
-    p.app.bare_skall_siden.insert(sesjon_id("a"), tester::for_lenge_siden(Duration::from_secs(11)));
-    p.app.tikk();
+    p.app.rydd_ved(Instant::now() + Duration::from_secs(11));
     assert_eq!(p.kalt(), [("terminal.stop", json!({ "id": "t2" }))]);
 }

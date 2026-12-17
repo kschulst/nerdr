@@ -2,8 +2,8 @@ use nerdr_core_protocol::terminal::State;
 use serde_json::json;
 
 use super::{Prøve, for_lenge_siden, kjerne_terminal, status, to_claude};
-use nerdr_kjerne::grupper::Del;
-use nerdr_kjerne::merke::Merke;
+use crate::grupper::Del;
+use nerdr_client::agent::Badge;
 
 fn del(p: &Prøve, id: &str) -> Del {
     let t = p.app.agent_terminaler.iter().find(|x| x.id == id).unwrap();
@@ -57,10 +57,10 @@ fn ny_claude_regnes_som_sett_og_husket_som_etikett() {
 fn størst_av_tiden_i_nerdr_og_i_kjernen_vinner() {
     let mut p = to_claude(State::Working, State::Idle);
     let nå = p.app.sett["t1"];
-    p.varsel("events.labels", json!({ "id": "t1", "labels": { "nerdr.sett": (nå + 1000).to_string() } }));
-    assert_eq!(p.app.sett["t1"], nå + 1000);
+    p.varsel("events.labels", json!({ "id": "t1", "labels": { "nerdr.sett": (nå.millis() + 1000).to_string() } }));
+    assert_eq!(p.app.sett["t1"].millis(), nå.millis() + 1000);
     p.varsel("events.labels", json!({ "id": "t1", "labels": { "nerdr.sett": "5" } }));
-    assert_eq!(p.app.sett["t1"], nå + 1000);
+    assert_eq!(p.app.sett["t1"].millis(), nå.millis() + 1000);
 }
 
 #[test]
@@ -74,8 +74,8 @@ fn etter_omstart_er_bare_det_som_ble_ferdig_etter_sist_sett_ulest() {
     }
     p.lista();
     let merke = |id: &str| p.app.merke(p.app.agent_terminaler.iter().find(|t| t.id == id).unwrap());
-    assert_eq!(merke("t1"), Some(Merke::Sett));
-    assert_eq!(merke("t2"), Some(Merke::Ulest));
+    assert_eq!(merke("t1"), Some(Badge::Seen));
+    assert_eq!(merke("t2"), Some(Badge::Unread));
     assert!(p.kalt().iter().all(|(m, _)| *m != "terminal.label"), "ingen ny tid er skrevet");
 }
 
@@ -83,7 +83,7 @@ fn etter_omstart_er_bare_det_som_ble_ferdig_etter_sist_sett_ulest() {
 fn en_ny_ulest_havner_øverst_blant_de_aktive() {
     let mut p = to_claude(State::Working, State::Idle);
     p.claude("t2", State::Idle);
-    let nå = crate::nå_ms();
+    let nå = nerdr_client::time::Timestamp::now().millis();
     p.claude_ved("t2", State::Idle, nå + 5000);
     p.tast("Enter");
     p.tast("C-b");
@@ -92,7 +92,7 @@ fn en_ny_ulest_havner_øverst_blant_de_aktive() {
     p.app.tikk();
     p.claude_ved("t1", State::Idle, nå + 9000);
     assert_eq!(p.app.rader().iter().filter_map(|r| match r {
-        nerdr_kjerne::grupper::Rad::Kort(t, _) => Some(t.id.as_str()),
+        crate::grupper::Rad::Kort(t, _) => Some(t.id.as_str()),
         _ => None,
     }).next(), Some("t1"));
 }

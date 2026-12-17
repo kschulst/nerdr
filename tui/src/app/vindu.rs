@@ -3,13 +3,15 @@
 use super::App;
 use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::screen::{CursorShape, Row};
-use nerdr_kjerne::start;
-use nerdr_kjerne::terminaler::Terminal;
+use nerdr_client::agent::Agent;
+use nerdr_client::id::TerminalId;
+use nerdr_client::launch;
+use nerdr_client::terminal::Terminal;
+use nerdr_client::time::Timestamp;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use serde_json::json;
 use std::time::Instant;
-use crate::{AktivPane, Fokus, Ja, Spørsmål, Svar, bokser, historikk, nå_ms, tegn};
-use nerdr_kjerne::agent::Agent;
+use crate::{AktivPane, Fokus, Ja, Spørsmål, Svar, bokser, historikk, tegn};
 use crate::bokser::Boks;
 use crate::popup::Popup;
 
@@ -20,7 +22,7 @@ impl App {
         // Via lista, så panen du forlater, merkes som sett.
         self.bytt_fokus(Fokus::Liste);
         let fra = self.valgt.clone();
-        if let Some(neste) = self.sesjonsnabo(fra.as_deref(), steg) {
+        if let Some(neste) = self.sesjonsnabo(fra.as_ref(), steg) {
             self.velg(neste);
         }
         if inne {
@@ -35,26 +37,26 @@ impl App {
 
     /// Fanen som tar over når terminalen som vises, fjernes: den før, ellers
     /// den første igjen i sesjonen.
-    pub(crate) fn fane_etter_fjerning(&self, id: &str) -> Option<String> {
-        if self.vist.as_deref() != Some(id) {
+    pub(crate) fn fane_etter_fjerning(&self, id: &TerminalId) -> Option<TerminalId> {
+        if self.vist.as_ref() != Some(id) {
             return None;
         }
-        let sesjon = &self.terminaler.iter().find(|t| t.id == id)?.sesjon;
-        let ider: Vec<&str> = self.terminaler.iter().filter(|t| &t.sesjon == sesjon).map(|t| t.id.as_str()).collect();
+        let sesjon = &self.roster.get(id)?.session;
+        let ider: Vec<&TerminalId> = self.roster.terminals().iter().filter(|t| &t.session == sesjon).map(|t| &t.id).collect();
         let plass = ider.iter().position(|i| *i == id)?;
-        let andre: Vec<&str> = ider.iter().copied().filter(|i| *i != id).collect();
-        andre.get(plass.saturating_sub(1)).map(|i| i.to_string())
+        let andre: Vec<&TerminalId> = ider.iter().copied().filter(|i| *i != id).collect();
+        andre.get(plass.saturating_sub(1)).map(|i| (*i).clone())
     }
 
     pub(crate) fn neste_fane(&mut self, steg: isize) {
-        let faner: Vec<String> = self.faner().iter().map(|t| t.id.clone()).collect();
+        let faner: Vec<TerminalId> = self.faner().iter().map(|t| t.id.clone()).collect();
         let Some(i) = faner.iter().position(|v| Some(v) == self.vist.as_ref()) else { return };
         let neste = (i as isize + steg).rem_euclid(faner.len() as isize) as usize;
         self.vis_fane(faner[neste].clone());
     }
 
     /// Viser en annen terminal. Står det en Claude i den, blir den valgt i lista.
-    pub(crate) fn vis_fane(&mut self, id: String) {
+    pub(crate) fn vis_fane(&mut self, id: TerminalId) {
         if self.vist.as_ref() == Some(&id) {
             return;
         }
@@ -72,15 +74,15 @@ impl App {
 
     /// Viser terminalen `id`. nerdr kobler fra den forrige og til denne som
     /// `control`, og så sender kjernen skjermen.
-    pub(crate) fn vis(&mut self, id: String) {
+    pub(crate) fn vis(&mut self, id: TerminalId) {
         if self.vist.as_ref() == Some(&id) {
             return;
         }
-        self.forrige_fane = self.vist.replace(id.clone()).filter(|forrige| self.rå.iter().any(|t| &t.id == forrige));
+        self.forrige_fane = self.vist.replace(id.clone()).filter(|forrige| self.roster.get(forrige).is_some());
         self.koble_fra();
         // En terminal som er avsluttet, har ingen skjerm å vise.
-        if self.rå.iter().any(|t| t.id == id && t.exit.is_none()) {
-            self.kall("terminal.attach", json!({ "id": id, "role": "control" }), Svar::Ingenting);
+        if self.roster.get(&id).is_some_and(|t| t.exit().is_none()) {
+            self.kall("terminal.attach", json!({ "id": id.as_str(), "role": "control" }), Svar::Ingenting);
             self.festet = Some(id);
             // Fokus gir nerdr ledelsen, og størrelsen kommer etter det.
             if self.vert_fokus {
@@ -101,19 +103,19 @@ impl App {
         if let Some(id) = self.festet.take() {
             // En terminal som er stoppet, avsluttet eller borte, kobles fra av
             // seg selv, og kjernen svarer `not_found` på en som er fjernet.
-            let lever = self.rå.iter().any(|t| t.id == id && t.exit.is_none()) && !self.stoppet.contains(&id);
+            let lever = self.roster.get(&id).is_some_and(|t| t.exit().is_none()) && !self.stoppet.contains(&id);
             if lever {
                 if self.vert_fokus {
                     self.skriv_til(&id, vec![InputEvent::Focus { focused: false }]);
                 }
-                self.kall("terminal.detach", json!({ "id": id }), Svar::Ingenting);
+                self.kall("terminal.detach", json!({ "id": id.as_str() }), Svar::Ingenting);
             }
         }
         self.sendt_størrelse = None;
     }
 
     /// Terminalen som vises, når nerdr er koblet til den.
-    pub(crate) fn koblet(&self) -> Option<String> {
+    pub(crate) fn koblet(&self) -> Option<TerminalId> {
         self.festet.clone().filter(|f| self.vist.as_ref() == Some(f))
     }
 
@@ -124,8 +126,8 @@ impl App {
         }
     }
 
-    pub(crate) fn skriv_til(&mut self, id: &str, hendelser: Vec<InputEvent>) {
-        self.kall("terminal.input", json!({ "id": id, "events": hendelser }), Svar::Ingenting);
+    pub(crate) fn skriv_til(&mut self, id: &TerminalId, hendelser: Vec<InputEvent>) {
+        self.kall("terminal.input", json!({ "id": id.as_str(), "events": hendelser }), Svar::Ingenting);
     }
 
     /// Terminalen som vises, har fokus når vertsterminalen har det, også når
@@ -145,7 +147,7 @@ impl App {
         if bredde == 0 || høyde == 0 || self.sendt_størrelse.as_ref() == Some(&(id.clone(), (bredde, høyde))) {
             return;
         }
-        self.kall("terminal.resize", json!({ "id": id, "cols": bredde, "rows": høyde }), Svar::Ingenting);
+        self.kall("terminal.resize", json!({ "id": id.as_str(), "cols": bredde, "rows": høyde }), Svar::Ingenting);
         self.sendt_størrelse = Some((id, (bredde, høyde)));
     }
 
@@ -196,7 +198,7 @@ impl App {
         let Some(id) = self.koblet() else { return };
         let top = self.aktiv_pane.skjerm.top;
         if let Some((from, count)) = self.aktiv_pane.historikk.bestill(rader, top, ekstra) {
-            self.kall("terminal.scrollback", json!({ "id": id, "from": from, "count": count }), Svar::Historikk { id: id.clone() });
+            self.kall("terminal.scrollback", json!({ "id": id.as_str(), "from": from, "count": count }), Svar::Historikk { id: id.clone() });
         }
     }
 
@@ -240,7 +242,7 @@ impl App {
     /// Terminalen som vises, og som tastene går til.
     pub(crate) fn aktiv(&self) -> Option<&Terminal> {
         let vist = self.vist.as_ref()?;
-        self.terminaler.iter().find(|t| &t.id == vist)
+        self.roster.get(vist)
     }
 
     pub(crate) fn nullstill_aktiv(&mut self) {
@@ -261,24 +263,24 @@ impl App {
     /// Terminalene i samme sesjon som `t`, med `t` selv. De stoppede er utelatt, så
     /// de verken vises som faner eller stoppes en gang til.
     fn sesjonens_terminaler(&self, t: &Terminal) -> Vec<&Terminal> {
-        self.terminaler.iter().filter(|x| x.sesjon == t.sesjon && !self.stoppet.contains(&x.id)).collect()
+        self.roster.terminals().iter().filter(|x| x.session == t.session && !self.stoppet.contains(&x.id)).collect()
     }
 
     /// Stopper alle terminalene i sesjonen. Avsluttet står som kort til det
     /// lukkes, og lukkes uten å spørre, for det er ingenting som kjører. Ellers
     /// spør nerdr først, og sier hva som kjører i de andre fanene.
     pub(crate) fn lukk_sesjon(&mut self, t: &Terminal) {
-        let ider: Vec<String> = self.sesjonens_terminaler(t).iter().map(|x| x.id.clone()).collect();
-        if matches!(self.agenter.get(&t.id), Some(Agent::Avsluttet)) {
+        let ider: Vec<TerminalId> = self.sesjonens_terminaler(t).iter().map(|x| x.id.clone()).collect();
+        if matches!(self.agenter.get(&t.id), Some(Agent::Exited(_))) {
             for id in &ider {
                 self.stopp(id);
             }
             return;
         }
         let mut programmer: Vec<&str> =
-            self.sesjonens_terminaler(t).into_iter().filter(|x| x.id != t.id && x.kjører_program()).map(|x| x.fanenavn()).collect();
+            self.sesjonens_terminaler(t).into_iter().filter(|x| x.id != t.id && x.runs_program()).map(|x| x.tab_name()).collect();
         programmer.dedup();
-        let tittel = t.oppgave().unwrap_or(&t.sesjonsnavn);
+        let tittel = t.task().unwrap_or(&t.session_name);
         let hva = match programmer.is_empty() {
             true => format!("«{tittel}»."),
             false => format!("«{tittel}». Kjører også: {}.", programmer.join(", ")),
@@ -288,16 +290,16 @@ impl App {
 
     /// Stopper terminalen fanen viser, med spørsmål først. Er det den siste i
     /// sesjonen, lukkes sesjonen og kortet med den.
-    pub(crate) fn lukk_fane(&mut self, id: &str) {
-        let Some(t) = self.terminaler.iter().find(|t| t.id == id).cloned() else { return };
-        if t.avsluttet.is_some() {
+    pub(crate) fn lukk_fane(&mut self, id: &TerminalId) {
+        let Some(t) = self.roster.get(id).cloned() else { return };
+        if t.exit().is_some() {
             self.stopp(id);
         } else if self.sesjonens_terminaler(&t).len() <= 1 {
             self.lukk_sesjon(&t);
         } else {
             self.popup = Some(Popup::Spør(Spørsmål {
                 spørsmål: "lukke fanen?",
-                hva: format!("«{}» i {}.", t.fanenavn(), t.sesjonsnavn),
+                hva: format!("«{}» i {}.", t.tab_name(), t.session_name),
                 ja: "lukk",
                 svar: Ja::Stopp(vec![t.id]),
             }));
@@ -310,7 +312,7 @@ impl App {
             self.beskjed("ingen sesjon å legge terminalen i".into());
             return;
         };
-        self.start(start::skall(&t.mappe, &t.sesjon), Svar::NyFane);
+        self.start(launch::shell(&t.folder, &t.session), Svar::NyFane);
     }
 
     pub(crate) fn bytt_fokus(&mut self, fokus: Fokus) {
@@ -337,7 +339,7 @@ impl App {
         if fokus == Fokus::Liste
             && let Some(id) = self.valgt.clone()
         {
-            self.merk_sett(&id, nå_ms());
+            self.merk_sett(&id, Timestamp::now());
         }
         self.fokus = fokus;
     }

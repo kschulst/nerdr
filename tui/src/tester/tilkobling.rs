@@ -1,5 +1,5 @@
 use nerdr_core_protocol::terminal::State;
-use nerdr_kjerne::kobling::Melding;
+use crate::omverden::Melding;
 
 use super::Prøve;
 
@@ -23,7 +23,7 @@ fn kjernen_som_lukker_gir_en_ferdig_nerdr_med_grunnen() {
 #[test]
 fn en_linje_som_ikke_kan_tolkes_gjør_ingenting() {
     let mut p = Prøve::ny();
-    assert!(!p.melding(Melding::Ugyldig("tull".into())));
+    assert!(!p.melding(Melding::Ugyldig));
     assert!(p.app.ferdig.is_none());
 }
 

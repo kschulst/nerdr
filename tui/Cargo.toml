@@ -5,7 +5,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-nerdr-kjerne = { path = "../kjerne" }
+nerdr-client = { path = "../client" }
 nerdr-core-protocol = { path = "../core/crates/protocol" }
 libc = "0.2"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }

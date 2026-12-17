@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::path::Path;
 
 use ratatui::crossterm::event::Event;
 
@@ -8,14 +7,16 @@ use crate::handlinger::Handlinger;
 use crate::popup::Popup;
 use crate::utseende::Akse;
 use crate::{Hendelse, Ja, Spørsmål};
-use nerdr_kjerne::ny;
+use crate::velger::Velger;
+use nerdr_client::claude_code::ClaudeCode;
+use nerdr_client::search::Roots;
 
 fn handlinger(p: &Prøve) -> Popup {
     Popup::Handlinger(Handlinger::ny(&p.app.prefiks.navn(), &p.app.utseende))
 }
 
 fn velger() -> Popup {
-    Popup::Velger(ny::Velger::ny(false, Path::new("/finnes/ikke"), &HashSet::new(), &ny::mapper()))
+    Popup::Velger(Velger::ny(false, ClaudeCode::at("/finnes/ikke"), HashSet::new(), Roots::from_env()))
 }
 
 fn lukke() -> Popup {
@@ -102,7 +103,7 @@ fn ctrl_r_bytter_i_velgeren_og_gjør_ingenting_i_handlingene() {
     let mut p = Prøve::ny();
     p.app.popup = Some(velger());
     p.tast("C-r");
-    assert!(matches!(&p.app.popup, Some(Popup::Velger(v)) if v.fortsett));
+    assert!(matches!(&p.app.popup, Some(Popup::Velger(v)) if v.fortsett()));
 
     p.app.popup = Some(handlinger(&p));
     p.tast("C-r");

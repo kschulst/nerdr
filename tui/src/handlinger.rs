@@ -3,8 +3,8 @@
 
 use ratatui::crossterm::event::KeyCode;
 
-use nerdr_kjerne::ny;
-use crate::popup::Søkefelt;
+use nerdr_client::search::score;
+use crate::sokefelt::Søkefelt;
 use crate::utseende::{Akse, Utseende};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,7 +81,7 @@ impl Handlinger {
             .alle
             .iter()
             .filter_map(|k| {
-                let (poeng, tegn) = ny::poeng(&self.felt.søk, &k.navn)?;
+                let (poeng, tegn) = score(&self.felt.søk, &k.navn)?;
                 Some((poeng, k, tegn))
             })
             .collect();
