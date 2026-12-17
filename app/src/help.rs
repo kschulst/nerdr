@@ -28,7 +28,7 @@ const SECTIONS: [(&str, &[(Keys, &str)]); 5] = [
             (Keys::Of(Command::Task), "Ny chat med oppgaven du skriver, der Claude finner mappene selv"),
             (Keys::Of(Command::Resume), "Fortsett en tidligere samtale"),
             (Keys::Of(Command::Shell), "Nytt skall ved siden av, i sesjonen du står i"),
-            (Keys::Of(Command::Close), "Stopp terminalen med tastene, men ikke agenten"),
+            (Keys::Of(Command::Close), "Stopp terminalen med tastene, og skallene med den når det er agenten"),
         ],
     ),
     (

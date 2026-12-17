@@ -799,10 +799,8 @@ impl TerminalView {
         self.start(params, window, cx);
     }
 
-    /// Cmd+W, as `×` on the card: not on the agent, so it does not stop the Claude.
     pub fn close_focused(&mut self) {
-        let Some(id) = self.current().cloned() else { return };
-        if !self.is_agent(&id) {
+        if let Some(id) = self.current().cloned() {
             self.close(&id);
         }
     }
