@@ -2,6 +2,7 @@ mod agents;
 mod core;
 mod diff;
 mod element;
+mod field;
 mod frame;
 mod glyphs;
 mod grid;
@@ -10,6 +11,7 @@ mod keys;
 mod links;
 mod picker;
 mod popup;
+mod release;
 mod scale;
 mod search;
 mod settings;
@@ -28,7 +30,7 @@ use gpui::{
     App, AppContext, Application, Bounds, Focusable, KeyBinding, Menu, MenuItem, SharedString, TitlebarOptions,
     WindowBounds, WindowDecorations, WindowOptions, actions, point, px, size,
 };
-use nerdr_kjerne::kobling::Melding;
+use nerdr_client::link::Message;
 
 use terminal::{Metrics, Target, TerminalView};
 
@@ -43,7 +45,7 @@ const FONT_FILES: [&[u8]; 4] = [
 
 actions!(nerdr, [Quit]);
 
-type Link = (core::Core, UnboundedReceiver<Vec<Melding>>);
+type Link = (core::Core, UnboundedReceiver<Vec<Message>>);
 
 fn main() {
     leave_root();

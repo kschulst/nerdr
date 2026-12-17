@@ -4,7 +4,7 @@ use gpui::{ClipboardItem, Context, KeyDownEvent, MouseButton, Pixels, Point, Scr
 use nerdr_core_protocol::input::{InputEvent, Key, KeyAction, KeyEvent, MouseAction, MouseEvent};
 use nerdr_core_protocol::methods::TerminalScrollback;
 use nerdr_core_protocol::screen::ScrollbackParams;
-use nerdr_kjerne::ny::{Felttast, Søketast};
+use crate::field::{FieldKey, Outcome};
 
 use crate::core::Pending;
 use crate::keys::{self, Action};
@@ -285,7 +285,7 @@ impl TerminalView {
             }
         };
         if let Some(id) = card.and_then(|i| crate::agents::listed(self).get(i).map(|c| c.id.clone())) {
-            self.switch_to(id, window);
+            self.switch_to(id.to_string(), window);
         }
     }
 
@@ -294,31 +294,31 @@ impl TerminalView {
         let ctrl = k.modifiers.control;
         let side = picker::ROWS as isize;
         let tast = match (k.key.as_str(), ctrl) {
-            ("escape", _) | ("c", true) => Felttast::Lukk,
-            ("enter", _) => Felttast::Velg,
-            ("r", true) => Felttast::Bytt,
-            ("pageup", _) => Felttast::Side(-side),
-            ("pagedown", _) => Felttast::Side(side),
-            ("up", _) | ("k" | "p", true) => Felttast::Opp,
-            ("down", _) | ("j" | "n", true) => Felttast::Ned,
-            ("backspace", _) => Felttast::Slett,
-            ("u", true) => Felttast::Tøm,
+            ("escape", _) | ("c", true) => FieldKey::Close,
+            ("enter", _) => FieldKey::Choose,
+            ("r", true) => FieldKey::Toggle,
+            ("pageup", _) => FieldKey::Page(-side),
+            ("pagedown", _) => FieldKey::Page(side),
+            ("up", _) | ("k" | "p", true) => FieldKey::Up,
+            ("down", _) | ("j" | "n", true) => FieldKey::Down,
+            ("backspace", _) => FieldKey::Backspace,
+            ("u", true) => FieldKey::Clear,
             (_, false) if !k.modifiers.platform && !k.modifiers.alt => match &k.key_char {
-                Some(text) => Felttast::Tekst(text),
+                Some(text) => FieldKey::Text(text),
                 None => return,
             },
             _ => return,
         };
-        let n = p.antall_treff();
-        match p.felt.tast(tast, n) {
-            Søketast::Lukk => self.picker = None,
-            Søketast::Velg => {
-                let i = p.felt.valgt;
+        let n = p.search.hit_count();
+        match p.field.key(tast, n) {
+            Outcome::Close => self.picker = None,
+            Outcome::Choose => {
+                let i = p.field.selected;
                 self.pick(i, window, cx);
             }
-            Søketast::Bytt => p.bytt(),
-            Søketast::Endret => p.finn_treff(),
-            Søketast::Flyttet | Søketast::Ubrukt => {}
+            Outcome::Toggle => p.toggle_mode(),
+            Outcome::Changed => p.search.set_query(&p.field.text),
+            Outcome::Moved => {}
         }
     }
 

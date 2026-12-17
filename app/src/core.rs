@@ -4,8 +4,7 @@ use std::sync::mpsc;
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use nerdr_core_protocol::Method;
-use nerdr_kjerne::kobling::{self, Kobling, Melding};
-use serde_json::Value;
+use nerdr_client::link::{self, CallId, Link, Message, VersionMismatch};
 
 /// What a reply is for. Replies to everything else are only checked for errors.
 #[derive(Debug, Clone)]
@@ -18,13 +17,13 @@ pub enum Pending {
 }
 
 pub struct Core {
-    link: Kobling,
-    pending: HashMap<u64, Pending>,
+    link: Link,
+    pending: HashMap<CallId, Pending>,
 }
 
 /// Messages come in batches, so a flood of screen updates is one redraw and not one each.
-pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Melding>>)> {
-    let (link, messages) = kobling::koble_til()?;
+pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Message>>)> {
+    let (link, messages) = link::connect()?;
     let (tx, rx) = unbounded();
     std::thread::Builder::new()
         .name("core-batches".into())
@@ -32,7 +31,7 @@ pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Melding>>)> {
     Ok((Core { link, pending: HashMap::new() }, rx))
 }
 
-fn forward(messages: mpsc::Receiver<Melding>, tx: futures::channel::mpsc::UnboundedSender<Vec<Melding>>) {
+fn forward(messages: mpsc::Receiver<Message>, tx: futures::channel::mpsc::UnboundedSender<Vec<Message>>) {
     while let Ok(first) = messages.recv() {
         let mut batch = vec![first];
         while batch.len() < 1024
@@ -48,8 +47,7 @@ fn forward(messages: mpsc::Receiver<Melding>, tx: futures::channel::mpsc::Unboun
 
 impl Core {
     pub fn call<M: Method>(&mut self, params: M::Params, pending: Option<Pending>) {
-        let params = serde_json::to_value(params).unwrap_or(Value::Null);
-        match self.link.kall(M::NAME, params) {
+        match self.link.call::<M>(&params) {
             Ok(id) => {
                 if let Some(p) = pending {
                     self.pending.insert(id, p);
@@ -59,7 +57,11 @@ impl Core {
         }
     }
 
-    pub fn take(&mut self, id: u64) -> Option<Pending> {
+    pub fn version_mismatch(&self) -> Option<&VersionMismatch> {
+        self.link.version_mismatch()
+    }
+
+    pub fn take(&mut self, id: CallId) -> Option<Pending> {
         self.pending.remove(&id)
     }
 }

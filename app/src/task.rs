@@ -4,7 +4,7 @@
 use gpui::{Context, Div, HighlightStyle, Keystroke, SharedString, StyledText, Window, div, prelude::*};
 
 use crate::scale::px;
-use nerdr_kjerne::start;
+use nerdr_client::launch::{self, Launch};
 
 use crate::popup::{self, FIELD_SIZE, Look};
 use crate::terminal::TerminalView;
@@ -87,10 +87,10 @@ impl TerminalView {
     }
 
     fn start_chat(&mut self, task: &str, window: &Window, cx: &mut Context<Self>) {
-        match start::chatmappe() {
+        match launch::chat_folder() {
             Ok(folder) => {
                 let prompt = (!task.is_empty()).then_some(task);
-                self.start(start::claude(&folder, start::Valg { prompt, ..start::Valg::default() }), window, cx);
+                self.start(launch::claude(&folder, Launch { prompt, ..Launch::default() }), window, cx);
             }
             Err(e) => self.error = Some(format!("Fikk ikke laget chat-mappa: {e}")),
         }

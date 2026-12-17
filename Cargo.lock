@@ -3626,8 +3626,8 @@ dependencies = [
  "jetdiff-ui",
  "jetdiff-viewmodel",
  "libc",
+ "nerdr-client",
  "nerdr-core-protocol",
- "nerdr-kjerne",
  "serde_json",
 ]
 

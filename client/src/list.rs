@@ -93,7 +93,7 @@ pub struct Pins {
 impl Pins {
     /// Before being the current one counts as seen. Going between the agent and its tabs,
     /// or between those in a batch, keeps the place it had when you came.
-    fn enter(&mut self, cards: &[Card], c: &Card) {
+    pub fn enter(&mut self, cards: &[Card], c: &Card) {
         if self.card.as_ref().is_none_or(|(id, _)| *id != c.id) {
             self.card = Some((c.id.clone(), c.place()));
         }

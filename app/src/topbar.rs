@@ -236,7 +236,7 @@ pub fn build_tag(view: &TerminalView) -> Option<Div> {
             if crate::update::installed() {
                 return None;
             }
-            let branch = nerdr_kjerne::git::les(exe.parent()?).and_then(|r| r.branch);
+            let branch = nerdr_client::repo::Repo::read(exe.parent()?).and_then(|r| r.branch);
             let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
             let parts = [Some(env!("CARGO_PKG_VERSION").to_string()), branch, Some(profile.to_string())];
             Some(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))

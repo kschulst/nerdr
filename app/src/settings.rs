@@ -55,12 +55,12 @@ fn parse(text: &str) -> HashMap<String, String> {
 }
 
 pub fn file() -> Option<PathBuf> {
-    Some(nerdr_kjerne::konfigmappe()?.join(FILE))
+    Some(nerdr_client::dirs::config_dir()?.join(FILE))
 }
 
 /// Copied and not moved, so an older build still finds its own.
 fn copy_old(new: &Path) {
-    let Some(old) = nerdr_kjerne::datamappe().map(|d| d.join(OLD_FILE)) else { return };
+    let Some(old) = nerdr_client::dirs::data_dir().map(|d| d.join(OLD_FILE)) else { return };
     if !new.exists() && old.exists() {
         let _ = std::fs::create_dir_all(new.parent().unwrap_or(new));
         let _ = std::fs::copy(old, new);

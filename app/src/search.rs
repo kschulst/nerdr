@@ -87,7 +87,7 @@ impl TerminalView {
     pub fn open_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         let typed = match (&self.search, &self.picker) {
             (Some(s), _) => s.text.clone(),
-            (_, Some(p)) => p.søk().to_string(),
+            (_, Some(p)) => p.field.text.clone(),
             _ => String::new(),
         };
         match tab {
@@ -105,15 +105,14 @@ impl TerminalView {
             Tab::Resume | Tab::New => {
                 let resume = tab == Tab::Resume;
                 match &mut self.picker {
-                    Some(p) if p.fortsett != resume => p.bytt(),
+                    Some(p) if p.search.conversations_mode != resume => p.toggle_mode(),
                     Some(_) => {}
                     None => {
                         self.open_picker(resume, cx);
                         if let Some(p) = &mut self.picker
                             && !typed.is_empty()
                         {
-                            p.felt.skriv(&typed);
-                            p.finn_treff();
+                            p.type_text(&typed);
                         }
                     }
                 }
@@ -137,7 +136,7 @@ impl TerminalView {
 
     fn choose(&mut self, i: usize, window: &mut Window) {
         let Some(s) = self.search.take() else { return };
-        let hit = agents::hits(&self.terminals, s.query().unwrap_or_default()).get(i).map(|h| h.card.id.clone());
+        let hit = agents::hits(&self.terminals, s.query().unwrap_or_default()).get(i).map(|h| h.card.id.to_string());
         if let Some(id) = hit {
             self.switch_to(id, window);
         }
@@ -166,7 +165,7 @@ pub fn render(view: &TerminalView, s: &Search, window: &Window, cx: &mut Context
     let hits = agents::hits(&view.terminals, query.unwrap_or_default());
     let chosen = s.chosen.min(hits.len().saturating_sub(1));
     let start = chosen.saturating_sub(ROWS - 1);
-    let now = nerdr_kjerne::nå_ms();
+    let now = nerdr_client::time::Timestamp::now().millis();
     let row = |i: usize| {
         div()
             .id(("search-row", i))
@@ -190,16 +189,16 @@ pub fn render(view: &TerminalView, s: &Search, window: &Window, cx: &mut Context
     for (i, h) in hits.iter().enumerate().skip(start).take(ROWS) {
         let c = h.card;
         let bold = HighlightStyle { color: Some(l.accent), font_weight: Some(FontWeight::BOLD), ..Default::default() };
-        let highlights: Vec<_> = crate::picker::runs(c.title(), &h.title, 0).into_iter().map(|(r, _)| (r, bold)).collect();
-        let place = match c.branch().filter(|b| !matches!(*b, "main" | "master")) {
-            Some(b) => format!("{} · {b}", c.project()),
-            None => c.project().to_string(),
+        let highlights: Vec<_> = crate::picker::runs(&c.title, &h.title, 0).into_iter().map(|(r, _)| (r, bold)).collect();
+        let place = match c.branch.as_deref().filter(|b| !matches!(*b, "main" | "master")) {
+            Some(b) => format!("{} · {b}", c.project),
+            None => c.project.clone(),
         };
         let row = row(i)
             .child(agents::dot(view, window.scale_factor(), c))
-            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(StyledText::new(SharedString::from(c.title().to_string())).with_highlights(highlights)))
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(StyledText::new(SharedString::from(c.title.clone())).with_highlights(highlights)))
             .child(div().flex_none().max_w(px(220.0)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(l.dim).text_size(px(11.5)).child(place))
-            .child(div().flex_none().w(px(28.0)).text_right().text_color(l.dim).text_size(px(11.5)).child(agents::ago(c.since(), now)));
+            .child(div().flex_none().w(px(28.0)).text_right().text_color(l.dim).text_size(px(11.5)).child(agents::ago(c.since.millis(), now)));
         list = list.child(row.when(i == chosen, |d| d.bg(l.selected)));
     }
 

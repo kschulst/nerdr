@@ -5,21 +5,25 @@ use std::collections::HashSet;
 use gpui::{Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
-use nerdr_core_protocol::screen::{ScreenParams, ScrollbackResult};
-use nerdr_core_protocol::terminal::{AttachParams, IdParams, LabelParams, ListResult, Role, Terminal};
-use nerdr_kjerne::kobling::Melding;
+use nerdr_core_protocol::screen::ScrollbackResult;
+use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, Role, Terminal};
+use nerdr_client::event::Event;
+use nerdr_client::link::Message;
+use nerdr_client::list::cards;
+use nerdr_client::terminal::mark_seen;
+use nerdr_client::repo::Repo;
+use nerdr_client::time::Timestamp;
 
-use crate::agents;
 use crate::core::Pending;
 
 use super::{Space, TerminalView};
 use super::pane::{Edge, Pane};
 
 impl TerminalView {
-    pub(super) fn handle(&mut self, batch: Vec<Melding>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn handle(&mut self, batch: Vec<Message>, window: &mut Window, cx: &mut Context<Self>) {
         for message in batch {
             match message {
-                Melding::Svar { id, svar } => match (self.core.take(id), svar) {
+                Message::Reply { id, result } => match (self.core.take(id), result) {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
                         Ok(t) => {
                             if let Some(from) = self.editor_from.take() {
@@ -46,12 +50,14 @@ impl TerminalView {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
                             let current = self.current().map(str::to_string);
-                            let (exited, running) = agents::from_list(list, current.as_deref(), self.batches, &mut self.pins);
-                            for t in exited.into_iter().filter(|t| t.fra_nerdr) {
-                                self.core.call::<TerminalStop>(IdParams { id: t.id }, None);
+                            let claude_code = &self.claude_code;
+                            self.roster.replace(&list, &|pid| claude_code.registered(pid));
+                            for t in self.roster.terminals().iter().filter(|t| t.exit().is_some() && t.labels.by_nerdr) {
+                                self.core.call::<TerminalStop>(IdParams { id: t.id.to_string() }, None);
                             }
-                            self.terminals = running;
-                            let ids: HashSet<&str> = self.terminals.iter().flat_map(|c| std::iter::once(c.id.as_str()).chain(c.shells.iter().map(|s| s.id.as_str()))).collect();
+                            self.terminals =
+                                cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_deref(), self.batches, &mut self.pins, Timestamp::now());
+                            let ids: HashSet<&str> = self.terminals.iter().flat_map(|c| std::iter::once(c.id.as_str()).chain(c.tabs.iter().map(|s| s.id.as_str()))).collect();
                             self.diffs.retain(|id, _| ids.contains(id.as_str()));
                             self.diff_shown.retain(|id| ids.contains(id.as_str()));
                             self.send_queued_comments();
@@ -65,7 +71,7 @@ impl TerminalView {
                             let new = std::mem::take(&mut self.choosing);
                             self.replace_on_next_list = false;
                             match self.terminals.first() {
-                                Some(t) => self.switch_to(t.id.clone(), window),
+                                Some(t) => self.switch_to(t.id.to_string(), window),
                                 None if new => {
                                     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
                                     self.start_shell(cwd, None, window, cx);
@@ -98,34 +104,40 @@ impl TerminalView {
                     (None, Err(e)) => eprintln!("nerdr-app: {e}"),
                     (None, Ok(_)) => {}
                 },
-                Melding::Varsel(n) => self.notification(&n.method, n.params, window, cx),
-                Melding::Ugyldig(line) => eprintln!("nerdr-app: {line}"),
-                Melding::Lukket(why) => self.error = Some(why),
+                Message::Event(event) => self.notification(event, window, cx),
+                Message::Invalid(line) => eprintln!("nerdr-app: {line}"),
+                Message::Closed(why) => self.error = Some(why),
             }
         }
         cx.notify();
     }
 
-    pub(super) fn notification(&mut self, method: &str, params: serde_json::Value, window: &mut Window, cx: &mut Context<Self>) {
-        if method.starts_with("events.") && !matches!(method, "events.bell" | "events.size") {
+    pub(super) fn notification(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        let changes_list = match &event {
+            Event::Screen(_) | Event::Bell(_) | Event::Size { .. } => false,
+            Event::Other { method, .. } => method.starts_with("events."),
+            _ => true,
+        };
+        if changes_list {
             self.refresh_list();
         }
-        let Some(i) = params.get("id").and_then(|v| v.as_str()).and_then(|id| self.pane_of(id)) else { return };
-        match method {
-            "terminal.screen" => {
-                let Ok(update) = serde_json::from_value::<ScreenParams>(params) else { return };
+        let (Event::Screen(_) | Event::Title { .. } | Event::Exited { .. } | Event::Removed(_)) = &event else { return };
+        let id = match &event {
+            Event::Screen(update) => update.id.as_str(),
+            Event::Title { id, .. } | Event::Exited { id, .. } | Event::Removed(id) => id.as_str(),
+            _ => return,
+        };
+        let Some(i) = self.pane_of(id) else { return };
+        match event {
+            Event::Screen(update) => {
                 let top = self.panes[i].screen.top;
-                self.panes[i].apply(update);
+                self.panes[i].apply(*update);
                 if self.panes[i].screen.top != top {
                     self.fetch_history(i);
                 }
             }
-            "events.title" => {
-                if let Some(title) = params.get("title").and_then(|t| t.as_str()) {
-                    self.set_title(i, title, window);
-                }
-            }
-            "events.exited" | "events.removed" => {
+            Event::Title { title, .. } => self.set_title(i, &title, window),
+            Event::Exited { .. } | Event::Removed(_) => {
                 let gone = self.take_pane(i);
                 let back = match self.editor.take() {
                     Some((editor, back)) if editor == gone.id => self.pane_of(&back),
@@ -172,7 +184,7 @@ impl TerminalView {
         if let Some(c) = self.terminals.iter().find(|c| c.has(&id)) {
             self.pins.enter(&self.terminals, c);
         }
-        let space = self.card_of(&id).map_or_else(|| id.clone(), |c| c.session.clone());
+        let space = self.card_of(&id).map_or_else(|| id.clone(), |c| c.session.to_string());
         if self.space.as_deref() != Some(space.as_str()) {
             self.enter_space(space, window);
         }
@@ -187,8 +199,8 @@ impl TerminalView {
 
     /// Every terminal in the session, in the order of the list.
     fn members(&self, space: &str) -> Vec<String> {
-        let cards = self.terminals.iter().filter(|c| c.session == space);
-        let ids: Vec<String> = cards.flat_map(|c| std::iter::once(c.id.clone()).chain(c.shells.iter().map(|s| s.id.clone()))).collect();
+        let cards = self.terminals.iter().filter(|c| c.session == *space);
+        let ids: Vec<String> = cards.flat_map(|c| std::iter::once(c.id.to_string()).chain(c.tabs.iter().map(|s| s.id.to_string()))).collect();
         if ids.is_empty() { vec![space.to_string()] } else { ids }
     }
 
@@ -230,10 +242,10 @@ impl TerminalView {
     /// A terminal that has come in the session since goes on the screen to the right.
     pub(super) fn fit_space(&mut self, window: &mut Window) {
         let Some(mut space) = self.space.clone() else { return };
-        if !self.terminals.iter().any(|c| c.session == space) {
+        if !self.terminals.iter().any(|c| c.session == *space) {
             let Some(session) = self.card_of(&space).map(|c| c.session.clone()) else { return };
-            self.space = Some(session.clone());
-            space = session;
+            self.space = Some(session.to_string());
+            space = session.to_string();
         }
         let new: Vec<String> = self.members(&space).into_iter().filter(|m| self.pane_of(m).is_none()).collect();
         if new.is_empty() {
@@ -361,7 +373,7 @@ impl TerminalView {
     /// from the agent to a shell it leaves behind.
     fn next_in_session(&self, id: &str) -> Option<String> {
         let session = self.card_of(id)?.session.clone();
-        self.members(&session).into_iter().find(|other| other != id && !self.stopping.contains(other))
+        self.members(session.as_str()).into_iter().find(|other| other != id && !self.stopping.contains(other))
     }
 
     /// So passing a card on the way to another does not leave it read. The clock starts again
@@ -382,8 +394,7 @@ impl TerminalView {
 
     /// The same label the TUI sets, so both agree on what you have seen.
     pub(super) fn mark_seen(&mut self, id: &str) {
-        let set = [(nerdr_kjerne::terminaler::SETT.to_string(), nerdr_kjerne::nå_ms().to_string())].into();
-        self.core.call::<TerminalLabel>(LabelParams { id: id.to_string(), set, remove: Vec::new() }, None);
+        self.core.call::<TerminalLabel>(mark_seen(&id.into(), Timestamp::now()), None);
     }
 
     pub(super) fn send(&mut self, events: Vec<InputEvent>) {
