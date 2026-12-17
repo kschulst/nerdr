@@ -127,6 +127,9 @@ storrelse() {
 }
 # Id-en til terminalen med sesjonen.
 id_for() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $1; exit }'; }
+# Slår opp i hvert forsøk, siden terminalen og mappa kan komme etter at sjekken starter.
+sesjon_har() { i_pane "$(id_for "$1")" "$2"; }
+chat_i_mappa() { er "$(cd "$KONFIG/data/nerdr/chat" && pwd -P)" mappe_til chat; }
 mappe_til() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $3; exit }'; }
 sett_er_tall() { terminaler | awk -F '\t' -v id="$1" '$1 == id { print $4 }' | grep -Eq '^[0-9]+$'; }
 # Antall terminaler i sesjonen, og mappa til den siste av dem.
@@ -423,7 +426,7 @@ sjekk "C-r bytter til mappene" linje_har 2 'ny sesjon'
 tast C-r
 sjekk "C-r bytter tilbake" linje_har 2 'hent samtale'
 tast Enter
-sjekk "Enter starter sesjonen annet med claude --resume abc-123" i_pane "$(id_for annet)" 'claude --resume abc-123'
+sjekk "Enter starter sesjonen annet med claude --resume abc-123" sesjon_har annet 'claude --resume abc-123'
 sjekk "nerdr er inne i annet" i_panen
 
 tast C-b f
@@ -637,8 +640,8 @@ sjekk "og i kjernen" er 1 antall_i_sesjon gamma-navn
 tast C-b w
 
 tast C-b F
-sjekk "C-b F starter en chat uten velgeren" i_pane "$(id_for chat)" claude
-sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd -P)" mappe_til chat
+sjekk "C-b F starter en chat uten velgeren" sesjon_har chat claude
+sjekk "i en mappe for chat, som lages" chat_i_mappa
 
 tast C-b w
 klikk_paa 'lukk nerdr'
