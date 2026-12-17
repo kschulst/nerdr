@@ -1,5 +1,5 @@
 [package]
-name = "nerdr"
+name = "nerdr-tui"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

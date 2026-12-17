@@ -8,7 +8,7 @@ use ratatui::style::{Color, Style};
 
 use super::{GRØNN, GRØNN_RGB, ORANSJE, ORANSJE_RGB, RØD, RØD_RGB, STERK, SVAK, VANLIG, bryt, kutt, kutt_foran, tekstbredde, tonet};
 use crate::palett::Rgb;
-use crate::grupper::{self, Overskrift, glyf};
+use nerdr_kjerne::grupper::{self, Overskrift, glyf};
 use crate::utseende::{Kortdesign, Utseende};
 use std::ops::Range;
 

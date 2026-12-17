@@ -27,7 +27,7 @@ lenke() {
   merk "$(vis "$1") er en lenke til $(readlink "$1"), og er ikke fjernet."
 }
 
-programmer="nerdr nerdr-core"
+programmer="nerdr nerdr-core nerdr-tui"
 [ "$(uname -s)" = Linux ] && programmer="$programmer nerdr-app"
 for mappe in ${NERDR_BIN:+"$NERDR_BIN"} "$HOME/opt/bin" "$HOME/bin" "$HOME/.local/bin"; do
   for program in $programmer; do

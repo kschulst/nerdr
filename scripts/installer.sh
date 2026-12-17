@@ -53,7 +53,7 @@ fi
 
 linux=
 [ "$(uname -s)" = Linux ] && linux=1
-programmer="nerdr-core nerdr"
+programmer="nerdr-core nerdr-tui nerdr"
 [ -n "$linux" ] && programmer="nerdr-app $programmer"
 
 for program in $programmer; do
@@ -94,8 +94,12 @@ versjon() {
 gammel=$(versjon "$bin/nerdr" || true)
 mkdir -p "$bin"
 tar -xzf "$tmp/$pakke" -C "$tmp"
+# Eldre releaser har TUI-et inne i nerdr.
+tui=
+if [ -f "$tmp/nerdr-tui" ]; then tui=nerdr-tui; fi
 # nerdr sist, så en avbrutt installasjon ikke etterlater en ny nerdr med gammel kjerne.
 for program in $programmer; do
+  if [ "$program" = nerdr-tui ] && [ -z "$tui" ]; then continue; fi
   mv "$tmp/$program" "$bin/$program.ny"
   mv "$bin/$program.ny" "$bin/$program"
 done
@@ -159,6 +163,9 @@ fi
 echo
 printf '  %-12s %-16s %s\n' nerdr "$(vis "$bin")" "åpner appen, og nerdr --tui gir TUI-et"
 printf '  %-12s %-16s %s\n' nerdr-core "$(vis "$bin")" "kjernen, som nerdr og appen starter selv"
+if [ -n "$tui" ]; then
+  printf '  %-12s %-16s %s\n' nerdr-tui "$(vis "$bin")" "TUI-et, som nerdr --tui starter"
+fi
 if [ -n "$appen" ]; then
   if [ -n "$linux" ]; then
     printf '  %-12s %-16s %s\n' nerdr.desktop "$(vis "$data/applications")" "nerdr i appmenyen"

@@ -1,0 +1,81 @@
+mod appen;
+mod diff;
+mod forklar;
+mod hjelp;
+mod kommandoer;
+mod oppgrader;
+mod tui;
+
+use std::env;
+
+use nerdr_kjerne::start;
+
+fn main() {
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    let prompt = args.iter().position(|a| a == "--").map(|i| args.split_off(i)[1..].join(" "));
+    let (Some(fortsett), Some(navn)) = (ta_verdi(&mut args, "--fortsett"), ta_verdi(&mut args, "--navn")) else {
+        bruk();
+    };
+    let json = ta_flagg(&mut args, "--json");
+    let chat = ta_flagg(&mut args, "--chat");
+    let ja = ta_flagg(&mut args, "--ja");
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let valg = start::Valg {
+        samtale: fortsett.as_deref(),
+        navn: navn.as_deref().filter(|n| !n.is_empty()),
+        prompt: prompt.as_deref().filter(|p| !p.is_empty()),
+    };
+    let flagg_for_ny = fortsett.is_some() || navn.is_some() || prompt.is_some() || chat;
+
+    let res = match args.as_slice() {
+        [] if !json && !flagg_for_ny => appen::åpne(),
+        ["--tui"] if !json && !flagg_for_ny => tui::åpne(),
+        ["liste"] if !flagg_for_ny => kommandoer::liste(json),
+        ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
+        ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
+        ["oppgrader"] if !json && !flagg_for_ny => oppgrader::oppgrader(ja),
+        ["diff"] if !json && !flagg_for_ny => diff::diff(None),
+        ["diff", kilde] if !json && !flagg_for_ny => diff::diff(Some(kilde)),
+        ["ny"] if chat && valg.samtale.is_none() => kommandoer::ny_chat(valg, json),
+        ["ny"] if valg.samtale.is_some() && !chat => kommandoer::ny(None, valg, json),
+        ["ny", mappe] if !chat => kommandoer::ny(Some(mappe), valg, json),
+        ["-h" | "--help"] => {
+            print!("{}", hjelp::tekst());
+            Ok(())
+        }
+        ["-v" | "-V" | "--version"] => {
+            println!("nerdr {}", hjelp::versjon());
+            Ok(())
+        }
+        _ => bruk(),
+    };
+    if let Err(feil) = res {
+        eprintln!("nerdr: {feil}");
+        std::process::exit(1);
+    }
+}
+
+fn bruk() -> ! {
+    eprintln!(
+        "bruk: nerdr [--tui | liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
+         nerdr ny tar også --navn <navn> og -- <prompt>"
+    );
+    std::process::exit(2);
+}
+
+/// Fjerner `navn verdi` fra `args`. Ytterst `None` når verdien mangler.
+fn ta_verdi(args: &mut Vec<String>, navn: &str) -> Option<Option<String>> {
+    let Some(i) = args.iter().position(|a| a == navn) else { return Some(None) };
+    if i + 1 >= args.len() {
+        return None;
+    }
+    let verdi = args.remove(i + 1);
+    args.remove(i);
+    Some(Some(verdi))
+}
+
+fn ta_flagg(args: &mut Vec<String>, navn: &str) -> bool {
+    let før = args.len();
+    args.retain(|a| a != navn);
+    args.len() < før
+}

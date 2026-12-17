@@ -5,7 +5,7 @@ use super::{
     Knapp, fane_på, fanerad, i_lista, i_menyboks, i_navnefeltet, i_popupen, i_valgmenyen, knapp_på, liste, lukk_fane_på, lukk_nerdr_på, lukk_x,
     meny_rad_på, ny_fane_på, sortering_på, svar_på, verdi_på,
 };
-use crate::grupper::{Overskrift, Rad};
+use nerdr_kjerne::grupper::{Overskrift, Rad};
 use crate::popup::Popup;
 use crate::utseende::Akse;
 use crate::App;

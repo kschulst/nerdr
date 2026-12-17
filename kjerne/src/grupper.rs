@@ -4,8 +4,8 @@
 
 use std::collections::HashSet;
 
-use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::terminaler::{self, Terminal};
+use crate::merke::Merke;
+use crate::terminaler::{self, Terminal};
 
 #[derive(Debug, PartialEq)]
 pub enum Rad<'a> {
@@ -48,6 +48,14 @@ pub fn glyf(merke: Merke) -> &'static str {
         Merke::Starter => "◌",
     }
 }
+
+pub const MERKER: [(Merke, &str); 5] = [
+    (Merke::Spør, "spør om noe"),
+    (Merke::Ulest, "ferdig, og venter på deg"),
+    (Merke::Jobber, "jobber"),
+    (Merke::Sett, "ledig, du har gått ut av den"),
+    (Merke::Starter, "starter"),
+];
 
 /// Lista til nerdr er delt i to. En Claude blir ledig når du har gått ut av den
 /// uten å sette den i gang igjen, så den du er inne i, er aldri ledig.
@@ -167,7 +175,7 @@ mod tester {
     use super::*;
 
     fn terminal(id: &str) -> Terminal {
-        crate::tester::terminal(id)
+        terminaler::prøve(id)
     }
 
     fn plass(merke: Merke, siden: u64) -> Option<Plassering> {

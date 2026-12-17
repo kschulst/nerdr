@@ -13,13 +13,17 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
   (`kobling`), terminalene slik nerdr ser dem (`terminaler`), registeret
   (`register`), hvilke terminaler som får kort (`agent`), hva som venter på
   deg (`merke`), hva som ryddes bort (`rydd`), tidligere samtaler
-  (`samtaler`), repoet og branchen (`git`), velgeren for ny sesjon (`ny`) og
-  å starte en Claude (`start`). Både TUI-en og appen bruker den.
-- `tui/` er binæren. `nerdr` uten argumenter åpner appen, og `nerdr --tui`
-  gir TUI-et, som bare vedlikeholdes. `main.rs` har argumentene, hendelsene og svartypene,
-  `app.rs` `App` med hendelsesløkka, og `app/` resten av metodene på `App`
-  etter hva som utløser dem. `tegn.rs` er tegningen, delt etter flate i
-  `tegn/`. Resten er én fil per tema, og `//!` øverst sier hva den har.
+  (`samtaler`), repoet og branchen (`git`), velgeren for ny sesjon (`ny`),
+  å starte en Claude (`start`), rekkefølgen i lista (`grupper`) og prefikset i
+  TUI-et (`prefiks`). Kommandoene, TUI-et og appen bruker den.
+- `cli/` er binæren `nerdr`, med kommandoene Claude-ene og skillen bruker.
+  Uten argumenter åpner den appen, og `nerdr --tui` starter `nerdr-tui`.
+  Kommandoene og teksten deres er en kontrakt, så de har sitt eget krat.
+- `tui/` er `nerdr-tui`, TUI-et, som bare vedlikeholdes. `main.rs` har
+  hendelsene og svartypene, `app.rs` `App` med hendelsesløkka, og `app/`
+  resten av metodene på `App` etter hva som utløser dem. `tegn.rs` er
+  tegningen, delt etter flate i `tegn/`. Resten er én fil per tema, og `//!`
+  øverst sier hva den har.
 - `app/` er nerdr-app, GUI-klienten i GPUI. Teksten i vinduet er norsk, og
   `app/README.md` sier hvordan den bygges og testes.
 
@@ -58,7 +62,7 @@ om `nerdr oppgrader`.
 
 ## Konvensjoner
 
-- Norsk i `kjerne/` og `tui/`: navn, kommentarer og tekst i TUI-en, med æ, ø og
+- Norsk i `kjerne/`, `cli/` og `tui/`: navn, kommentarer og tekst i TUI-en, med æ, ø og
   å. `core/` er på engelsk. I `app/` er navn og kommentarer på engelsk, men
   teksten i vinduet er norsk. Commit-meldinger er norske overalt.
 - Kommentarer forklarer hvorfor, ikke hva.

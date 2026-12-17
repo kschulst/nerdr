@@ -25,7 +25,7 @@ use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::{self as kjernen, State, Status};
 use nerdr_kjerne::kobling::Melding;
 use nerdr_kjerne::register::Registrert;
-use nerdr_kjerne::terminaler::{self, CLAUDE, STARTET, Terminal};
+use nerdr_kjerne::terminaler::{CLAUDE, STARTET};
 use ratatui::Terminal as Skjerm;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -105,10 +105,6 @@ pub fn to_claude(første: State, andre: State) -> Prøve {
     p.claude("t1", første);
     p.claude("t2", andre);
     p
-}
-
-pub fn terminal(id: &str) -> Terminal {
-    terminaler::fra_kjernen(&kjerne_terminal(id), &[])
 }
 
 /// Id-en `Prøve::start` gir sesjonen med navnet.

@@ -6,6 +6,7 @@ use nerdr_core_protocol::input::InputEvent;
 use serde_json::json;
 use std::time::Instant;
 use crate::{Fokus, Svar, taster, tegn};
+use crate::taster::PrefiksTast;
 use crate::kopimodus::{Innhold, Kopimodus, Utfall};
 use crate::markering::Markering;
 use crate::popup::{Popup, Søketast};

@@ -9,10 +9,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod agent;
 pub mod git;
+pub mod grupper;
 pub mod kobling;
 pub mod merke;
 pub mod ny;
 pub mod oppdatering;
+pub mod prefiks;
 pub mod register;
 pub mod rydd;
 pub mod samtaler;

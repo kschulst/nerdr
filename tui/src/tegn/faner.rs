@@ -7,7 +7,7 @@ use ratatui::style::{Modifier, Style};
 use std::ops::Range;
 use crate::App;
 use crate::bokser::Rammer;
-use crate::grupper::glyf;
+use nerdr_kjerne::grupper::glyf;
 use super::*;
 
 /// Fanene og streken under dem. Med bokser er streken toppkanten på boksene,

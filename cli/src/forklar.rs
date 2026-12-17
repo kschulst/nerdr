@@ -4,10 +4,9 @@
 //! agenten vet om å bruke nerdr, er det den leser her, via pekeren i
 //! `nerdr --help`.
 
-use crate::grupper::glyf;
-use crate::hjelp::MERKER;
+use nerdr_kjerne::grupper::{MERKER, glyf};
 use nerdr_kjerne::ny;
-use crate::taster::{PREFIKS_VARIABEL, Prefiks};
+use nerdr_kjerne::prefiks::{PREFIKS_VARIABEL, Prefiks};
 
 enum Tast {
     /// Etter prefikset, som i `hjelp::PREFIKSTASTER`.

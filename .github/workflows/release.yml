@@ -72,9 +72,9 @@ jobs:
           ut=target/${{ matrix.target }}/release
           if [ "$RUNNER_OS" = macOS ]; then
             mkdir pakke
-            cp "$ut/nerdr" "$ut/nerdr-core" pakke/
+            cp "$ut/nerdr" "$ut/nerdr-core" "$ut/nerdr-tui" pakke/
             scripts/pakk-app.sh "$ut" pakke/nerdr.app
-            tar -czf "$navn" -C pakke nerdr nerdr-core nerdr.app
+            tar -czf "$navn" -C pakke nerdr nerdr-core nerdr-tui nerdr.app
             shasum -a 256 "$navn" > "$navn.sha256"
           else
             scripts/pakk-linux.sh ${{ matrix.target }} "$ut" .

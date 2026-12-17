@@ -3612,8 +3612,6 @@ dependencies = [
  "libc",
  "nerdr-core-protocol",
  "nerdr-kjerne",
- "ratatui",
- "serde",
  "serde_json",
 ]
 
@@ -3658,6 +3656,18 @@ name = "nerdr-kjerne"
 version = "0.17.1"
 dependencies = [
  "nerdr-core-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nerdr-tui"
+version = "0.17.1"
+dependencies = [
+ "libc",
+ "nerdr-core-protocol",
+ "nerdr-kjerne",
+ "ratatui",
  "serde",
  "serde_json",
 ]

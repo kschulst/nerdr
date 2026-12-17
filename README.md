@@ -101,14 +101,14 @@ core/scripts/fetch-ghostty.sh
 cargo build --release
 ```
 
-Legg `nerdr` og `nerdr-core` fra `target/release` i samme mappe i `PATH`, eller
-sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
+Legg `nerdr`, `nerdr-core` og `nerdr-tui` fra `target/release` i samme mappe i
+`PATH`, eller sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
 `nerdr` åpner appen bare på macOS ennå. På Linux bygges den med
 `cargo build --release -p nerdr-app` og startes med `target/release/nerdr-app`.
 
 ## Utvikle
 
-- `cargo run -- --tui` starter TUI-et, og `scripts/app.sh` appen. Testene og
+- `cargo run -p nerdr-tui` starter TUI-et, og `scripts/app.sh` appen. Testene og
   `scripts/tui-test.sh` bygger kjernen i `target/kjerne` når `NERDR_CORE` ikke
   er satt.
 - `scripts/tui-test.sh` kjører nerdr mot en falsk Claude og en isolert kjerne,

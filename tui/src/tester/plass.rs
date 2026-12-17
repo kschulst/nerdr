@@ -2,7 +2,7 @@ use nerdr_core_protocol::terminal::State;
 use serde_json::json;
 
 use super::{Prøve, for_lenge_siden, kjerne_terminal, status, to_claude};
-use crate::grupper::Del;
+use nerdr_kjerne::grupper::Del;
 use nerdr_kjerne::merke::Merke;
 
 fn del(p: &Prøve, id: &str) -> Del {
@@ -92,7 +92,7 @@ fn en_ny_ulest_havner_øverst_blant_de_aktive() {
     p.app.tikk();
     p.claude_ved("t1", State::Idle, nå + 9000);
     assert_eq!(p.app.rader().iter().filter_map(|r| match r {
-        crate::grupper::Rad::Kort(t, _) => Some(t.id.as_str()),
+        nerdr_kjerne::grupper::Rad::Kort(t, _) => Some(t.id.as_str()),
         _ => None,
     }).next(), Some("t1"));
 }

@@ -16,7 +16,7 @@ står der, si det til brukeren og spør før du installerer det.
 curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer.sh | sh
 ```
 
-Scriptet legger `nerdr` og `nerdr-core` i samme mappe. Sier det at mappa ikke
+Scriptet legger `nerdr`, `nerdr-core` og `nerdr-tui` i samme mappe. Sier det at mappa ikke
 står i `PATH`, spør om du kan legge den i `PATH` i skallets oppstartsfil
 (`~/.zshrc` for zsh). Kjør `nerdr --version` for å se at det virker.
 
@@ -75,7 +75,7 @@ tastene og hvilket prefiks og hvilke mapper som gjelder.
 ## Oppdatere og fjerne
 
 Kjør `installer.sh` på nytt for å oppdatere. nerdr oppdaterer seg ikke selv.
-`avinstaller.sh` fjerner `nerdr`, `nerdr-core`, `nerdr.app` og skillen som
+`avinstaller.sh` fjerner `nerdr`, `nerdr-core`, `nerdr-tui`, `nerdr.app` og skillen som
 `installer.sh` i 0.14 la, og `~/.local/share/nerdr` kan slettes. Terminalene
 i kjernen kjører til de stoppes, så stopp dem først hvis brukeren vil det.
 

@@ -6,7 +6,7 @@ use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Style};
 use std::ops::Range;
 use crate::{App, hjelp};
-use crate::grupper::glyf;
+use nerdr_kjerne::grupper::glyf;
 use crate::handlinger::Handlinger;
 use nerdr_kjerne::ny::Velger;
 use crate::popup::{Navnefelt, Popup};
@@ -168,7 +168,7 @@ pub(super) fn hjelp_linjer(prefiks: &str) -> Vec<(String, Style)> {
         linjer.push((String::new(), VANLIG));
     }
     let merker: Vec<String> =
-        hjelp::MERKER.iter().map(|(m, hva)| format!("{} {}", glyf(*m), hva.split([' ', ',']).next().unwrap_or(hva))).collect();
+        nerdr_kjerne::grupper::MERKER.iter().map(|(m, hva)| format!("{} {}", glyf(*m), hva.split([' ', ',']).next().unwrap_or(hva))).collect();
     linjer.push((merker.join("  "), VANLIG));
     linjer.push((String::new(), VANLIG));
     linjer.push((format!("{:<bredde$}alt annet, søkbart", tast(&[KeyCode::Char(':')])), VANLIG));
