@@ -233,7 +233,7 @@ pub fn build_tag(view: &TerminalView) -> Option<Div> {
     let text = TEXT
         .get_or_init(|| {
             let exe = std::env::current_exe().ok()?;
-            if exe.to_string_lossy().contains(".app/Contents/MacOS/") {
+            if crate::update::installed() {
                 return None;
             }
             let branch = nerdr_kjerne::git::les(exe.parent()?).and_then(|r| r.branch);

@@ -51,6 +51,15 @@ fn bundle() -> Option<PathBuf> {
     exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(PathBuf::from)
 }
 
+/// On Linux there is no bundle to recognise, so a build under `target/` is the one
+/// that `installer.sh` did not put in place.
+pub(crate) fn installed() -> bool {
+    if cfg!(target_os = "macos") {
+        return installed();
+    }
+    std::env::current_exe().is_ok_and(|exe| !exe.ancestors().any(|p| p.file_name().is_some_and(|n| n == "target")))
+}
+
 pub fn start(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let mock = mock();
     if mock == Mock::No
@@ -58,7 +67,7 @@ pub fn start(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     {
         view.update = Some(Update::CoreNeeded { core: core.into(), app: nerdr_core_protocol::CORE_VERSION.into() });
     }
-    if mock == Mock::No && bundle().is_none() {
+    if mock == Mock::No && !installed() {
         return;
     }
     match view.updates {
@@ -113,7 +122,7 @@ pub fn set_updates(view: &mut TerminalView, on: bool, cx: &mut Context<TerminalV
     if matches!(view.update, Some(Update::Ask)) {
         view.update = None;
     }
-    if on && !view.checking && (mock() != Mock::No || bundle().is_some()) {
+    if on && !view.checking && (mock() != Mock::No || installed()) {
         check(cx);
     }
 }

@@ -69,18 +69,16 @@ jobs:
       - name: Pakk og last opp
         run: |
           navn=nerdr-${{ matrix.target }}.tar.gz
-          mkdir pakke
           ut=target/${{ matrix.target }}/release
-          cp "$ut/nerdr" "$ut/nerdr-core" pakke/
           if [ "$RUNNER_OS" = macOS ]; then
-            app=nerdr.app
-            scripts/pakk-app.sh "$ut" pakke/$app
+            mkdir pakke
+            cp "$ut/nerdr" "$ut/nerdr-core" pakke/
+            scripts/pakk-app.sh "$ut" pakke/nerdr.app
+            tar -czf "$navn" -C pakke nerdr nerdr-core nerdr.app
+            shasum -a 256 "$navn" > "$navn.sha256"
           else
-            app=nerdr-app
-            cp "$ut/$app" pakke/
+            scripts/pakk-linux.sh ${{ matrix.target }} "$ut" .
           fi
-          tar -czf "$navn" -C pakke nerdr nerdr-core $app
-          shasum -a 256 "$navn" > "$navn.sha256"
           gh release upload "$GITHUB_REF_NAME" "$navn" "$navn.sha256" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
