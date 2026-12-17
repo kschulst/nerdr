@@ -6,7 +6,7 @@ Gå gjennom stegene i rekkefølge, og spør brukeren der det står.
 ## 1. Sjekk forutsetningene
 
 nerdr trenger `nerdr-core`, som kjører terminalene. Begge ligger i samme
-release for macOS (arm64 og x86_64). På andre maskiner bygges
+release for macOS og Linux (arm64 og x86_64). På andre maskiner bygges
 de fra kildekoden, se «Bygge fra kildekoden» i README. Mangler noe av det som
 står der, si det til brukeren og spør før du installerer det.
 

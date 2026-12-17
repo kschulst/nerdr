@@ -14,14 +14,21 @@ Claude-ene kjører videre når du lukker vinduet, og er der når du åpner det i
 curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer.sh | sh
 ```
 
-Du trenger macOS og [Claude Code](https://claude.com/claude-code). Kjør den samme
+Du trenger macOS eller Linux og [Claude Code](https://claude.com/claude-code). Kjør den samme
 kommandoen for å oppdatere, eller si ja til varselet i appen, som gjør det for deg.
 Er kjernen en annen versjon etterpå, bytter `nerdr oppgrader` eller «Bytt kjerne» i
 appen til den nye. Claude-ene fortsetter samtalen sin.
 
+På Linux trenger appen disse pakkene. `mesa-vulkan-drivers` er Vulkan-driveren for Intel
+og AMD.
+
+- Ubuntu: `sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers`
+- Fedora: `sudo dnf install libxcb libxkbcommon libxkbcommon-x11 libwayland-client vulkan-loader mesa-vulkan-drivers`
+
 ## Kom i gang
 
-1. Åpne nerdr fra Spotlight, eller skriv `nerdr` i en terminal.
+1. Åpne nerdr fra Spotlight på macOS eller appmenyen på Linux, eller skriv `nerdr` i en
+   terminal.
 2. Trykk `Cmd+N`, eller klikk «Ny oppgave» øverst i lista. Skriv noen bokstaver
    av mappa og trykk `⏎`, så starter Claude der.
 3. Eller trykk `Cmd+Shift+N` og skriv hva du vil ha gjort. Claude finner mappa selv.
@@ -37,6 +44,9 @@ appen til den nye. Claude-ene fortsetter samtalen sin.
 De som er ferdige og som du har sett, står nederst.
 
 ## Taster
+
+På Linux er `Cmd` byttet med `Alt`, også i «Kom i gang». Unntakene er `Ctrl+Shift+T` for
+nytt skall, `Ctrl+Shift+Q` for avslutt og `Ctrl` for innstillinger og skrift.
 
 | | |
 | --- | --- |
@@ -103,8 +113,8 @@ cargo build --release
 
 Legg `nerdr`, `nerdr-core` og `nerdr-tui` fra `target/release` i samme mappe i
 `PATH`, eller sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
-`nerdr` åpner appen bare på macOS ennå. På Linux bygges den med
-`cargo build --release -p nerdr-app` og startes med `target/release/nerdr-app`.
+På Linux starter `nerdr` den `nerdr-app` som ligger ved siden av, ellers den i `PATH`.
+Bygg den med `cargo build --release -p nerdr-app`.
 
 ## Utvikle
 

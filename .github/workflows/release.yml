@@ -1,7 +1,7 @@
 # Bygger nerdr, nerdr-core og appen for macOS og Linux når en tag som v1.0.0
 # pushes, og legger dem i samme pakke i en GitHub-release. På macOS er appen
 # nerdr.app, på Linux binæren nerdr-app. scripts/installer.sh henter dem
-# derfra, foreløpig bare på macOS.
+# derfra.
 #
 # Releasen er et utkast til alle binærene er lastet opp, så installer.sh aldri
 # finner en siste release uten dem. Scriptene legges ved, så de som hentes fra
