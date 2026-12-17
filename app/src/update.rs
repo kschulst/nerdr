@@ -55,7 +55,7 @@ fn bundle() -> Option<PathBuf> {
 /// that `installer.sh` did not put in place.
 pub(crate) fn installed() -> bool {
     if cfg!(target_os = "macos") {
-        return installed();
+        return bundle().is_some();
     }
     std::env::current_exe().is_ok_and(|exe| !exe.ancestors().any(|p| p.file_name().is_some_and(|n| n == "target")))
 }
