@@ -151,8 +151,9 @@ printf '#!/bin/sh\ncat > "%s/kopiert"\n' "$KONFIG" > "$KONFIG/bin/pbcopy"
 chmod +x "$KONFIG/bin/pbcopy"
 # Skallet nerdr starter Claude med: `$SHELL -l -i -c 'claude "$@"' claude
 # <argumenter>`. Det skriver ut kommandoen og kjører den falske Claude uten
-# tittel, så ingen oppstartsfil eller ekte `claude` kommer med.
-printf '#!/bin/sh\nshift 5\nprintf "claude %%s\\nmiljø %%s\\n" "$*" "$NERDR_TEST"\nexec /bin/sh %s tittel= "$@"\n' "$FALSK" > "$KONFIG/bin/skall"
+# tittel, så ingen oppstartsfil eller ekte `claude` kommer med. Et vanlig skall får
+# færre argumenter, og dash på Linux avslutter ved en shift forbi dem.
+printf '#!/bin/sh\n[ $# -lt 5 ] || shift 5\nprintf "claude %%s\\nmiljø %%s\\n" "$*" "$NERDR_TEST"\nexec /bin/sh %s tittel= "$@"\n' "$FALSK" > "$KONFIG/bin/skall"
 chmod +x "$KONFIG/bin/skall"
 # HOME for nerdr, så mappevelgeren viser disse mappene og ikke brukerens egne.
 mkdir -p "$KONFIG/git/prosjekt.ny" "$KONFIG/git/annet" "$KONFIG/kode/tredje"
