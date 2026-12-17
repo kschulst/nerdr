@@ -1169,6 +1169,128 @@ mod tests {
         assert_eq!(hits(&cards, "nerdr søk")[0].title, [0, 1, 2]);
     }
 
+    /// The fixture of the commands' fasit, as the list sees it. `$ROT` is a folder of its own.
+    fn fixture_list(name: &str, current: Option<&str>, by_state: bool) -> String {
+        let root = std::env::temp_dir().join(format!("nerdr-app-fasit-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../fasit/fixture.json"))
+            .unwrap()
+            .replace("$ROT", &root.display().to_string());
+        let fixture: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for r in fixture["repos"].as_array().unwrap() {
+            let git = std::path::Path::new(r["folder"].as_str().unwrap()).join(".git");
+            std::fs::create_dir_all(&git).unwrap();
+            std::fs::write(git.join("HEAD"), format!("{}\n", r["head"].as_str().unwrap())).unwrap();
+        }
+        let mut list: nerdr_core_protocol::terminal::ListResult = serde_json::from_value(fixture["terminal_list"].clone()).unwrap();
+        for t in list.terminals.iter_mut().filter(|t| t.started == 0) {
+            t.started = nerdr_kjerne::nå_ms();
+        }
+        let (exited, cards) = super::from_list(list, current, true, &mut super::Pins::default());
+        let mut out: Vec<String> = vec![format!("exited: {}", exited.iter().map(|t| t.id.as_str()).collect::<Vec<_>>().join(" "))];
+        for (key, _, entries) in super::arrange(&cards, by_state) {
+            out.push(key.to_string());
+            for e in entries {
+                let line = |c: &super::Card| format!("{} {:?} {} | {} | {}", c.id, c.merke, c.title, c.project, c.branch.as_deref().unwrap_or("-"));
+                match e {
+                    super::Entry::Card(c) => out.push(format!("  {}", line(c))),
+                    super::Entry::Batch(b) => {
+                        out.push(format!("  batch {}", b.id));
+                        out.extend(b.lead.into_iter().chain(b.cards.iter().copied()).map(|c| format!("    {}", line(c))));
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        out.join("\n").replace(&root.display().to_string(), "$ROT") + "\n"
+    }
+
+    #[test]
+    fn the_list_of_the_fixture_is_the_same_as_the_fasit() {
+        let mut out = String::new();
+        for (name, current, by_state) in
+            [("active", None, false), ("state", None, true), ("active-in-t2", Some("t2"), false), ("state-in-t2", Some("t2"), true)]
+        {
+            out += &format!("# {name}\n{}\n", fixture_list(name, current, by_state));
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fasit/app-liste.txt");
+        if std::env::var("NERDR_FASIT").as_deref() == Ok("skriv") {
+            std::fs::write(path, &out).unwrap();
+            return;
+        }
+        let fasit = std::fs::read_to_string(path).unwrap_or_default();
+        assert!(out == fasit, "app-liste.txt differs. If intended: NERDR_FASIT=skriv cargo test -p nerdr-app.\nGot:\n{out}\nFasit:\n{fasit}");
+    }
+
+    #[test]
+    fn the_card_you_are_in_is_never_unread() {
+        let merke = |current| {
+            fixture_list("unread", current, false).lines().find(|l| l.trim_start().starts_with("t2 ")).unwrap().to_string()
+        };
+        assert!(merke(None).contains("Some(Ulest)"));
+        assert!(merke(Some("t2")).contains("Some(Sett)"));
+    }
+
+    #[test]
+    fn a_pinned_card_that_is_seen_keeps_its_place_and_goes_from_seen_to_unread() {
+        use nerdr_kjerne::merke::Merke;
+        let card_at = |merke: Merke, since: u64| {
+            let idle = merke == Merke::Sett;
+            super::Card { merke: Some(merke), idle, since, ..card(&terminal("t1", "t1", true, "claude"), false) }
+        };
+        let other = || super::Card { merke: Some(Merke::Jobber), since: 500, ..card(&terminal("t2", "t2", true, "claude"), false) };
+        let mut pins = super::Pins::default();
+        let mut cards = vec![card_at(Merke::Ulest, 100), other()];
+        super::place_cards(&mut cards, Some("t1"), &mut pins);
+        assert_eq!(cards.iter().find(|c| c.id == "t1").unwrap().merke, Some(Merke::Ulest));
+        // Going in marks it seen, but the place from before stays.
+        let mut cards = vec![card_at(Merke::Sett, 100), other()];
+        super::place_cards(&mut cards, Some("t1"), &mut pins);
+        let t1 = cards.iter().find(|c| c.id == "t1").unwrap();
+        assert_eq!(t1.merke, Some(Merke::Ulest));
+        assert_eq!(super::section_of(t1, false), "active");
+        // Out of it, it is seen and idle.
+        let mut cards = vec![card_at(Merke::Sett, 100), other()];
+        super::place_cards(&mut cards, None, &mut super::Pins::default());
+        let t1 = cards.iter().find(|c| c.id == "t1").unwrap();
+        assert_eq!(t1.merke, Some(Merke::Sett));
+        assert_eq!(super::section_of(t1, false), "done");
+    }
+
+    #[test]
+    fn waiting_is_oldest_first_and_the_other_sections_newest_first() {
+        use nerdr_kjerne::merke::Merke;
+        let with = |id: &str, merke: Merke, since: u64| {
+            let idle = merke == Merke::Sett;
+            super::Card { merke: Some(merke), idle, since, ..card(&terminal(id, id, true, "claude"), false) }
+        };
+        let mut cards = vec![
+            with("t1", Merke::Ulest, 300),
+            with("t2", Merke::Spør, 100),
+            with("t3", Merke::Ulest, 200),
+            with("t4", Merke::Jobber, 100),
+            with("t5", Merke::Jobber, 400),
+            with("t6", Merke::Sett, 100),
+            with("t7", Merke::Sett, 600),
+        ];
+        super::place_cards(&mut cards, None, &mut super::Pins::default());
+        let sections: Vec<(&str, Vec<String>)> = super::arrange(&cards, true)
+            .into_iter()
+            .map(|(key, _, entries)| {
+                let ids = entries.iter().map(|e| match e {
+                    super::Entry::Card(c) => c.id.clone(),
+                    super::Entry::Batch(b) => b.id.clone(),
+                });
+                (key, ids.collect())
+            })
+            .collect();
+        assert_eq!(
+            sections,
+            [("waiting", vec!["t2", "t3", "t1"]), ("working", vec!["t5", "t4"]), ("idle", vec!["t7", "t6"])]
+                .map(|(k, v)| (k, v.into_iter().map(String::from).collect::<Vec<_>>()))
+        );
+    }
+
     fn terminal(id: &str, session: &str, claude: bool, program: &str) -> Terminal {
         Terminal {
             id: id.into(),
