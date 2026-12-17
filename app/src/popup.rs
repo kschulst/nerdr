@@ -31,7 +31,7 @@ impl Look {
             ghost: hsla(mix(theme.foreground, theme.background, 0.65)),
             faint: hsla(mix(theme.foreground, theme.background, 0.8)),
             line: hsla(mix(theme.foreground, theme.background, 0.88)),
-            selected: hsla(mix(theme.background, theme.foreground, 0.08)),
+            selected: hsla(mix(theme.background, theme.foreground, 0.14)),
             accent: hsla(theme.accent),
             surround: hsla(theme.surround),
             key_bg: hsla(mix(theme.background, theme.foreground, 0.04)),
@@ -115,6 +115,52 @@ impl Look {
             .text_color(self.fg)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     }
+}
+
+/// The three ways to a Claude, from the one that runs to a new one. The text goes with you
+/// to the next.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    Sessions,
+    Resume,
+    New,
+}
+
+pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
+    let tab = |tab: Tab, label: &'static str, shortcut: &'static str| {
+        div()
+            .flex()
+            .gap(px(5.0))
+            .px(px(9.0))
+            .py(px(3.0))
+            .rounded(px(6.0))
+            .when(tab == on, |d| d.bg(l.selected).text_color(l.fg))
+            .when(tab != on, |d| {
+                d.text_color(l.dim).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                        view.open_tab(tab, window, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+            })
+            .child(label)
+            .child(div().text_color(l.dim).child(shortcut))
+    };
+    div()
+        .flex()
+        .flex_none()
+        .gap(px(2.0))
+        .p(px(2.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(l.line)
+        .bg(l.surround)
+        .text_size(px(11.5))
+        .child(tab(Tab::Sessions, "Sesjoner", "⌘E"))
+        .child(tab(Tab::Resume, "Fortsett", "⌘R"))
+        .child(tab(Tab::New, "Ny", "⌘N"))
 }
 
 /// Over the terminal, and a click beside the panel closes it.

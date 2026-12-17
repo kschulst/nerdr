@@ -126,6 +126,8 @@ impl TerminalView {
         }
         self.picker = None;
         self.task = None;
+        self.search = None;
+        self.help = None;
         self.settings = Some(Panel::default());
         if self.fonts.is_none() {
             self.fonts = Some(Vec::new());

@@ -8,11 +8,13 @@ use nerdr_kjerne::kobling::{self, Kobling, Melding};
 use serde_json::Value;
 
 /// What a reply is for. Replies to everything else are only checked for errors.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Pending {
     Start,
     Attach,
     List,
+    /// History rows for the terminal with this id.
+    Scrollback(String),
 }
 
 pub struct Core {

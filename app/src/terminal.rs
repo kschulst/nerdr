@@ -18,11 +18,13 @@ use crate::shell_env;
 use crate::topbar;
 use crate::theme::{NERDR, Theme, mix};
 
+mod history;
 mod input;
 mod messages;
 mod paint;
 mod pane;
 mod render;
+mod selection;
 
 pub use paint::{Frame, Metrics};
 use paint::display;
@@ -52,7 +54,7 @@ pub enum Target {
 
 pub struct TerminalView {
     core: Core,
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     pub metrics: Metrics,
     pub theme: &'static Theme,
     /// The terminals shown side by side, which are the rows marked in the list.
@@ -89,7 +91,9 @@ pub struct TerminalView {
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub task: Option<crate::task::Task>,
+    pub search: Option<crate::search::Search>,
     pub settings: Option<crate::settings::Panel>,
+    pub help: Option<crate::help::Help>,
     /// The monospaced fonts for the settings, empty while they are read.
     pub fonts: Option<Vec<SharedString>>,
     /// What the settings have saved, so a font from `NERDR_FONT` is not written to the file.
@@ -117,7 +121,7 @@ pub struct TerminalView {
     pub folded: std::collections::HashSet<String>,
     pub hovered_section: Option<String>,
     /// One per terminal, made the first time it is shown and kept, so the file and scroll stay.
-    diffs: std::collections::HashMap<String, crate::diff::Diff>,
+    diffs: std::collections::HashMap<String, (crate::diff::Source, crate::diff::Diff)>,
     /// The terminals that show their diff, so it is there again when you come back.
     diff_shown: HashSet<String>,
     /// The terminal an editor opened from the diff goes back to, until the editor has started.
@@ -188,7 +192,9 @@ impl TerminalView {
             marked: None,
             picker: None,
             task: None,
+            search: None,
             settings: None,
+            help: None,
             fonts: None,
             chosen_font: saved.get("font").map(str::to_string),
             chosen_size: saved.get("font_size").and_then(|s| s.parse().ok()),
@@ -342,7 +348,9 @@ impl TerminalView {
             }
         }));
         self.task = None;
+        self.search = None;
         self.settings = None;
+        self.help = None;
         self.picker = Some(velger);
     }
 
@@ -376,7 +384,14 @@ impl TerminalView {
     fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
         self.panes.iter().enumerate().find_map(|(i, pane)| {
             let (col, row) = pane.cell_under(&self.metrics, p)?;
-            links::at(&pane.screen.rows, col, row).map(|l| (i, l))
+            let link = match pane.scroll {
+                0 => links::at(&pane.screen.rows, col, row),
+                _ => {
+                    let rows: Vec<_> = pane.shown().map(|l| pane.line(l).cloned().unwrap_or_default()).collect();
+                    links::at(&rows, col, row)
+                }
+            };
+            link.map(|l| (i, l))
         })
     }
 
@@ -566,7 +581,7 @@ impl TerminalView {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker.is_some() || self.task.is_some() || self.settings.is_some()
+        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some()
     }
 
     pub fn save_settings(&self) {
@@ -598,20 +613,21 @@ impl TerminalView {
     }
 
     fn diff_of(&self, id: &str) -> Option<&crate::diff::Diff> {
-        self.diff_shown.contains(id).then(|| self.diffs.get(id)).flatten()
+        self.diff_shown.contains(id).then(|| self.diffs.get(id).map(|(_, d)| d)).flatten()
     }
 
     pub(crate) fn toggle_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.current().map(str::to_string) else { return };
         if self.diff_shown.remove(&id) {
             // The next Cmd+D tries again, after a git init or once the PR can be fetched.
-            if matches!(self.diffs.get(&id), Some(Err(_))) {
+            if matches!(self.diffs.get(&id), Some((_, Err(_)))) {
                 self.diffs.remove(&id);
             }
             self.focus.focus(window);
             return;
         }
-        if !self.diffs.contains_key(&id) {
+        let Some(source) = self.card_of(&id).map(agents::Card::diff_source) else { return };
+        if read_again(self.diffs.get(&id).map(|(s, _)| s), &source) {
             self.open_diff(&id, window, cx);
         }
         self.diff_shown.insert(id);
@@ -633,45 +649,49 @@ impl TerminalView {
     fn open_diff(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.card_of(id) else { return };
         let asked = card.diff.as_ref().map(|d| d.bedt);
-        let folder = card.diff.as_ref().map_or(&card.folder, |d| &d.mappe).clone();
-        let pr = card.diff.as_ref().and_then(|d| d.pr.clone());
-        let waiting = pr.as_ref().map_or_else(|| "Leser diffen …".to_string(), |url| format!("Henter {url} …"));
-        self.diffs.insert(id.to_string(), Err(waiting));
+        let source = card.diff_source();
+        let waiting = source.pr.as_ref().map_or_else(|| "Leser diffen …".to_string(), |url| format!("Henter {url} …"));
+        self.diffs.insert(id.to_string(), (source.clone(), Err(waiting)));
         let terminal = id.to_string();
         cx.spawn_in(window, async move |this, cx| {
+            let (folder, pr) = (source.folder.clone(), source.pr.clone());
             let read = cx.background_executor().spawn(async move { crate::diff::read(&folder, pr.as_deref()) }).await;
             let _ = this.update_in(cx, |v, window, cx| {
-                if v.card_of(&terminal).and_then(|c| c.diff.as_ref()).map(|d| d.bedt) != asked {
+                // A read that has been overtaken, by `nerdr diff` or a Cmd+D in another folder.
+                if v.card_of(&terminal).and_then(|c| c.diff.as_ref()).map(|d| d.bedt) != asked
+                    || v.diffs.get(&terminal).map(|(s, _)| s) != Some(&source)
+                {
                     return;
                 }
                 let size = f32::from(v.metrics.size);
                 let diff = read.and_then(|read| crate::diff::open(read, size, cx));
-                v.set_diff(terminal, diff, window, cx);
+                v.set_diff(terminal, source, diff, window, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    fn set_diff(&mut self, id: String, diff: crate::diff::Diff, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_diff(&mut self, id: String, source: crate::diff::Source, diff: crate::diff::Diff, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(view) = &diff {
             cx.subscribe_in(view, window, |v, _, e: &jetdiff_ui::OpenSource, window, cx| v.open_editor(e, window, cx)).detach();
             let terminal = id.clone();
             cx.subscribe(view, move |v, _, e: &jetdiff_ui::CommentWritten, _| v.send_comment(&terminal, e)).detach();
         }
-        self.diffs.insert(id, diff);
+        self.diffs.insert(id, (source, diff));
     }
 
     fn send_comment(&mut self, terminal: &str, e: &jetdiff_ui::CommentWritten) {
         // Enter in a shell would run the comment.
         let Some(card) = self.terminals.iter().find(|c| c.id == terminal && c.claude_pid.is_some()) else { return };
+        let Some((source, _)) = self.diffs.get(terminal) else { return };
         let path = std::path::Path::new(&e.path);
-        let path = path.strip_prefix(card.diff.as_ref().map_or(&card.folder, |d| &d.mappe)).unwrap_or(path);
+        let path = path.strip_prefix(&source.folder).unwrap_or(path);
         let version = match e.side {
             jetdiff_viewmodel::Side::Left => "gammel kode",
             jetdiff_viewmodel::Side::Right => "ny kode",
         };
-        let pr = card.diff.as_ref().and_then(|d| crate::diff::pr_number(d.pr.as_deref()?));
+        let pr = source.pr.as_deref().and_then(crate::diff::pr_number);
         let pr = pr.map(|n| format!("PR #{n}, ")).unwrap_or_default();
         let text = format!("Kommentar på {pr}{}:{} ({version}), `{}`:\n{}", path.display(), e.line, e.code.trim(), e.text);
         // In a question, Enter would pick what is selected, often Yes.
@@ -759,6 +779,10 @@ pub enum Dir {
     Down,
 }
 
+fn read_again(cached: Option<&crate::diff::Source>, now: &crate::diff::Source) -> bool {
+    cached != Some(now)
+}
+
 /// Across columns it is the pane at the same height, since the panes in a column are as high
 /// as each other, and the upper one when it is between two.
 fn neighbour(columns: &[Vec<usize>], focused: usize, dir: Dir) -> Option<usize> {
@@ -777,7 +801,20 @@ fn neighbour(columns: &[Vec<usize>], focused: usize, dir: Dir) -> Option<usize> 
 
 #[cfg(test)]
 mod tests {
-    use super::{Dir, neighbour};
+    use super::{Dir, neighbour, read_again};
+    use crate::diff::Source;
+
+    #[test]
+    fn cmd_d_reads_the_diff_again_when_the_terminal_has_moved_to_another_folder() {
+        let source = |folder: &str| Source { folder: folder.into(), pr: None };
+        let checkout = source("/repo");
+        let worktree = source("/repo/.claude/worktrees/b");
+        assert!(read_again(None, &checkout));
+        assert!(!read_again(Some(&checkout), &checkout), "the file and scroll stay while the folder is the same");
+        assert!(read_again(Some(&checkout), &worktree));
+        let pr = Source { pr: Some("https://github.com/eier/repo/pull/1".into()), ..checkout.clone() };
+        assert!(read_again(Some(&checkout), &pr));
+    }
 
     #[test]
     fn up_and_down_stay_in_the_column_and_stop_at_its_ends() {

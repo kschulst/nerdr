@@ -68,7 +68,9 @@ impl Task {
 impl TerminalView {
     pub fn open_task(&mut self) {
         self.picker = None;
+        self.search = None;
         self.settings = None;
+        self.help = None;
         self.task.get_or_insert_default();
     }
 

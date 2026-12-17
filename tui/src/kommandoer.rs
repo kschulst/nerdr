@@ -259,6 +259,7 @@ fn liste_json(oppføringer: &[&Oppføring]) -> Value {
                 "oppgave": t.oppgave(),
                 "samtale": c.samtale,
                 "sett": t.sett,
+                "forelder": t.forelder,
             })
         })
         .collect();
@@ -364,7 +365,7 @@ mod tester {
         assert_eq!(
             nøkler(s),
             [
-                "branch", "endret", "gruppe", "mappe", "merke", "oppgave", "pane", "repo", "samtale", "sesjon", "sesjon_id",
+                "branch", "endret", "forelder", "gruppe", "mappe", "merke", "oppgave", "pane", "repo", "samtale", "sesjon", "sesjon_id",
                 "sett", "terminal", "tilstand", "vindu",
             ]
         );
@@ -381,6 +382,7 @@ mod tester {
         assert_eq!(s["sett"], 1_700_000_000_000u64);
         assert!(s["repo"].is_null());
         assert!(s["branch"].is_null());
+        assert!(s["forelder"].is_null());
     }
 
     #[test]

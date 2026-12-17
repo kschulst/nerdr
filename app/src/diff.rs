@@ -13,6 +13,13 @@ use crate::theme::{NERDR, mix};
 
 pub type Diff = Result<Entity<RepoView>, String>;
 
+/// What a diff is read from, so a terminal that has moved to another folder gets that folder's diff.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Source {
+    pub folder: std::path::PathBuf,
+    pub pr: Option<String>,
+}
+
 pub fn setup(font_size: f32, cx: &mut App) {
     jetdiff_ui::load_font(cx);
     cx.bind_keys(jetdiff_ui::key_bindings());

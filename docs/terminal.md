@@ -203,7 +203,8 @@ for `spør`, `feil` og `ulest`, `jobber` for `jobber` og `starter`, og `ferdig` 
 kjernen, som `t3`, og den du gir til `nerdr-core read`, `send` og `wait`. `pane`
 har samme verdi, for dem som leser det fra før. `sesjon` er navnet på sesjonen,
 `sesjon_id` id-en i kjernen, som `s2`, som står fast når navnet endres, og
-`vindu` nummeret på fanen. `ny` har også `sesjon` og `sesjon_id`.
+`vindu` nummeret på fanen. `forelder` er terminalen til Claude-en som startet
+den med `nerdr ny`, eller `null`. `ny` har også `sesjon` og `sesjon_id`.
 
 Skillen i `skill/nerdr/SKILL.md` lærer en Claude å bruke disse kommandoene og
 `nerdr-core` til å lese og styre de andre. Den installeres ikke. Vil du ha

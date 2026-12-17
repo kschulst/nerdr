@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use gpui::{Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
-use nerdr_core_protocol::screen::ScreenParams;
+use nerdr_core_protocol::screen::{ScreenParams, ScrollbackResult};
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, LabelParams, ListResult, Role, Terminal};
 use nerdr_kjerne::kobling::Melding;
 
@@ -75,11 +75,23 @@ impl TerminalView {
                             }
                         }
                     }
+                    (Some(Pending::Scrollback(id)), reply) => {
+                        let Some(i) = self.pane_of(&id) else { continue };
+                        match reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ScrollbackResult>(v).map_err(|e| e.to_string())) {
+                            Ok(rows) => {
+                                let pane = &mut self.panes[i];
+                                pane.history.receive(rows);
+                                pane.scroll = pane.scroll.min(pane.max_scroll());
+                            }
+                            Err(e) => eprintln!("nerdr-app: terminal.scrollback: {e}"),
+                        }
+                    }
                     (Some(p), Err(e)) => {
                         let what = match p {
                             Pending::Start => "startet terminalen",
                             Pending::Attach => "koblet til terminalen",
                             Pending::List => "hentet terminalene",
+                            Pending::Scrollback(_) => unreachable!("matched above"),
                         };
                         self.error = Some(format!("Fikk ikke {what}: {e}"));
                     }
@@ -102,7 +114,11 @@ impl TerminalView {
         match method {
             "terminal.screen" => {
                 let Ok(update) = serde_json::from_value::<ScreenParams>(params) else { return };
+                let top = self.panes[i].screen.top;
                 self.panes[i].apply(update);
+                if self.panes[i].screen.top != top {
+                    self.fetch_history(i);
+                }
             }
             "events.title" => {
                 if let Some(title) = params.get("title").and_then(|t| t.as_str()) {

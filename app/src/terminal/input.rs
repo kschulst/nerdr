@@ -1,13 +1,20 @@
 //! Keys, clipboard and mouse on their way to the core.
 
 use gpui::{ClipboardItem, Context, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollWheelEvent, Window};
-use nerdr_core_protocol::input::{InputEvent, MouseAction, MouseEvent};
+use nerdr_core_protocol::input::{InputEvent, Key, KeyAction, KeyEvent, MouseAction, MouseEvent};
+use nerdr_core_protocol::methods::TerminalScrollback;
+use nerdr_core_protocol::screen::ScrollbackParams;
 use nerdr_kjerne::ny::{Felttast, Søketast};
 
+use crate::core::Pending;
 use crate::keys::{self, Action};
 use crate::picker;
 
+use super::selection::Selection;
 use super::{Dir, TerminalView};
+
+/// Rows per step of a mouse wheel, as in most terminals.
+const WHEEL_ROWS: f32 = 3.0;
 
 impl TerminalView {
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -24,18 +31,33 @@ impl TerminalView {
                         t.paste(&text);
                     }
                 }
+                "v" if self.search.is_some() => {
+                    if let (Some(s), Some(text)) = (&mut self.search, cx.read_from_clipboard().and_then(|c| c.text())) {
+                        s.paste(&text);
+                    }
+                }
                 "v" if self.diff().is_none() => self.paste(cx),
+                "c" if self.diff().is_none() => self.copy(cx),
+                "e" => self.open_tab(crate::popup::Tab::Sessions, window, cx),
                 "q" => cx.quit(),
                 "," => self.toggle_settings(cx),
+                "?" => self.toggle_help(),
+                "/" if k.modifiers.shift => self.toggle_help(),
                 // With Shift as in Ghostty.
                 "enter" => self.toggle_zoom(),
                 "w" => self.close_focused(),
                 "n" if k.modifiers.shift => self.open_task(),
-                key => match direction(key).filter(|_| !k.modifiers.shift && self.task.is_none() && self.picker.is_none()) {
+                key => match direction(key).filter(|_| !k.modifiers.shift && self.task.is_none() && self.picker.is_none() && self.search.is_none()) {
                     Some(dir) => self.go(dir, e.is_held, window),
                     None => self.command_key(key, window, cx),
                 },
             }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.help.is_some() {
+            self.help_key(k);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -59,12 +81,19 @@ impl TerminalView {
             cx.notify();
             return;
         }
+        if self.search.is_some() {
+            self.search_key(k, window);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         // The keys jetdiff doesn't take are not for the terminal behind it.
         if self.diff().is_some() {
             return;
         }
         match keys::translate(k, e.is_held) {
             Action::Send(key) => {
+                self.follow();
                 self.send(vec![InputEvent::Key(key)]);
                 cx.stop_propagation();
             }
@@ -95,8 +124,14 @@ impl TerminalView {
 
     pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|c: ClipboardItem| c.text()) else { return };
+        self.follow();
         // The user asked for this paste, as in any terminal.
         self.send(vec![InputEvent::Paste { text, allow_unsafe: true }]);
+    }
+
+    /// To the program when it tracks the mouse, unless Shift is held.
+    pub(super) fn to_program(&self, i: usize, mods: &gpui::Modifiers) -> bool {
+        self.panes.get(i).is_some_and(|p| p.screen.modes.mouse) && !mods.shift
     }
 
     pub(super) fn mouse(&mut self, i: usize, action: MouseAction, button: Option<MouseButton>, at: Point<Pixels>, mods: &gpui::Modifiers) {
@@ -113,24 +148,110 @@ impl TerminalView {
         self.send_to(i, vec![InputEvent::Mouse(MouseEvent { action, button, col, row, mods })]);
     }
 
+    /// A new click takes away the old selection. Two select the word and three the line.
+    pub(super) fn select(&mut self, i: usize, at: Point<Pixels>, clicks: usize) {
+        let Some(pane) = self.panes.get_mut(i) else { return };
+        let point = pane.point_at(&self.metrics, at);
+        let width = pane.screen.cols;
+        pane.selection = Some(match clicks {
+            1 => Selection::new(point),
+            2 => Selection::word(point, pane.line(point.0), width),
+            _ => Selection::line(point),
+        });
+        pane.selecting = true;
+    }
+
+    /// Past the top or bottom the view scrolls, a row for each move of the mouse.
+    pub(super) fn drag_selection(&mut self, i: usize, at: Point<Pixels>) {
+        let Some(pane) = self.panes.get_mut(i).filter(|p| p.selecting) else { return };
+        let bounds = pane.bounds;
+        if at.y < bounds.top() {
+            pane.scroll = (pane.scroll + 1).min(pane.max_scroll());
+        } else if at.y >= bounds.bottom() {
+            pane.scroll = pane.scroll.saturating_sub(1);
+        }
+        let point = pane.point_at(&self.metrics, at);
+        if let Some(s) = &mut pane.selection {
+            s.drag(point);
+        }
+        self.fetch_history(i);
+    }
+
+    pub(super) fn end_selection(&mut self, i: usize) {
+        let Some(pane) = self.panes.get_mut(i) else { return };
+        pane.selecting = false;
+        if pane.selection.as_ref().is_some_and(Selection::is_empty) {
+            pane.selection = None;
+        }
+    }
+
+    fn copy(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.pane().and_then(|p| p.selected_text()) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn follow(&mut self) {
+        if let Some(pane) = self.panes.get_mut(self.focused) {
+            pane.follow();
+        }
+    }
+
+    /// The program gets the wheel when it tracks the mouse. Without, the wheel is arrow keys
+    /// on the alternate screen, which has no history, and scrolls the history otherwise.
     pub(super) fn scroll(&mut self, i: usize, e: &ScrollWheelEvent) {
-        let Some(pane) = self.panes.get(i).filter(|p| p.screen.modes.mouse) else { return };
-        let (col, row) = pane.cell_at(&self.metrics, e.position);
-        let lines = match e.delta {
-            ScrollDelta::Lines(p) => p.y,
+        let Some(pane) = self.panes.get_mut(i) else { return };
+        pane.wheel += match e.delta {
+            ScrollDelta::Lines(p) => p.y * WHEEL_ROWS,
             ScrollDelta::Pixels(p) => f32::from(p.y) / f32::from(self.metrics.cell.height),
         };
-        let steps = lines.abs().round() as usize;
-        let button = if lines > 0.0 {
-            nerdr_core_protocol::input::MouseButton::WheelUp
-        } else {
-            nerdr_core_protocol::input::MouseButton::WheelDown
-        };
-        let events = (0..steps.min(10))
-            .map(|_| InputEvent::Mouse(MouseEvent { action: MouseAction::Press, button: Some(button), col, row, mods: Vec::new() }))
-            .collect::<Vec<_>>();
-        if !events.is_empty() {
+        let rows = pane.wheel.trunc();
+        pane.wheel -= rows;
+        if rows == 0.0 {
+            return;
+        }
+        let up = rows > 0.0;
+        let steps = rows.abs() as u32;
+        let modes = pane.screen.modes;
+        if modes.mouse && !e.modifiers.shift {
+            let (col, row) = pane.cell_at(&self.metrics, e.position);
+            let button = if up {
+                nerdr_core_protocol::input::MouseButton::WheelUp
+            } else {
+                nerdr_core_protocol::input::MouseButton::WheelDown
+            };
+            let events = (0..steps.min(10))
+                .map(|_| InputEvent::Mouse(MouseEvent { action: MouseAction::Press, button: Some(button), col, row, mods: Vec::new() }))
+                .collect();
             self.send_to(i, events);
+        } else if modes.alternate_screen {
+            let key = if up { Key::ArrowUp } else { Key::ArrowDown };
+            let events = (0..steps.min(10))
+                .map(|_| InputEvent::Key(KeyEvent { key, mods: Vec::new(), action: KeyAction::Press, text: None, unshifted: None }))
+                .collect();
+            self.send_to(i, events);
+        } else {
+            pane.scroll = if up { pane.scroll.saturating_add(steps) } else { pane.scroll.saturating_sub(steps) }.min(pane.max_scroll());
+            self.fetch_history(i);
+        }
+    }
+
+    /// Asks the core for the rows in view that are not fetched, a screen more on each side
+    /// so the wheel does not wait on every step, and for those the selection covers, so
+    /// they are there to copy after they have scrolled off the screen.
+    pub(super) fn fetch_history(&mut self, i: usize) {
+        let Some(pane) = self.panes.get_mut(i).filter(|p| p.attached) else { return };
+        let top = pane.screen.top;
+        let height = pane.screen.rows.len() as u16;
+        let selected = pane.selection.as_ref().map(|s| *s.line_range().start()..*s.line_range().end() + 1);
+        let order = match pane.scroll {
+            0 => None,
+            _ => pane.history.order(pane.shown(), top, height),
+        };
+        let order = order.or_else(|| selected.and_then(|lines| pane.history.order(lines, top, 0)));
+        if let Some((from, count)) = order {
+            let id = pane.id.clone();
+            self.core.call::<TerminalScrollback>(ScrollbackParams { id: id.clone(), from, count }, Some(Pending::Scrollback(id)));
         }
     }
 
@@ -164,13 +285,7 @@ impl TerminalView {
                 None
             }
             "n" | "r" => {
-                let resume = key == "r";
-                match &mut self.picker {
-                    // Keeps what is typed, so the search can be tried in the other list.
-                    Some(p) if p.fortsett != resume => p.bytt(),
-                    Some(_) => {}
-                    None => self.open_picker(resume, cx),
-                }
+                self.open_tab(if key == "r" { crate::popup::Tab::Resume } else { crate::popup::Tab::New }, window, cx);
                 None
             }
             "t" => {
@@ -225,6 +340,7 @@ impl TerminalView {
     pub fn commit_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.marked = None;
         if !text.is_empty() {
+            self.follow();
             self.send(vec![InputEvent::Text { text: text.into() }]);
         }
         cx.notify();

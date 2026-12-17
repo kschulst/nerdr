@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
-    linear_color_stop, linear_gradient, point, prelude::*,
+    linear_color_stop, linear_gradient, point, prelude::*, svg,
 };
 
 use crate::scale::px;
@@ -106,6 +106,14 @@ impl Card {
         self.merke == Some(Merke::Jobber)
     }
 
+    /// What `nerdr diff` asked for, or else the folder the terminal is in.
+    pub fn diff_source(&self) -> crate::diff::Source {
+        match &self.diff {
+            Some(d) => crate::diff::Source { folder: d.mappe.clone(), pr: d.pr.clone() },
+            None => crate::diff::Source { folder: self.folder.clone(), pr: None },
+        }
+    }
+
     pub fn place(&self) -> Place {
         Place { idle: self.idle, since: self.since }
     }
@@ -116,6 +124,18 @@ impl Card {
 
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
+    pub fn branch(&self) -> Option<&str> {
+        self.branch.as_deref()
+    }
+
+    pub fn since(&self) -> u64 {
+        self.since
     }
 
     /// Whether the terminal is the agent's or one of the shells with it.
@@ -262,7 +282,7 @@ fn task(t: &Terminal) -> Option<String> {
     (t.claude && !title.is_empty() && title != t.fanenavn()).then(|| title.to_string())
 }
 
-fn ago(since: u64, now: u64) -> String {
+pub fn ago(since: u64, now: u64) -> String {
     let s = now.saturating_sub(since) / 1000;
     match s {
         0..60 => format!("{s}s"),
@@ -548,7 +568,7 @@ pub fn rows(view: &TerminalView) -> Vec<String> {
 pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view, window.scale_factor());
     let now = nerdr_kjerne::nå_ms();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(new_task(&look, cx));
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, cx));
     for (key, title, entries) in sections(view) {
         let folded = view.folded.contains(key);
         let hovered = view.hovered_section.as_deref() == Some(key);
@@ -710,16 +730,38 @@ fn glow(color: u32, strength: f32, reach: f32, zoom: f32) -> Div {
     ])
 }
 
-/// The same as Cmd+N. Shaped as a field, since a search that can also start a Claude is
-/// meant to take its place.
-fn new_task(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+/// The way into the popup for those who do not know the keys: the field opens it on the
+/// sessions, and + on a new one.
+fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let new = div()
+        .id("new-session-button")
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(20.0))
+        .rounded(px(5.0))
+        .text_size(px(15.0))
+        .text_color(l.dim)
+        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
+        .child("+")
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                view.open_tab(crate::popup::Tab::New, window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
     div()
-        .id("new-task")
+        .id("search")
+        .group("search")
         .flex()
         .items_center()
         .gap(px(9.0))
-        .px(px(10.0))
-        .py(px(7.0))
+        .pl(px(10.0))
+        .pr(px(4.0))
+        .py(px(4.0))
         .mt(px(2.0))
         .mb(px(2.0))
         .rounded(px(9.0))
@@ -728,18 +770,63 @@ fn new_task(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
         .border_color(l.glass(0.07))
         .text_color(l.quiet)
         .cursor_pointer()
-        .hover(|s| s.bg(l.glass(0.06)).text_color(l.dim))
-        .child(div().w(px(DOT)).flex_none().child("+"))
-        .child(div().flex_1().child("Ny oppgave …"))
-        .child(div().flex_none().text_size(px(11.0)).text_color(l.quiet).child("⌘N"))
+        .hover(|s| s.bg(l.glass(0.06)))
+        .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.quiet))
+        .child(div().flex_1().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
+        .child(div().flex_none().text_size(px(11.0)).child("⌘E"))
+        .child(new)
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                view.open_picker(false, cx);
+            cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                view.open_tab(crate::popup::Tab::Sessions, window, cx);
                 cx.stop_propagation();
                 cx.notify();
             }),
         )
+}
+
+/// The dot a card has in the list, for a row outside it.
+pub fn dot(view: &TerminalView, scale: f32, c: &Card) -> AnyElement {
+    status_dot(c, &Look::new(view, scale))
+}
+
+pub struct Hit<'a> {
+    pub card: &'a Card,
+    /// The chars in the title the search found.
+    pub title: Vec<usize>,
+}
+
+/// Each word is in the title, project or branch, as the picker finds folders, or else word for
+/// word in what the Claude said last, since a long text has the letters of almost any word.
+/// Equally good ones keep the order of the list.
+pub fn hits<'a>(cards: &'a [Card], query: &str) -> Vec<Hit<'a>> {
+    let score = |c: &'a Card| -> Option<(i32, Hit<'a>)> {
+        let mut sum = 0;
+        let mut title = Vec::new();
+        for word in query.split_whitespace() {
+            let in_title = nerdr_kjerne::ny::poeng(word, &c.title);
+            let elsewhere = [c.project.as_str(), c.branch.as_deref().unwrap_or_default()]
+                .iter()
+                .filter_map(|f| nerdr_kjerne::ny::poeng(word, f).map(|(p, _)| p))
+                .max();
+            let said = c.said.as_ref().is_some_and(|s| s.to_lowercase().contains(&word.to_lowercase()));
+            match (in_title, elsewhere) {
+                (Some((p, chars)), e) if e.is_none_or(|e| p >= e) => {
+                    sum += p;
+                    title.extend(chars);
+                }
+                (_, Some(e)) => sum += e,
+                _ if said => {}
+                _ => return None,
+            }
+        }
+        title.sort_unstable();
+        title.dedup();
+        Some((sum, Hit { card: c, title }))
+    };
+    let mut scored: Vec<(i32, Hit)> = cards.iter().filter_map(score).collect();
+    scored.sort_by_key(|(p, _)| std::cmp::Reverse(*p));
+    scored.into_iter().map(|(_, h)| h).collect()
 }
 
 /// Also how the settings file names them, so they cannot change.
@@ -986,7 +1073,7 @@ fn time(c: &Card, folded: bool, l: &Look, now: u64) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{agents, batch_of, card, common_start};
+    use super::{agents, batch_of, card, common_start, hits};
     use nerdr_kjerne::terminaler::Terminal;
 
     #[test]
@@ -1056,6 +1143,29 @@ mod tests {
         assert_eq!(common_start(&["Camunda: ett", "Camunda: to"]).as_deref(), Some("Camunda"));
         assert_eq!(common_start(&["Fiks testene", "Rydd"]), None);
         assert_eq!(common_start(&["Alene"]), None);
+    }
+
+    #[test]
+    fn the_search_finds_each_word_in_a_field_and_what_was_said_word_for_word() {
+        let with = |id: &str, title: &str, project: &str, said: Option<&str>| super::Card {
+            title: title.into(),
+            project: project.into(),
+            said: said.map(String::from),
+            ..card(&terminal(id, id, true, "claude"), false)
+        };
+        let cards = [
+            with("t1", "Fiks testene", "nerdr", None),
+            with("t2", "Rydd i lista", "api-bm-customer", Some("Testene er grønne nå")),
+            with("t3", "Søk i sesjoner", "nerdr", None),
+        ];
+        let ids = |q: &str| hits(&cards, q).iter().map(|h| h.card.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids("nerdr søk"), ["t3"]);
+        assert_eq!(ids("testene"), ["t1", "t2"]);
+        assert_eq!(ids("grønne"), ["t2"]);
+        assert_eq!(ids("bmc"), ["t2"]);
+        assert_eq!(ids(""), ["t1", "t2", "t3"]);
+        assert!(ids("zzz").is_empty());
+        assert_eq!(hits(&cards, "nerdr søk")[0].title, [0, 1, 2]);
     }
 
     fn terminal(id: &str, session: &str, claude: bool, program: &str) -> Terminal {
