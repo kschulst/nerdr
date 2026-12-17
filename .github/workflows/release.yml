@@ -1,7 +1,7 @@
-# Bygger nerdr, nerdr-core og nerdr.app for macOS når en tag som v1.0.0 pushes,
-# og legger dem i samme pakke i en GitHub-release.
-# scripts/installer.sh henter dem derfra. Linux er med igjen når kjernen er
-# prøvd der, se core/docs/design.md.
+# Bygger nerdr, nerdr-core og appen for macOS og Linux når en tag som v1.0.0
+# pushes, og legger dem i samme pakke i en GitHub-release. På macOS er appen
+# nerdr.app, på Linux binæren nerdr-app. scripts/installer.sh henter dem
+# derfra, foreløpig bare på macOS.
 #
 # Releasen er et utkast til alle binærene er lastet opp, så installer.sh aldri
 # finner en siste release uten dem. Scriptene legges ved, så de som hentes fra
@@ -43,9 +43,18 @@ jobs:
             os: macos-latest
           - target: x86_64-apple-darwin
             os: macos-latest
+          # GPUI bygges på en maskin med samme arkitektur, så Linux trenger ingen krysskompilering.
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
       - run: rustup target add ${{ matrix.target }}
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
@@ -53,7 +62,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/nerdr-core/ghostty
-          key: ghostty-${{ runner.os }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
+          key: ghostty-${{ runner.os }}-${{ runner.arch }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
       - run: core/scripts/fetch-ghostty.sh
       - run: cargo test --locked
       - run: cargo build --release --locked --target ${{ matrix.target }} --workspace
@@ -61,9 +70,16 @@ jobs:
         run: |
           navn=nerdr-${{ matrix.target }}.tar.gz
           mkdir pakke
-          cp target/${{ matrix.target }}/release/nerdr target/${{ matrix.target }}/release/nerdr-core pakke/
-          scripts/pakk-app.sh target/${{ matrix.target }}/release pakke/nerdr.app
-          tar -czf "$navn" -C pakke nerdr nerdr-core nerdr.app
+          ut=target/${{ matrix.target }}/release
+          cp "$ut/nerdr" "$ut/nerdr-core" pakke/
+          if [ "$RUNNER_OS" = macOS ]; then
+            app=nerdr.app
+            scripts/pakk-app.sh "$ut" pakke/$app
+          else
+            app=nerdr-app
+            cp "$ut/$app" pakke/
+          fi
+          tar -czf "$navn" -C pakke nerdr nerdr-core $app
           shasum -a 256 "$navn" > "$navn.sha256"
           gh release upload "$GITHUB_REF_NAME" "$navn" "$navn.sha256" --repo "$GITHUB_REPOSITORY"
         env:

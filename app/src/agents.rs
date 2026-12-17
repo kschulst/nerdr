@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 use nerdr_core_protocol::terminal::ListResult;
 use nerdr_kjerne::merke::Merke;
 use nerdr_kjerne::terminaler::{self, Terminal};
@@ -773,7 +774,7 @@ fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
         .hover(|s| s.bg(l.glass(0.06)))
         .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.quiet))
         .child(div().flex_1().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
-        .child(div().flex_none().text_size(px(11.0)).child("⌘E"))
+        .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(Command::Sessions)))
         .child(new)
         .on_mouse_down(
             MouseButton::Left,

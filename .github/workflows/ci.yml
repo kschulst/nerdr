@@ -14,11 +14,20 @@ permissions:
 
 jobs:
   sjekk:
-    # Bare macOS: kjernen er ikke prøvd på Linux, og to av testene feiler der.
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: brew install tmux
+      - if: runner.os == 'macOS'
+        run: brew install tmux
+      # Pakkene til appen står i README.
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y tmux
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
       # Kjernen bygger libghostty med Zig én gang per Ghostty-commit, i cachen
       # build.rs leser.
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -27,10 +36,12 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/nerdr-core/ghostty
-          key: ghostty-${{ runner.os }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
+          key: ghostty-${{ runner.os }}-${{ runner.arch }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
       - run: core/scripts/fetch-ghostty.sh
       - run: cargo fmt --check -p nerdr-core -p nerdr-core-protocol -p ghostty-sys
       - run: cargo test --locked
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo build --locked
       - run: scripts/tui-test.sh
+      # Appen er ikke med i `cargo test` i roten, siden GPUI tar lang tid å bygge.
+      - run: cargo test --locked -p nerdr-app

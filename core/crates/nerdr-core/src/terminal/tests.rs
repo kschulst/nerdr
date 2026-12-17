@@ -135,7 +135,9 @@ fn a_shell_shows_its_prompt_without_any_input() {
 
 #[test]
 fn the_program_has_a_controlling_terminal() {
-    let t = start_sh("test -t 0 && test -t 1 && ps -o tty= -p $$ | grep -q ttys && echo tty-ok");
+    let t = start_sh(
+        "test -t 0 && test -t 1 && ps -o tty= -p $$ | grep -Eq 'ttys|pts/' && echo tty-ok",
+    );
     t.wait_for_text("tty-ok");
 }
 

@@ -10,6 +10,7 @@ use crate::agents;
 use crate::frame;
 use crate::picker;
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 use crate::popup::Look;
 use crate::topbar;
 use crate::element::TerminalElement;
@@ -20,7 +21,7 @@ use super::{TerminalView, BORDER, PADDING_TOP, PADDING_SIDE, PADDING_BOTTOM, INS
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.link = (window.modifiers().platform && !self.popup_open()).then(|| self.link_at(window.mouse_position())).flatten();
+        self.link = (shortcuts::opens_links(&window.modifiers()) && !self.popup_open()).then(|| self.link_at(window.mouse_position())).flatten();
         if !cx.has_active_drag() {
             self.dragging = None;
             self.drop_target = None;
@@ -96,8 +97,7 @@ impl Render for TerminalView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, _, cx| {
-                // The list has the keys as long as Cmd is held, as the app switcher in macOS.
-                if !e.modifiers.platform {
+                if !shortcuts::holds_list(&e.modifiers) {
                     v.leave_list();
                 }
                 cx.notify();
@@ -264,7 +264,7 @@ impl TerminalView {
                 v.focus.focus(w);
                 v.leave_list();
                 v.focus_pane(i, w);
-                if e.modifiers.platform && let Some((_, link)) = v.link_at(e.position) {
+                if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
                     cx.open_url(&link.url);
                     return;
                 }
@@ -285,7 +285,7 @@ impl TerminalView {
                 }
             }))
             .on_mouse_move(cx.listener(move |v, e: &MouseMoveEvent, _, cx| {
-                if e.modifiers.platform || v.link.is_some() {
+                if shortcuts::opens_links(&e.modifiers) || v.link.is_some() {
                     cx.notify();
                 }
                 if e.pressed_button.is_none() || v.splitting || v.dragging.is_some() {
@@ -496,7 +496,7 @@ impl TerminalView {
                     .items_center()
                     .gap(px(8.0))
                     .child("Ny sesjon")
-                    .child(Look::new(self.theme).key("⌘N"))
+                    .child(Look::new(self.theme).key(shortcuts::label(Command::New)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {

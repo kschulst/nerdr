@@ -13,6 +13,7 @@ mod popup;
 mod scale;
 mod search;
 mod settings;
+mod shortcuts;
 mod task;
 mod shell_env;
 mod terminal;

@@ -6,6 +6,7 @@ use gpui::{
 };
 
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 use nerdr_kjerne::ny::{Kandidat, Velger};
 
 use crate::popup::{self, Look};
@@ -130,7 +131,7 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
         format!("{} treff", hits.len()).into()
     };
     let hints: Vec<AnyElement> = if hits.is_empty() && velger.fortsett && !query.is_empty() {
-        vec![l.hint(&["⌘", "N"], "Ny", false)]
+        vec![l.hint(shortcuts::keys(Command::New), "Ny", false)]
     } else if hits.is_empty() {
         vec![l.hint(&["⎋"], "Lukk", false)]
     } else {

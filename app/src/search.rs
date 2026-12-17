@@ -9,6 +9,7 @@ use gpui::{
 use crate::agents;
 use crate::popup::{self, Look, Tab};
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 use crate::terminal::TerminalView;
 
 const ROWS: usize = 12;
@@ -208,7 +209,7 @@ pub fn render(view: &TerminalView, s: &Search, window: &Window, cx: &mut Context
         (Some(_), n) => format!("{n} treff").into(),
     };
     let hints = if hits.is_empty() && query.is_some() {
-        vec![l.hint(&["⌘", "R"], "Fortsett", false), l.hint(&["⌘", "N"], "Ny", false)]
+        vec![l.hint(shortcuts::keys(Command::Resume), "Fortsett", false), l.hint(shortcuts::keys(Command::New), "Ny", false)]
     } else if hits.is_empty() {
         vec![l.hint(&["⎋"], "Lukk", false)]
     } else {

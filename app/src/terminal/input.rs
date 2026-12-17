@@ -9,9 +9,10 @@ use nerdr_kjerne::ny::{Felttast, Søketast};
 use crate::core::Pending;
 use crate::keys::{self, Action};
 use crate::picker;
+use crate::shortcuts::{self, Command};
 
 use super::selection::Selection;
-use super::{Dir, TerminalView};
+use super::TerminalView;
 
 /// Rows per step of a mouse wheel, as in most terminals.
 const WHEEL_ROWS: f32 = 3.0;
@@ -24,36 +25,14 @@ impl TerminalView {
             cx.notify();
             return;
         }
-        if k.modifiers.platform {
-            match k.key.as_str() {
-                "v" if self.task.is_some() => {
-                    if let (Some(t), Some(text)) = (&mut self.task, cx.read_from_clipboard().and_then(|c| c.text())) {
-                        t.paste(&text);
-                    }
-                }
-                "v" if self.search.is_some() => {
-                    if let (Some(s), Some(text)) = (&mut self.search, cx.read_from_clipboard().and_then(|c| c.text())) {
-                        s.paste(&text);
-                    }
-                }
-                "v" if self.diff().is_none() => self.paste(cx),
-                "c" if self.diff().is_none() => self.copy(cx),
-                "e" => self.open_tab(crate::popup::Tab::Sessions, window, cx),
-                "q" => cx.quit(),
-                "," => self.toggle_settings(cx),
-                "?" => self.toggle_help(),
-                "/" if k.modifiers.shift => self.toggle_help(),
-                // With Shift as in Ghostty.
-                "enter" => self.toggle_zoom(),
-                "w" => self.close_focused(),
-                "n" if k.modifiers.shift => self.open_task(),
-                key => match direction(key).filter(|_| !k.modifiers.shift && self.task.is_none() && self.picker.is_none() && self.search.is_none()) {
-                    Some(dir) => self.go(dir, e.is_held, window),
-                    None => self.command_key(key, window, cx),
-                },
-            }
+        if let Some(command) = shortcuts::command(k) {
+            self.run(command, e.is_held, window, cx);
             cx.stop_propagation();
             cx.notify();
+            return;
+        }
+        if shortcuts::swallowed(&k.modifiers) {
+            cx.stop_propagation();
             return;
         }
         if self.help.is_some() {
@@ -106,7 +85,7 @@ impl TerminalView {
     fn list_key(&mut self, k: &gpui::Keystroke, window: &mut Window) -> bool {
         let m = &k.modifiers;
         match k.key.as_str() {
-            _ if !m.platform || m.control || m.alt || m.shift => {
+            _ if !shortcuts::only_list(m) => {
                 self.leave_list();
                 return false;
             }
@@ -255,52 +234,58 @@ impl TerminalView {
         }
     }
 
-    /// Temporary keys until the prefix keys come.
-    pub(super) fn command_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let target = match key {
-            "=" | "+" => {
-                self.set_zoom(Some(1.0), window);
+    fn run(&mut self, command: Command, held: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::popup::Tab;
+        let typing = self.task.is_some() || self.picker.is_some() || self.search.is_some();
+        let card = match command {
+            Command::Card(i) => Some(i),
+            Command::Paste => {
+                let text = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+                if let Some(t) = &mut self.task {
+                    t.paste(&text);
+                } else if let Some(s) = &mut self.search
+                    && !text.is_empty()
+                {
+                    s.paste(&text);
+                } else if self.task.is_none() && self.search.is_none() && self.diff().is_none() {
+                    self.paste(cx);
+                }
                 None
             }
-            "-" => {
-                self.set_zoom(Some(-1.0), window);
+            Command::Copy if self.diff().is_none() => {
+                self.copy(cx);
                 None
             }
-            "0" => {
-                self.set_zoom(None, window);
+            Command::Go(dir) if !typing => {
+                self.go(dir, held, window);
                 None
             }
-            "s" => {
-                self.toggle_list(window);
+            other => {
+                match other {
+                    Command::Sessions => self.open_tab(Tab::Sessions, window, cx),
+                    Command::New => self.open_tab(Tab::New, window, cx),
+                    Command::Resume => self.open_tab(Tab::Resume, window, cx),
+                    Command::Task => self.open_task(),
+                    Command::Shell => self.new_shell(window, cx),
+                    Command::Close => self.close_focused(),
+                    Command::Diff => self.toggle_diff(window, cx),
+                    Command::ToggleList => self.toggle_list(window),
+                    Command::Zoom => self.toggle_zoom(),
+                    Command::Bigger => self.set_zoom(Some(1.0), window),
+                    Command::Smaller => self.set_zoom(Some(-1.0), window),
+                    Command::ResetSize => self.set_zoom(None, window),
+                    Command::Color => self.toggle_color(),
+                    Command::Replies => self.toggle_replies(),
+                    Command::Settings => self.toggle_settings(cx),
+                    Command::Help => self.toggle_help(),
+                    Command::Quit => cx.quit(),
+                    Command::Card(_) | Command::Paste | Command::Copy | Command::Go(_) => {}
+                }
                 None
             }
-            "i" => {
-                self.toggle_replies();
-                cx.notify();
-                None
-            }
-            "g" => {
-                self.toggle_color();
-                cx.notify();
-                None
-            }
-            "n" | "r" => {
-                self.open_tab(if key == "r" { crate::popup::Tab::Resume } else { crate::popup::Tab::New }, window, cx);
-                None
-            }
-            "t" => {
-                self.new_shell(window, cx);
-                None
-            }
-            "d" => {
-                self.toggle_diff(window, cx);
-                None
-            }
-            _ => key.parse::<usize>().ok().filter(|n| (1..=9).contains(n)).map(|n| n - 1),
         };
-        if let Some(id) = target.and_then(|i| crate::agents::listed(self).get(i).map(|c| c.id.clone())) {
+        if let Some(id) = card.and_then(|i| crate::agents::listed(self).get(i).map(|c| c.id.clone())) {
             self.switch_to(id, window);
-            cx.notify();
         }
     }
 
@@ -345,14 +330,4 @@ impl TerminalView {
         }
         cx.notify();
     }
-}
-
-fn direction(key: &str) -> Option<Dir> {
-    Some(match key {
-        "h" | "left" => Dir::Left,
-        "j" | "down" => Dir::Down,
-        "k" | "up" => Dir::Up,
-        "l" | "right" => Dir::Right,
-        _ => return None,
-    })
 }

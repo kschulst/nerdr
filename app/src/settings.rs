@@ -8,6 +8,7 @@ use gpui::{Context, Div, Keystroke, MouseButton, MouseDownEvent, SharedString, T
 
 use crate::popup::{self, Look};
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 use crate::terminal::TerminalView;
 
 const FILE: &str = "innstillinger";
@@ -202,8 +203,8 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
     match row {
         Row::Font => ("Skrift", None),
         Row::Size => ("Skriftstørrelse", None),
-        Row::Color => ("Farger", Some("⌘G")),
-        Row::Replies => ("Siste melding", Some("⌘I")),
+        Row::Color => ("Farger", Some(shortcuts::label(Command::Color))),
+        Row::Replies => ("Siste melding", Some(shortcuts::label(Command::Replies))),
         Row::Groups => ("Grupper", None),
         Row::Batches => ("Kull", None),
         Row::Updates => ("Se etter oppdateringer", None),

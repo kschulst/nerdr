@@ -4,6 +4,7 @@
 use gpui::{AnyElement, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, div, prelude::*};
 
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 
 use crate::terminal::TerminalView;
 use crate::theme::{Theme, UI_FONT, hsla, mix};
@@ -158,9 +159,9 @@ pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
         .border_color(l.line)
         .bg(l.surround)
         .text_size(px(11.5))
-        .child(tab(Tab::Sessions, "Sesjoner", "⌘E"))
-        .child(tab(Tab::Resume, "Fortsett", "⌘R"))
-        .child(tab(Tab::New, "Ny", "⌘N"))
+        .child(tab(Tab::Sessions, "Sesjoner", shortcuts::label(Command::Sessions)))
+        .child(tab(Tab::Resume, "Fortsett", shortcuts::label(Command::Resume)))
+        .child(tab(Tab::New, "Ny", shortcuts::label(Command::New)))
 }
 
 /// Over the terminal, and a click beside the panel closes it.

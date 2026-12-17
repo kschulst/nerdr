@@ -426,11 +426,6 @@ draws a terminal's screen on the terminal it runs in, and takes no input.
 
 ## Later
 
-- Linux is untried, and CI runs on macOS only. On `ubuntu-latest` a zombie leader
-  still counts as a member of its group, so `terminal.stop` on an exited terminal
-  waits for the 2 s deadline, and `the_program_has_a_controlling_terminal` expects
-  macOS tty names (`ttys…`, not `pts/…`). `cargo test` stopped there, so more may
-  fail after them.
 - `stream` processes for the chat client: `claude -p` with stream-json both
   ways, `--include-partial-messages`, `--permission-prompts host`, `--resume`.
   The core keeps the event log and open permission requests, so a request

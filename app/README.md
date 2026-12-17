@@ -35,7 +35,10 @@ Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 
 ## Taster
 
-Midlertidige, til prefikstastene fra TUI-en kommer.
+Midlertidige, til prefikstastene fra TUI-en kommer. Tabellen er for macOS. På Linux er
+Cmd byttet med Alt, siden skrivebordet tar de fleste Super-tastene. Kopier, lim inn, nytt
+skall, stopp terminalen, zoom og avslutt er Ctrl+Shift som i andre Linux-terminaler, og
+skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 
 | Tast | |
 |---|---|
@@ -100,6 +103,8 @@ bundelen.
 - `grid.rs`: deler en rad i biter som formes hver for seg på riktig kolonne.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
 - `popup.rs`: det popupene har felles: bakgrunnen, panelet, feltet og linja nederst med tastene.
+- `shortcuts.rs`: tastene til nerdr, i én tabell for macOS og én for Linux. Hjelpen og
+  etikettene i vinduet leses derfra.
 - `help.rs`: taster (Cmd+?), som må følge tabellen over.
 - `settings.rs`: innstillinger (Cmd+,) og fila de lagres i.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
