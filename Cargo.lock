@@ -3632,6 +3632,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nerdr-client"
+version = "0.17.1"
+dependencies = [
+ "nerdr-core-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nerdr-core"
 version = "0.17.0"
 dependencies = [
