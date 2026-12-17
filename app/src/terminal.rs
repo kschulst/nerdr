@@ -54,7 +54,7 @@ pub enum Target {
 
 pub struct TerminalView {
     core: Core,
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     pub metrics: Metrics,
     pub theme: &'static Theme,
     /// The terminals shown side by side, which are the rows marked in the list.
@@ -91,6 +91,7 @@ pub struct TerminalView {
     pub marked: Option<String>,
     pub picker: Option<nerdr_kjerne::ny::Velger>,
     pub task: Option<crate::task::Task>,
+    pub search: Option<crate::search::Search>,
     pub settings: Option<crate::settings::Panel>,
     pub help: Option<crate::help::Help>,
     /// The monospaced fonts for the settings, empty while they are read.
@@ -191,6 +192,7 @@ impl TerminalView {
             marked: None,
             picker: None,
             task: None,
+            search: None,
             settings: None,
             help: None,
             fonts: None,
@@ -346,6 +348,7 @@ impl TerminalView {
             }
         }));
         self.task = None;
+        self.search = None;
         self.settings = None;
         self.help = None;
         self.picker = Some(velger);
@@ -578,7 +581,7 @@ impl TerminalView {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker.is_some() || self.task.is_some() || self.settings.is_some() || self.help.is_some()
+        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some()
     }
 
     pub fn save_settings(&self) {

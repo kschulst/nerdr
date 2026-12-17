@@ -10,6 +10,7 @@ mod links;
 mod picker;
 mod popup;
 mod scale;
+mod search;
 mod settings;
 mod task;
 mod shell_env;

@@ -14,7 +14,7 @@ use crate::terminal::TerminalView;
 pub const ROWS: usize = 12;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Run {
+pub(crate) enum Run {
     Hit,
     Dim,
 }
@@ -30,7 +30,7 @@ fn dim_until(k: &Kandidat) -> usize {
 
 /// Byte ranges for highlights, which must not overlap. `tegn` are char indices
 /// into `text`, and a hit wins over the dimmed prefix.
-fn runs(text: &str, tegn: &[usize], dim_until: usize) -> Vec<(Range<usize>, Run)> {
+pub(crate) fn runs(text: &str, tegn: &[usize], dim_until: usize) -> Vec<(Range<usize>, Run)> {
     let mut out: Vec<(Range<usize>, Run)> = Vec::new();
     for (i, (b, c)) in text.char_indices().enumerate() {
         let run = if tegn.contains(&i) {
@@ -53,42 +53,7 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
     let theme = view.theme;
     let l = Look::new(theme);
 
-    let mode = |label: &'static str, shortcut: &'static str, on: bool| {
-        div()
-            .flex()
-            .gap(px(5.0))
-            .px(px(9.0))
-            .py(px(3.0))
-            .rounded(px(6.0))
-            .when(on, |d| d.bg(l.selected).text_color(l.fg))
-            .when(!on, |d| d.text_color(l.dim))
-            .child(label)
-            .child(div().text_color(l.dim).child(shortcut))
-            .when(!on, |d| {
-                d.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                        if let Some(p) = &mut view.picker {
-                            p.bytt();
-                        }
-                        cx.stop_propagation();
-                        cx.notify();
-                    }),
-                )
-            })
-    };
-    let modes = div()
-        .flex()
-        .flex_none()
-        .gap(px(2.0))
-        .p(px(2.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(l.line)
-        .bg(l.surround)
-        .text_size(px(11.5))
-        .child(mode("Ny", "⌘N", !velger.fortsett))
-        .child(mode("Fortsett", "⌘R", velger.fortsett));
+    let modes = popup::tabs(&l, if velger.fortsett { popup::Tab::Resume } else { popup::Tab::New }, cx);
 
     let query = velger.søk();
     let placeholder = if velger.fortsett { "Søk i tidligere samtaler" } else { "Søk etter en mappe" };
@@ -133,10 +98,6 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
             .px(px(12.0))
             .py(px(6.0))
             .rounded(px(8.0))
-            .when(i == chosen, |d| {
-                d.bg(l.selected)
-                    .child(div().absolute().left_0().top(px(6.0)).bottom(px(6.0)).w(px(3.0)).rounded(px(2.0)).bg(l.accent))
-            })
             .child(
                 div()
                     .flex_1()
@@ -155,7 +116,7 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
                     cx.notify();
                 }),
             );
-        list = list.child(row);
+        list = list.child(row.when(i == chosen, |d| d.bg(l.selected)));
     }
 
     let reading = if velger.fortsett { "leser samtaler …" } else { "leter etter mapper …" };
@@ -168,7 +129,9 @@ pub fn render(view: &TerminalView, velger: &Velger, cx: &mut Context<TerminalVie
     } else {
         format!("{} treff", hits.len()).into()
     };
-    let hints: Vec<AnyElement> = if hits.is_empty() {
+    let hints: Vec<AnyElement> = if hits.is_empty() && velger.fortsett && !query.is_empty() {
+        vec![l.hint(&["⌘", "N"], "Ny", false)]
+    } else if hits.is_empty() {
         vec![l.hint(&["⎋"], "Lukk", false)]
     } else {
         vec![l.hint(&["↑", "↓"], "Velg", false), l.hint(&["⏎"], if velger.fortsett { "Fortsett" } else { "Start" }, true)]

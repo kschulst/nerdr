@@ -13,6 +13,7 @@ const SECTIONS: [(&str, &[Keys]); 5] = [
     (
         "Sesjoner",
         &[
+            (&["⌘", "E"], "Søk i sesjonene, med teksten videre til ⌘R og ⌘N"),
             (&["⌘", "N"], "Ny Claude i en mappe"),
             (&["⌘", "⇧", "N"], "Ny chat med oppgaven du skriver, der Claude finner mappene selv"),
             (&["⌘", "R"], "Fortsett en tidligere samtale"),
@@ -74,6 +75,7 @@ impl TerminalView {
         }
         self.picker = None;
         self.task = None;
+        self.search = None;
         self.settings = None;
         self.help = Some(Help::default());
     }

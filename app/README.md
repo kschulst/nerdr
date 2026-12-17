@@ -51,6 +51,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+S | skjul eller vis lista |
 | Cmd+G | flatt eller lilla og turkis bak vinduet |
 | Cmd+I | vis eller skjul det Claude sa sist, under tittelen på kortet |
+| Cmd+E | søk i sesjonene på tittel, prosjekt og branch, og i det Claude sa sist når Cmd+I viser det. Enter går til treffet. Det er første fane i samme popup som Cmd+R og Cmd+N, og teksten følger med når du bytter |
 | Cmd+H J K L / Cmd+piler | kortet til venstre, under, over eller til høyre i vinduet. Fra kortet lengst til venstre går et nytt trykk til venstre inn i lista, når den vises |
 | I lista: Cmd+↑ ↓ eller Cmd+J K | raden over eller under, som vinduet viser med en gang. Du er i lista så lenge Cmd holdes, og slipper du, er tastene i kortet igjen |
 | Cmd+1–9 | kort nummer 1–9 |

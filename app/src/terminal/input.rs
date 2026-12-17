@@ -31,8 +31,14 @@ impl TerminalView {
                         t.paste(&text);
                     }
                 }
+                "v" if self.search.is_some() => {
+                    if let (Some(s), Some(text)) = (&mut self.search, cx.read_from_clipboard().and_then(|c| c.text())) {
+                        s.paste(&text);
+                    }
+                }
                 "v" if self.diff().is_none() => self.paste(cx),
                 "c" if self.diff().is_none() => self.copy(cx),
+                "e" => self.open_tab(crate::popup::Tab::Sessions, window, cx),
                 "q" => cx.quit(),
                 "," => self.toggle_settings(cx),
                 "?" => self.toggle_help(),
@@ -41,7 +47,7 @@ impl TerminalView {
                 "enter" => self.toggle_zoom(),
                 "w" => self.close_focused(),
                 "n" if k.modifiers.shift => self.open_task(),
-                key => match direction(key).filter(|_| !k.modifiers.shift && self.task.is_none() && self.picker.is_none()) {
+                key => match direction(key).filter(|_| !k.modifiers.shift && self.task.is_none() && self.picker.is_none() && self.search.is_none()) {
                     Some(dir) => self.go(dir, e.is_held, window),
                     None => self.command_key(key, window, cx),
                 },
@@ -71,6 +77,12 @@ impl TerminalView {
         // Typing goes to the search, not through the platform's text input.
         if self.picker.is_some() {
             self.picker_key(k, window, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.search.is_some() {
+            self.search_key(k, window);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -273,13 +285,7 @@ impl TerminalView {
                 None
             }
             "n" | "r" => {
-                let resume = key == "r";
-                match &mut self.picker {
-                    // Keeps what is typed, so the search can be tried in the other list.
-                    Some(p) if p.fortsett != resume => p.bytt(),
-                    Some(_) => {}
-                    None => self.open_picker(resume, cx),
-                }
+                self.open_tab(if key == "r" { crate::popup::Tab::Resume } else { crate::popup::Tab::New }, window, cx);
                 None
             }
             "t" => {
