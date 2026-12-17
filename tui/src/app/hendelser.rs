@@ -1,21 +1,24 @@
 //! Det kjernen melder, og hva det gjør med appen.
 
 use super::App;
-use nerdr_core_protocol::events::{CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent};
+use nerdr_client::agent::{Agent, leftovers};
+use nerdr_client::event::Event;
+use nerdr_client::id::{SessionId, TerminalId};
+use nerdr_client::repo::Repo;
+use nerdr_client::terminal::mark_seen;
+use nerdr_client::time::Timestamp;
 use nerdr_core_protocol::ErrorKind;
-use nerdr_core_protocol::rpc::{Notification, RpcError};
-use nerdr_core_protocol::session::Session;
+use nerdr_core_protocol::rpc::RpcError;
 use nerdr_core_protocol::screen::{ScreenParams, ScrollbackResult};
-use nerdr_core_protocol::terminal::{IdParams, ListResult, Terminal as KjerneTerminal};
-use nerdr_kjerne::kobling::Melding;
-use nerdr_kjerne::terminaler::{self, SETT};
+use nerdr_core_protocol::session::Session;
+use nerdr_core_protocol::terminal::{ListResult, Terminal as KjerneTerminal};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::time::Instant;
-use nerdr_kjerne::agent::{self, Agent};
 use crate::historikk::Historikk;
+use crate::omverden::{Melding, Register};
 use crate::popup::Popup;
-use crate::{Fokus, Ja, Spørsmål, Svar, nå_ms};
+use crate::{Fokus, Ja, Spørsmål, Svar};
 
 fn les<T: DeserializeOwned>(verdi: Value) -> Option<T> {
     serde_json::from_value(verdi).ok()
@@ -25,8 +28,8 @@ impl App {
     pub(crate) fn kjerne(&mut self, melding: Melding) -> bool {
         match melding {
             Melding::Svar { id, svar } => self.svar(id, svar),
-            Melding::Varsel(varsel) => self.varsel(varsel),
-            Melding::Ugyldig(_) => false,
+            Melding::Hendelse(hendelse) => self.hendelse(hendelse),
+            Melding::Ugyldig => false,
             Melding::Lukket(grunn) => {
                 self.ferdig = Some(grunn);
                 false
@@ -60,26 +63,21 @@ impl App {
         match hva {
             Svar::Abonnert => {
                 let Some(liste) = les::<ListResult>(verdi) else { return false };
-                self.rå = liste.terminals;
-                self.sesjoner = liste.sessions;
-                self.rå.sort_by_key(|t| terminaler::nummer(&t.id));
-                for id in self.rå.iter().map(|t| t.id.clone()).collect::<Vec<_>>() {
-                    self.slå_opp_samtale(&id);
-                }
+                self.roster.replace(&liste, &Register(&*self.ut));
                 self.oppdater_lista();
                 true
             }
             Svar::Startet => {
                 let Some(startet) = les::<KjerneTerminal>(verdi) else { return false };
-                self.gå_inn_i = Some(startet.id.clone());
-                self.sett_inn(startet);
+                self.gå_inn_i = Some(TerminalId::from(startet.id.as_str()));
+                self.roster.insert(&startet, &Register(&*self.ut));
                 self.oppdater_lista();
                 true
             }
             Svar::NyFane => {
                 let Some(startet) = les::<KjerneTerminal>(verdi) else { return false };
-                let id = startet.id.clone();
-                self.sett_inn(startet);
+                let id = TerminalId::from(startet.id.as_str());
+                self.roster.insert(&startet, &Register(&*self.ut));
                 self.oppdater_lista();
                 self.vis_fane(id);
                 self.bytt_fokus(Fokus::Pane);
@@ -87,10 +85,11 @@ impl App {
             }
             Svar::NyttNavn => {
                 let Some(sesjon) = les::<Session>(verdi) else { return false };
-                if matches!(&self.popup, Some(Popup::Navn(n)) if n.sesjon == sesjon.id) {
+                if matches!(&self.popup, Some(Popup::Navn(n)) if n.sesjon == sesjon.id.as_str()) {
                     self.popup = None;
                 }
-                self.ny_sesjon_fra_kjernen(sesjon);
+                let hendelse = Event::Session { id: SessionId::from(sesjon.id.as_str()), name: sesjon.name };
+                self.roster.apply(&hendelse, &Register(&*self.ut));
                 self.oppdater_lista();
                 true
             }
@@ -112,7 +111,7 @@ impl App {
         }
     }
 
-    fn spør_om_innliming(&mut self, id: String, tekst: String) {
+    fn spør_om_innliming(&mut self, id: TerminalId, tekst: String) {
         let første: String = tekst.lines().next().unwrap_or_default().chars().take(24).collect();
         self.popup = Some(Popup::Spør(Spørsmål {
             spørsmål: "lime inn?",
@@ -122,110 +121,43 @@ impl App {
         }));
     }
 
-    /// `events.started` kan komme før svaret på `terminal.start`, og da er
-    /// terminalen her fra før.
-    fn sett_inn(&mut self, ny: KjerneTerminal) {
-        let id = ny.id.clone();
-        match self.rå.iter_mut().find(|t| t.id == id) {
-            Some(gammel) => *gammel = ny,
-            None => {
-                self.rå.push(ny);
-                self.rå.sort_by_key(|t| terminaler::nummer(&t.id));
-            }
-        }
-        self.slå_opp_samtale(&id);
-    }
-
-    fn varsel(&mut self, varsel: Notification) -> bool {
-        let Notification { method, params, .. } = varsel;
-        match method.as_str() {
-            "terminal.screen" => return les::<ScreenParams>(params).is_some_and(|p| self.ny_skjerm(p)),
-            "events.started" => {
-                let Some(t) = les::<KjerneTerminal>(params) else { return false };
-                self.sett_inn(t);
-            }
-            "events.session" => {
-                let Some(sesjon) = les::<Session>(params) else { return false };
-                self.ny_sesjon_fra_kjernen(sesjon);
-            }
-            "events.session_removed" => {
-                let Some(e) = les::<IdParams>(params) else { return false };
-                self.sesjoner.retain(|s| s.id != e.id);
-            }
-            "events.exited" => {
-                let Some(e) = les::<ExitedEvent>(params) else { return false };
-                self.endre(&e.id, |t| t.exit = Some(e.exit.clone()));
-            }
-            "events.removed" => {
-                let Some(e) = les::<IdParams>(params) else { return false };
-                let neste = self.fane_etter_fjerning(&e.id);
-                self.rå.retain(|t| t.id != e.id);
+    fn hendelse(&mut self, hendelse: Event) -> bool {
+        let hendelse = match hendelse {
+            Event::Screen(skjerm) => return self.ny_skjerm(*skjerm),
+            Event::Bell(_) | Event::Other { .. } => return false,
+            hendelse => hendelse,
+        };
+        match &hendelse {
+            Event::Removed(id) => {
+                let neste = self.fane_etter_fjerning(id);
+                self.roster.apply(&hendelse, &Register(&*self.ut));
                 // Kjernen har fjernet terminalen, så det er ingenting å koble fra.
-                if self.festet.as_ref() == Some(&e.id) {
+                if self.festet.as_ref() == Some(id) {
                     self.festet = None;
                 }
-                self.stoppet.remove(&e.id);
-                self.samtaler.remove(&e.id);
+                self.stoppet.remove(id);
                 if let Some(neste) = neste {
                     self.vis(neste);
                 }
             }
-            "events.title" => {
-                let Some(e) = les::<TitleEvent>(params) else { return false };
-                self.endre(&e.id, |t| t.title = e.title.clone());
-            }
-            "events.cwd" => {
-                let Some(e) = les::<CwdEvent>(params) else { return false };
-                self.endre(&e.id, |t| t.cwd = e.cwd.clone());
-            }
-            "events.foreground" => {
-                let Some(e) = les::<ForegroundEvent>(params) else { return false };
-                self.endre(&e.id, |t| t.foreground = Some(e.foreground.clone()));
-                // Claude Code skriver registerfila på sin egen pid, så samtalen
-                // finnes først når Claude er i forgrunnen.
-                self.slå_opp_samtale(&e.id);
-            }
-            "events.status" => {
-                let Some(e) = les::<StatusEvent>(params) else { return false };
-                self.endre(&e.id, |t| t.status = e.status.clone());
-                if self.forlatt.as_ref().is_some_and(|(id, ..)| *id == e.id) {
+            Event::Status { id, .. } => {
+                self.roster.apply(&hendelse, &Register(&*self.ut));
+                if self.forlatt.as_ref().is_some_and(|(forlatt, ..)| forlatt == id) {
                     self.forlatt = None;
                 }
-                if !self.samtaler.contains_key(&e.id) {
-                    self.slå_opp_samtale(&e.id);
-                }
             }
-            "events.labels" => {
-                let Some(e) = les::<LabelsEvent>(params) else { return false };
-                self.endre(&e.id, |t| t.labels = e.labels.clone());
+            _ => {
+                self.roster.apply(&hendelse, &Register(&*self.ut));
             }
-            "events.size" => {
-                let Some(e) = les::<SizeEvent>(params) else { return false };
-                self.endre(&e.id, |t| (t.cols, t.rows) = (e.cols, e.rows));
-            }
-            _ => return false,
         }
         self.oppdater_lista();
         true
     }
 
-    fn ny_sesjon_fra_kjernen(&mut self, sesjon: Session) {
-        match self.sesjoner.iter_mut().find(|s| s.id == sesjon.id) {
-            Some(gammel) => *gammel = sesjon,
-            None => self.sesjoner.push(sesjon),
-        }
-    }
-
-    fn endre(&mut self, id: &str, endring: impl FnOnce(&mut KjerneTerminal)) {
-        if let Some(t) = self.rå.iter_mut().find(|t| t.id == id) {
-            endring(t);
-        }
-    }
-
     /// En skjerm for en annen terminal enn den som vises, kan komme etter at
     /// nerdr har koblet fra den.
     fn ny_skjerm(&mut self, skjerm: ScreenParams) -> bool {
-        if self.vist.as_ref() != Some(&skjerm.id) {
+        if self.vist.as_ref().map(TerminalId::as_str) != Some(skjerm.id.as_str()) {
             return false;
         }
         let (top, bredde) = (self.aktiv_pane.skjerm.top, self.aktiv_pane.skjerm.cols);
@@ -256,36 +188,31 @@ impl App {
         }
     }
 
-    fn slå_opp_samtale(&mut self, id: &str) {
-        let Some(t) = self.rå.iter().find(|t| t.id == id).map(|t| terminaler::fra_kjernen(t, &self.sesjoner)) else { return };
-        match self.ut.samtale(t.pid) {
-            Some(samtale) => self.samtaler.insert(id.to_string(), samtale),
-            None => self.samtaler.remove(id),
-        };
-    }
-
     /// Regner ut lista, valget og det som hører til av det kjernen har sagt.
     pub(crate) fn oppdater_lista(&mut self) {
-        self.terminaler = self.rå.iter().map(|t| terminaler::fra_kjernen(t, &self.sesjoner)).collect();
-        self.agenter = self
-            .terminaler
+        let nå = (self.klokke)();
+        let terminaler = self.roster.terminals();
+        self.agenter = terminaler
             .iter()
-            .filter_map(|t| Some((t.id.clone(), agent::agent(t, self.samtaler.get(&t.id), self.stoppet.contains(&t.id))?)))
+            .filter_map(|t| {
+                let agent = Agent::of(t, self.roster.registered(&t.id), self.stoppet.contains(&t.id), nå)?;
+                Some((t.id.clone(), agent))
+            })
             .collect();
-        let rest = agent::rest(&self.terminaler, &self.agenter, &self.stoppet);
+        let rest = leftovers(terminaler, &self.agenter, &self.stoppet);
         self.agenter.extend(rest);
-        self.agent_terminaler = self.terminaler.iter().filter(|t| self.agenter.contains_key(&t.id)).cloned().collect();
+        self.agent_terminaler = terminaler.iter().filter(|t| self.agenter.contains_key(&t.id)).cloned().collect();
         self.rydd();
         self.husk_sett();
         self.repoer.retain(|id, _| self.agenter.contains_key(id));
         for t in &self.agent_terminaler {
-            if let (false, Some(repo)) = (self.repoer.contains_key(&t.id), nerdr_kjerne::git::les(&t.mappe)) {
+            if let (false, Some(repo)) = (self.repoer.contains_key(&t.id), Repo::read(&t.folder)) {
                 self.repoer.insert(t.id.clone(), repo);
             }
         }
         self.utenfor_kjernen = match self.agent_terminaler.is_empty() {
             true => {
-                let pid: Vec<u32> = self.terminaler.iter().map(|t| t.pid).collect();
+                let pid: Vec<u32> = self.roster.terminals().iter().map(|t| t.claude_pid()).collect();
                 self.ut.utenfor_kjernen(&pid)
             }
             false => 0,
@@ -319,14 +246,15 @@ impl App {
 
     /// Kjernen sier ikke fra når tiden en som starter, har på seg, går ut.
     pub(crate) fn ferdig_med_å_starte(&self) -> bool {
+        let nå = (self.klokke)();
         self.agenter.iter().any(|(id, a)| {
-            matches!(a, Agent::Starter) && self.terminaler.iter().any(|t| &t.id == id && !t.starter())
+            matches!(a, Agent::Starting) && self.roster.terminals().iter().any(|t| &t.id == id && !t.is_starting(nå))
         })
     }
 
     /// Repoet og branchen kan endre seg uten at kjernen sier fra.
     pub(crate) fn les_repoer(&mut self) {
-        self.repoer = self.agent_terminaler.iter().filter_map(|t| Some((t.id.clone(), nerdr_kjerne::git::les(&t.mappe)?))).collect();
+        self.repoer = self.agent_terminaler.iter().filter_map(|t| Some((t.id.clone(), Repo::read(&t.folder)?))).collect();
         self.repoer_lest = Instant::now();
     }
 
@@ -334,15 +262,19 @@ impl App {
     /// stått slik i `BARE_SKALL_LENGE`, og kjernen sier ikke fra da. Sier om noe
     /// ble stoppet.
     pub(crate) fn rydd(&mut self) -> bool {
-        let ider = nerdr_kjerne::rydd::ryddes(&self.terminaler, &self.stoppet, &mut self.bare_skall_siden, Instant::now());
+        self.rydd_ved(Instant::now())
+    }
+
+    pub(crate) fn rydd_ved(&mut self, nå: Instant) -> bool {
+        let ider = self.rydding.to_stop(self.roster.terminals(), &self.stoppet, nå);
         for id in &ider {
             self.stopp(id);
         }
         !ider.is_empty()
     }
 
-    pub(crate) fn stopp(&mut self, id: &str) {
-        if self.stoppet.insert(id.to_string()) {
+    pub(crate) fn stopp(&mut self, id: &TerminalId) {
+        if self.stoppet.insert(id.clone()) {
             self.kall("terminal.stop", json!({ "id": id }), Svar::Ingenting);
         }
     }
@@ -352,12 +284,12 @@ impl App {
     /// blir ferdig med mens nerdr er lukket, venter på deg neste gang.
     pub(crate) fn husk_sett(&mut self) {
         self.sett.retain(|id, _| self.agenter.get(id).and_then(Agent::claude).is_some());
-        let nå = nå_ms();
+        let nå = Timestamp::now();
         for t in self.agent_terminaler.clone() {
             if self.agenter.get(&t.id).and_then(Agent::claude).is_none() {
                 continue;
             }
-            match (self.sett.get(&t.id).copied(), t.sett) {
+            match (self.sett.get(&t.id).copied(), t.labels.seen) {
                 (None, None) => self.merk_sett(&t.id, nå),
                 (her, i_kjernen) => {
                     self.sett.insert(t.id.clone(), her.max(i_kjernen).unwrap_or(nå));
@@ -366,10 +298,10 @@ impl App {
         }
     }
 
-    pub(crate) fn merk_sett(&mut self, id: &str, tid: u64) {
-        self.sett.insert(id.to_string(), tid);
-        if self.rå.iter().any(|t| t.id == id) {
-            self.kall("terminal.label", json!({ "id": id, "set": { SETT: tid.to_string() } }), Svar::Ingenting);
+    pub(crate) fn merk_sett(&mut self, id: &TerminalId, tid: Timestamp) {
+        self.sett.insert(id.clone(), tid);
+        if self.roster.get(id).is_some() {
+            self.kall("terminal.label", json!(mark_seen(id, tid)), Svar::Ingenting);
         }
     }
 }

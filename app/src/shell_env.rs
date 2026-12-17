@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Condvar, LazyLock, Mutex};
 use std::time::Duration;
 
-use nerdr_kjerne::start;
+use nerdr_client::launch;
 
 type Vars = BTreeMap<String, String>;
 
@@ -21,12 +21,12 @@ static ENV: LazyLock<(Mutex<Option<Vars>>, Condvar)> = LazyLock::new(|| (Mutex::
 /// Started from a terminal, the app already has the shell's environment.
 pub fn read_in_background() {
     if std::env::var_os("TERM").is_some() {
-        set(start::miljø());
+        set(launch::own_env());
         return;
     }
-    let spawned = std::thread::Builder::new().name("shell-env".into()).spawn(|| set(read().unwrap_or_else(start::miljø)));
+    let spawned = std::thread::Builder::new().name("shell-env".into()).spawn(|| set(read().unwrap_or_else(launch::own_env)));
     if spawned.is_err() {
-        set(start::miljø());
+        set(launch::own_env());
     }
 }
 
@@ -35,7 +35,7 @@ pub fn vars() -> Vars {
     let (lock, done) = &*ENV;
     let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     let (guard, _) = done.wait_timeout_while(guard, TIMEOUT, |v| v.is_none()).unwrap_or_else(|e| e.into_inner());
-    guard.clone().unwrap_or_else(start::miljø)
+    guard.clone().unwrap_or_else(launch::own_env)
 }
 
 pub fn var(name: &str) -> Option<String> {

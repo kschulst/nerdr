@@ -1,6 +1,7 @@
 //! Hva musen står over. Tegningen og klikket spør begge her, så det du ser
 //! under musen, er det klikket treffer.
 
+use nerdr_client::id::TerminalId;
 use super::{
     Knapp, fane_på, fanerad, i_lista, i_menyboks, i_navnefeltet, i_popupen, i_valgmenyen, knapp_på, liste, lukk_fane_på, lukk_nerdr_på, lukk_x,
     meny_rad_på, ny_fane_på, sortering_på, svar_på, verdi_på,
@@ -15,18 +16,18 @@ use ratatui::layout::Rect;
 #[derive(PartialEq)]
 pub enum Mål {
     /// Terminal-id-en til Claude-en i lista.
-    Kort(String),
+    Kort(TerminalId),
     /// `×` på kortet, med terminal-id-en.
-    Lukk(String),
+    Lukk(TerminalId),
     /// «lukk» eller «avbryt» i popupen som spør.
     Svar(bool),
     /// Et treff i handlingene eller velgeren.
     Rad(usize),
     /// En verdi i innstillingene, som aksen og indeksen.
     Verdi(Akse, usize),
-    Fane(String),
+    Fane(TerminalId),
     /// `×` på fanen.
-    LukkFane(String),
+    LukkFane(TerminalId),
     /// Terminalen som vises, og som tastene går til.
     Pane,
     Knapp(Knapp),

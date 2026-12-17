@@ -3,6 +3,7 @@ use crate::env;
 use crate::hub::{ConnId, Hub, HubMsg, Outgoing};
 use crate::log;
 use crate::outlet::{flush, Sent, Slots};
+use crate::restore::Saver;
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{paths, ErrorKind, RpcError};
 use serde_json::Value;
@@ -124,7 +125,9 @@ pub fn run() -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?;
 
-    let mut hub = Hub::new(socket.clone(), hub_tx);
+    // After the lock, so a second core cannot move the first one's list.
+    let saver = Saver::open(&state);
+    let mut hub = Hub::new(socket.clone(), hub_tx, saver);
     loop {
         let msg = match hub.next_deadline() {
             None => hub_rx.recv().map_err(|_| RecvTimeoutError::Disconnected),

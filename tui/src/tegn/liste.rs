@@ -1,16 +1,17 @@
 //! Agentlista: kortene, sorteringen og rullingen.
 
-use nerdr_kjerne::merke::{Gruppe, Merke};
-use nerdr_kjerne::terminaler::Terminal;
+use nerdr_client::agent::{Agent, Badge, Group};
+use nerdr_client::terminal::Terminal;
+use nerdr_core_protocol::terminal::Exit;
+use nerdr_client::text;
+use nerdr_client::time::{Timestamp, short_age};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use std::ops::Range;
 use crate::{App, Fokus, hjelp};
-use nerdr_kjerne::agent::{self, Agent};
 use crate::grupper::{Overskrift, Rad};
-use nerdr_kjerne::tekst::varighet;
 use crate::utseende::{Akse, Orden, Kortdesign};
 use super::*;
 
@@ -133,8 +134,8 @@ pub(super) fn tegn_liste(buf: &mut Buffer, område: Rect, app: &App, mus: Option
         let under = rader.iter().filter(kort).any(|p| p.y >= utsnitt.rull + utsnitt.rom);
         if over.peek().is_some() {
             let venter = over.any(|p| match &p.rad {
-                Rad::Kort(_, m) => m.gruppe() == Gruppe::Venter,
-                Rad::Brettet(_, terminaler) => terminaler.iter().any(|(_, m)| m.gruppe() == Gruppe::Venter),
+                Rad::Kort(_, m) => m.group() == Group::Waiting,
+                Rad::Brettet(_, terminaler) => terminaler.iter().any(|(_, m)| m.group() == Group::Waiting),
                 _ => false,
             });
             let stil = if venter { AKSENT } else { SVAK };
@@ -182,24 +183,33 @@ pub(super) fn er_valgt(app: &App, terminal: &Terminal) -> bool {
     app.valgt.as_ref() == Some(&terminal.id)
 }
 
+/// Det kortet sier når programmet er borte.
+fn avsluttet(exit: &Exit) -> String {
+    match (exit.code, exit.signal) {
+        (Some(kode), _) => format!("avsluttet, kode {kode}"),
+        (None, Some(signal)) => format!("avsluttet, signal {signal}"),
+        (None, None) => "avsluttet".into(),
+    }
+}
+
 /// En Claude i lista: oppgaven som tittel, med hvor lenge den har ventet,
 /// jobbet eller vært ferdig, og repoet og branchen. Uten oppgave er sesjonen
 /// tittelen.
-pub(super) fn kort_for(app: &App, terminal: &Terminal, merke: Merke) -> Vec<kort::Kortlinje> {
+pub(super) fn kort_for(app: &App, terminal: &Terminal, merke: Badge) -> Vec<kort::Kortlinje> {
     let repo = app.repoer.get(&terminal.id);
     // En som starter, er ikke i registeret ennå, og har ingen tid.
     let agent = app.agenter.get(&terminal.id);
-    let tid = agent.and_then(Agent::endret).map(|endret| varighet(crate::nå_ms().saturating_sub(endret)));
+    let tid = agent.and_then(Agent::changed).map(|endret| short_age(Timestamp::now().since(endret)));
     let info = kort::Info {
         merke,
         oppgave: match agent {
-            Some(Agent::Avsluttet) => terminal.avsluttet.as_ref().map(agent::avsluttet),
-            Some(Agent::Rest) => Some(format!("{} kjører", terminal.fanenavn())),
+            Some(Agent::Exited(exit)) => Some(avsluttet(exit)),
+            Some(Agent::Leftover) => Some(format!("{} kjører", terminal.tab_name())),
             _ => None,
         }
-        .or_else(|| nerdr_kjerne::tekst::eget_navn(terminal, repo).map(str::to_string))
-        .or_else(|| terminal.oppgave().map(str::to_string)),
-        navn: terminal.sesjonsnavn.clone(),
+        .or_else(|| text::own_name(terminal, repo).map(str::to_string))
+        .or_else(|| terminal.task().map(str::to_string)),
+        navn: terminal.session_name.clone(),
         sted: app.sted(terminal),
         branch: repo.and_then(|r| r.branch.clone()),
         tid,
@@ -244,7 +254,7 @@ pub(super) fn plasser(app: &App) -> Vec<Plassert<'_>> {
                 Rad::Kort(terminal, merke) => Some(kort_for(app, terminal, *merke)),
                 Rad::Overskrift(Overskrift::Mappe(navn)) if på_rad => Some(vec![kort::prosjektrad(navn, &[], bredde, false, false)]),
                 Rad::Brettet(navn, terminaler) => {
-                    let merker: Vec<Merke> = terminaler.iter().map(|(_, m)| *m).collect();
+                    let merker: Vec<Badge> = terminaler.iter().map(|(_, m)| *m).collect();
                     let valgt = terminaler.iter().any(|(p, _)| er_valgt(app, p));
                     Some(vec![match på_rad {
                         true => kort::prosjektrad(navn, &merker, bredde, true, valgt),
@@ -333,8 +343,8 @@ pub fn utsnitt(app: &App) -> (Utsnitt, Option<Range<u16>>) {
     let (rader, utsnitt) = liste(app);
     let i = app.markert().and_then(|id| {
         rader.iter().position(|p| match &p.rad {
-            Rad::Kort(terminal, _) => terminal.id == id,
-            Rad::Brettet(_, terminaler) => terminaler.iter().any(|(terminal, _)| terminal.id == id),
+            Rad::Kort(terminal, _) => &terminal.id == id,
+            Rad::Brettet(_, terminaler) => terminaler.iter().any(|(terminal, _)| &terminal.id == id),
             _ => false,
         })
     });
@@ -392,4 +402,16 @@ pub(super) fn tom_liste(utenfor: usize, prefiks: &str) -> Vec<String> {
         ),
     });
     avsnitt
+}
+
+#[cfg(test)]
+mod tester {
+    use super::*;
+
+    #[test]
+    fn avsluttet_sier_koden_eller_signalet() {
+        assert_eq!(avsluttet(&Exit { code: Some(127), signal: None }), "avsluttet, kode 127");
+        assert_eq!(avsluttet(&Exit { code: None, signal: Some(9) }), "avsluttet, signal 9");
+        assert_eq!(avsluttet(&Exit { code: None, signal: None }), "avsluttet");
+    }
 }

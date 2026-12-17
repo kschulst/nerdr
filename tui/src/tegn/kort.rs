@@ -2,13 +2,13 @@
 //! linjer med tekstbiter, så høyden er kjent før det tegnes, og et klikk kan
 //! treffe riktig kort.
 
-use nerdr_kjerne::merke::{Gruppe, Merke};
+use nerdr_client::agent::{Badge, Group};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Style};
 
 use super::{GRØNN, GRØNN_RGB, ORANSJE, ORANSJE_RGB, RØD, RØD_RGB, STERK, SVAK, VANLIG, bryt, kutt, kutt_foran, tekstbredde, tonet};
 use crate::palett::Rgb;
-use crate::grupper::{self, Overskrift, glyf};
+use crate::grupper::{self, Overskrift};
 use crate::utseende::{Kortdesign, Utseende};
 use std::ops::Range;
 
@@ -24,7 +24,7 @@ const TONE: f32 = 0.5;
 const ETTER_PIL: u16 = 4;
 
 pub struct Info {
-    pub merke: Merke,
+    pub merke: Badge,
     pub oppgave: Option<String>,
     /// Navnet på sesjonen, som er tittelen når det ikke er noen oppgave.
     pub navn: String,
@@ -81,7 +81,7 @@ pub fn overskrift(buf: &mut Buffer, topp: i32, vis: &Range<u16>, bredde: u16, o:
 
 /// Prosjektet på en rad for seg. Tegnet til hver Claude i `merker` står til
 /// høyre, som når prosjektet er brettet sammen.
-pub fn prosjektrad(navn: &str, merker: &[Merke], bredde: u16, brettet: bool, valgt: bool) -> Kortlinje {
+pub fn prosjektrad(navn: &str, merker: &[Badge], bredde: u16, brettet: bool, valgt: bool) -> Kortlinje {
     let slutt = bredde.saturating_sub(2);
     let start = slutt.saturating_sub(merker.len() as u16 * 3);
     let pil = if brettet { "▸" } else { "▾" };
@@ -95,22 +95,22 @@ pub fn prosjektrad(navn: &str, merker: &[Merke], bredde: u16, brettet: bool, val
     let mut l = vec![foran, bit(pil_x, pil, SVAK), bit(navn_x, navn, STERK)];
     l.push(bit(etter_navn, "─".repeat(til.saturating_sub(etter_navn) as usize), SVAK));
     for (n, merke) in merker.iter().enumerate() {
-        l.push(bit(start + 1 + n as u16 * 3, glyf(*merke), glyfstil(*merke)));
+        l.push(bit(start + 1 + n as u16 * 3, merke.glyph(), glyfstil(*merke)));
     }
     l
 }
 
 /// Et brettet prosjekt på stripa: tegnet til den som haster mest.
-pub fn brettet_stripe(merker: &[Merke], valgt: bool) -> Kortlinje {
-    let haster = merker.iter().copied().min_by_key(|m| (m.gruppe(), *m != Merke::Spør)).unwrap_or(Merke::Sett);
-    vec![peker(valgt), bit(1, glyf(haster), stripestil(haster))]
+pub fn brettet_stripe(merker: &[Badge], valgt: bool) -> Kortlinje {
+    let haster = merker.iter().copied().min_by_key(|m| (m.group(), *m != Badge::Asking)).unwrap_or(Badge::Seen);
+    vec![peker(valgt), bit(1, haster.glyph(), stripestil(haster))]
 }
 
 /// Linjene i kortet, der `bredde` er lista uten skillelinja. Minimal er én
 /// linje uten boks.
 pub fn kort(u: Utseende, i: &Info, bredde: u16, valgt: bool, stripe: bool) -> Vec<Kortlinje> {
     if stripe {
-        return vec![vec![peker(valgt), bit(1, glyf(i.merke), stripestil(i.merke))]];
+        return vec![vec![peker(valgt), bit(1, i.merke.glyph(), stripestil(i.merke))]];
     }
     // Teksten går fram til en kolonne før skillelinja.
     let slutt = bredde.saturating_sub(1);
@@ -121,34 +121,34 @@ pub fn kort(u: Utseende, i: &Info, bredde: u16, valgt: bool, stripe: bool) -> Ve
 }
 
 /// Fargen til tilstanden, og den samme i RGB til tonene. De ledige har ingen.
-fn rgb(merke: Merke) -> Option<(Color, Rgb)> {
-    if merke == Merke::Feil {
+fn rgb(merke: Badge) -> Option<(Color, Rgb)> {
+    if merke == Badge::Failed {
         return Some((RØD, RØD_RGB));
     }
-    match merke.gruppe() {
-        Gruppe::Venter => Some((ORANSJE, ORANSJE_RGB)),
-        Gruppe::Jobber => Some((GRØNN, GRØNN_RGB)),
-        Gruppe::Ferdig => None,
+    match merke.group() {
+        Group::Waiting => Some((ORANSJE, ORANSJE_RGB)),
+        Group::Working => Some((GRØNN, GRØNN_RGB)),
+        Group::Done => None,
     }
 }
 
-fn farge(merke: Merke) -> Color {
+fn farge(merke: Badge) -> Color {
     rgb(merke).map_or(Color::Reset, |(c, _)| c)
 }
 
-fn tone(merke: Merke) -> Option<Color> {
+fn tone(merke: Badge) -> Option<Color> {
     rgb(merke).and_then(|(_, r)| tonet(Some(r), TONE))
 }
 
-pub fn glyfstil(merke: Merke) -> Style {
-    match merke.gruppe() {
-        Gruppe::Ferdig => SVAK,
+pub fn glyfstil(merke: Badge) -> Style {
+    match merke.group() {
+        Group::Done => SVAK,
         _ => Style::new().fg(farge(merke)),
     }
 }
 
 /// På stripa er tegnene alt som står, så de ledige er ikke dempet.
-fn stripestil(merke: Merke) -> Style {
+fn stripestil(merke: Badge) -> Style {
     Style::new().fg(farge(merke))
 }
 
@@ -166,7 +166,7 @@ fn tittel_på(i: &Info) -> &str {
 fn linje(i: &Info, slutt: u16, valgt: bool) -> Vec<Kortlinje> {
     let tid = i.tid.as_deref();
     let plass = (slutt.saturating_sub(ETTER_GLYF) as usize).saturating_sub(tid.map_or(0, |t| t.chars().count() + 2));
-    let mut ut = vec![peker(valgt), bit(INNRYKK, glyf(i.merke), glyfstil(i.merke)), bit(ETTER_GLYF, kutt(tittel_på(i), plass), VANLIG)];
+    let mut ut = vec![peker(valgt), bit(INNRYKK, i.merke.glyph(), glyfstil(i.merke)), bit(ETTER_GLYF, kutt(tittel_på(i), plass), VANLIG)];
     if let Some(tid) = tid {
         ut.push(bit(slutt.saturating_sub(tekstbredde(tid)), tid, glyfstil(i.merke)));
     }
@@ -174,7 +174,7 @@ fn linje(i: &Info, slutt: u16, valgt: bool) -> Vec<Kortlinje> {
 }
 
 /// Rammen har en tone av køens farge, og den valgte får hele fargen.
-fn kortramme(merke: Merke, valgt: bool) -> Style {
+fn kortramme(merke: Badge, valgt: bool) -> Style {
     match (valgt, tone(merke)) {
         (true, Some(_)) => Style::new().fg(farge(merke)),
         (false, Some(tone)) => Style::new().fg(tone),
@@ -188,7 +188,7 @@ fn kortramme(merke: Merke, valgt: bool) -> Style {
 fn boks(u: Utseende, i: &Info, b: u16, valgt: bool) -> Vec<Kortlinje> {
     let ramme = kortramme(i.merke, valgt);
     let indre = b.saturating_sub(2 * INNRYKK) as usize;
-    let glyf = (glyf(i.merke).to_string(), glyfstil(i.merke));
+    let glyf = (i.merke.glyph().to_string(), glyfstil(i.merke));
     let tid = i.tid.clone().map(|t| (t, glyfstil(i.merke)));
     // To mellomrom, så glyfen ikke treffer prosjektet når fonten tegner den
     // over to kolonner.
@@ -202,7 +202,7 @@ fn boks(u: Utseende, i: &Info, b: u16, valgt: bool) -> Vec<Kortlinje> {
     .into_iter()
     .map(|l| (l, if valgt { STERK } else { VANLIG }))
     .collect();
-    match (i.merke == Merke::Starter, &i.branch) {
+    match (i.merke == Badge::Starting, &i.branch) {
         (true, _) => inni.push(("starter …".to_string(), SVAK)),
         (false, Some(b)) => inni.push((kutt(b, indre), SVAK)),
         (false, None) => {}
@@ -261,7 +261,7 @@ mod tester {
 
     fn info(oppgave: Option<&str>, branch: Option<&str>) -> Info {
         Info {
-            merke: Merke::Jobber,
+            merke: Badge::Working,
             oppgave: oppgave.map(str::to_string),
             navn: "nerdr".into(),
             sted: "nerdr".into(),
@@ -321,7 +321,7 @@ mod tester {
 
     #[test]
     fn en_som_starter_viser_tittelen_programmet_har_satt() {
-        let i = Info { merke: Merke::Starter, tid: None, ..info(Some("Fiks testene"), None) };
+        let i = Info { merke: Badge::Starting, tid: None, ..info(Some("Fiks testene"), None) };
         let u = Utseende::ny(Rammer::Linjer);
         assert_eq!(linjer(u, &i, 24), ["╭─ ◌  nerdr ──────────╮", "│ Fiks testene        │", "│ starter …           │", "╰─────────────────────╯"]);
     }

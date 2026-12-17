@@ -10,7 +10,7 @@ use crate::Fokus;
 use crate::tegn::{self, Mål};
 
 fn valgt(p: &Prøve) -> Option<&str> {
-    p.app.valgt.as_deref()
+    p.app.valgt.as_ref().map(|i| i.as_str())
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn fanen_viser_programmet_og_midtknappen_spør_om_å_lukke() {
     p.varsel("events.foreground", serde_json::json!({ "id": "t1", "foreground": Process { pid: 5, name: "claude".into() } }));
     let (x, y) = p.finn("claude");
     p.mus(MouseEventKind::Down(MouseButton::Middle), x, y);
-    assert_eq!(stoppes(&p), Some(vec![p.app.vist.clone().unwrap()]));
+    assert_eq!(stoppes(&p), Some(vec![p.app.vist.clone().unwrap().to_string()]));
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn en_fane_som_ikke_får_plass_kan_ikke_treffes() {
     assert!(!skjerm[0].contains("vindu-8"), "den siste fanen får ikke plass");
     let truffet: HashSet<String> = (0..120)
         .filter_map(|x| match tegn::treff::mål(&p.app, x, 0) {
-            Some(Mål::Fane(v) | Mål::LukkFane(v)) => Some(v),
+            Some(Mål::Fane(v) | Mål::LukkFane(v)) => Some(v.to_string()),
             _ => None,
         })
         .collect();

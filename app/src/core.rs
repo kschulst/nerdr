@@ -3,9 +3,9 @@ use std::io;
 use std::sync::mpsc;
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use nerdr_client::id::TerminalId;
 use nerdr_core_protocol::Method;
-use nerdr_kjerne::kobling::{self, Kobling, Melding};
-use serde_json::Value;
+use nerdr_client::link::{self, CallId, ConnectError, Link, Message, VersionMismatch};
 
 /// What a reply is for. Replies to everything else are only checked for errors.
 #[derive(Debug, Clone)]
@@ -13,18 +13,37 @@ pub enum Pending {
     Start,
     Attach,
     List,
+    /// The list at the moment the subscription starts.
+    Subscribe,
     /// History rows for the terminal with this id.
-    Scrollback(String),
+    Scrollback(TerminalId),
 }
 
 pub struct Core {
-    link: Kobling,
-    pending: HashMap<u64, Pending>,
+    link: Link,
+    pending: HashMap<CallId, Pending>,
+}
+
+/// The client's errors are English, and the text in the window and on stderr is Norwegian.
+fn norwegian_error(error: ConnectError) -> io::Error {
+    match error {
+        ConnectError::CoreNotRunnable { binary, source } => io::Error::new(
+            source.kind(),
+            format!("Fant ikke eller kunne ikke starte {}: {source}", binary.display()),
+        ),
+        ConnectError::CoreFailed { message, .. } if !message.is_empty() => io::Error::other(message),
+        ConnectError::CoreFailed { binary, status, .. } => {
+            io::Error::other(format!("{} avsluttet med {status}", binary.display()))
+        }
+        ConnectError::CoreDidNotStart => io::Error::other("kjernen startet ikke"),
+        ConnectError::HelloFailed(error) => io::Error::other(format!("hello mot kjernen feilet: {error}")),
+        ConnectError::Io(error) => error,
+    }
 }
 
 /// Messages come in batches, so a flood of screen updates is one redraw and not one each.
-pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Melding>>)> {
-    let (link, messages) = kobling::koble_til()?;
+pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Message>>)> {
+    let (link, messages) = link::connect().map_err(norwegian_error)?;
     let (tx, rx) = unbounded();
     std::thread::Builder::new()
         .name("core-batches".into())
@@ -32,7 +51,7 @@ pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Melding>>)> {
     Ok((Core { link, pending: HashMap::new() }, rx))
 }
 
-fn forward(messages: mpsc::Receiver<Melding>, tx: futures::channel::mpsc::UnboundedSender<Vec<Melding>>) {
+fn forward(messages: mpsc::Receiver<Message>, tx: futures::channel::mpsc::UnboundedSender<Vec<Message>>) {
     while let Ok(first) = messages.recv() {
         let mut batch = vec![first];
         while batch.len() < 1024
@@ -48,8 +67,7 @@ fn forward(messages: mpsc::Receiver<Melding>, tx: futures::channel::mpsc::Unboun
 
 impl Core {
     pub fn call<M: Method>(&mut self, params: M::Params, pending: Option<Pending>) {
-        let params = serde_json::to_value(params).unwrap_or(Value::Null);
-        match self.link.kall(M::NAME, params) {
+        match self.link.call::<M>(&params) {
             Ok(id) => {
                 if let Some(p) = pending {
                     self.pending.insert(id, p);
@@ -59,7 +77,11 @@ impl Core {
         }
     }
 
-    pub fn take(&mut self, id: u64) -> Option<Pending> {
+    pub fn version_mismatch(&self) -> Option<&VersionMismatch> {
+        self.link.version_mismatch()
+    }
+
+    pub fn take(&mut self, id: CallId) -> Option<Pending> {
         self.pending.remove(&id)
     }
 }

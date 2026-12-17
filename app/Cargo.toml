@@ -15,5 +15,12 @@ jetdiff-viewmodel = { git = "https://github.com/nicolayro/jetdiff", rev = "48435
 # Shaders compile at start, so building needs no Metal toolchain from Xcode.
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "runtime_shaders"] }
 nerdr-core-protocol = { path = "../core/crates/protocol" }
-nerdr-kjerne = { path = "../kjerne" }
+nerdr-client = { path = "../client" }
 serde_json = "1"
+
+# Without a backend GPUI runs headless on Linux and opens no window.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "wayland", "x11"] }
+# xattr 0.2, which gpui 0.2 pulls in, uses libc::ENOATTR, which libc 0.2.190 removed on Linux.
+# gpui 0.3 no longer depends on xattr, so the pin goes with that upgrade.
+libc = "=0.2.189"

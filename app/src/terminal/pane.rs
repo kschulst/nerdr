@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use gpui::{Bounds, Pixels, Point};
+use nerdr_client::id::TerminalId;
 use nerdr_core_protocol::display::Rgb;
 use std::collections::HashMap;
 
@@ -15,7 +16,7 @@ use super::paint::{Metrics, RowPaint};
 use super::selection::{self, Selection};
 
 pub struct Pane {
-    pub id: String,
+    pub id: TerminalId,
     pub attached: bool,
     pub screen: Screen,
     pub cache: Vec<Option<Rc<RowPaint>>>,
@@ -62,7 +63,7 @@ impl Edge {
 }
 
 impl Pane {
-    pub fn new(id: String) -> Pane {
+    pub fn new(id: TerminalId) -> Pane {
         Pane {
             id,
             attached: false,

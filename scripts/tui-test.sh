@@ -6,6 +6,9 @@
 # `target/kjerne`. Stopper ved første sjekk som feiler, skriver den ut med
 # skjermen til nerdr og går ut med 1. Sjekkene bygger på hverandre, så de etter
 # en feil sier lite.
+# Startes testen fra en terminal i nerdr, ville TUI-et i verten tro det var inne
+# i nerdr og avslutte, eller koble seg til brukerens kjerne.
+unset NERDR_CORE_TERMINAL NERDR_CORE_SOCKET
 HER=$(cd "$(dirname "$0")" && pwd)
 ROT=$(cd "$HER/.." && pwd -P)
 NERDR=$ROT/target/debug/nerdr
@@ -127,6 +130,9 @@ storrelse() {
 }
 # Id-en til terminalen med sesjonen.
 id_for() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $1; exit }'; }
+# Slår opp i hvert forsøk, siden terminalen og mappa kan komme etter at sjekken starter.
+sesjon_har() { i_pane "$(id_for "$1")" "$2"; }
+chat_i_mappa() { er "$(cd "$KONFIG/data/nerdr/chat" && pwd -P)" mappe_til chat; }
 mappe_til() { terminaler | awk -F '\t' -v s="$1" '$2 == s { print $3; exit }'; }
 sett_er_tall() { terminaler | awk -F '\t' -v id="$1" '$1 == id { print $4 }' | grep -Eq '^[0-9]+$'; }
 # Antall terminaler i sesjonen, og mappa til den siste av dem.
@@ -151,8 +157,9 @@ printf '#!/bin/sh\ncat > "%s/kopiert"\n' "$KONFIG" > "$KONFIG/bin/pbcopy"
 chmod +x "$KONFIG/bin/pbcopy"
 # Skallet nerdr starter Claude med: `$SHELL -l -i -c 'claude "$@"' claude
 # <argumenter>`. Det skriver ut kommandoen og kjører den falske Claude uten
-# tittel, så ingen oppstartsfil eller ekte `claude` kommer med.
-printf '#!/bin/sh\nshift 5\nprintf "claude %%s\\nmiljø %%s\\n" "$*" "$NERDR_TEST"\nexec /bin/sh %s tittel= "$@"\n' "$FALSK" > "$KONFIG/bin/skall"
+# tittel, så ingen oppstartsfil eller ekte `claude` kommer med. Et vanlig skall får
+# færre argumenter, og dash på Linux avslutter ved en shift forbi dem.
+printf '#!/bin/sh\n[ $# -lt 5 ] || shift 5\nprintf "claude %%s\\nmiljø %%s\\n" "$*" "$NERDR_TEST"\nexec /bin/sh %s tittel= "$@"\n' "$FALSK" > "$KONFIG/bin/skall"
 chmod +x "$KONFIG/bin/skall"
 # HOME for nerdr, så mappevelgeren viser disse mappene og ikke brukerens egne.
 mkdir -p "$KONFIG/git/prosjekt.ny" "$KONFIG/git/annet" "$KONFIG/kode/tredje"
@@ -422,7 +429,7 @@ sjekk "C-r bytter til mappene" linje_har 2 'ny sesjon'
 tast C-r
 sjekk "C-r bytter tilbake" linje_har 2 'hent samtale'
 tast Enter
-sjekk "Enter starter sesjonen annet med claude --resume abc-123" i_pane "$(id_for annet)" 'claude --resume abc-123'
+sjekk "Enter starter sesjonen annet med claude --resume abc-123" sesjon_har annet 'claude --resume abc-123'
 sjekk "nerdr er inne i annet" i_panen
 
 tast C-b f
@@ -636,8 +643,8 @@ sjekk "og i kjernen" er 1 antall_i_sesjon gamma-navn
 tast C-b w
 
 tast C-b F
-sjekk "C-b F starter en chat uten velgeren" i_pane "$(id_for chat)" claude
-sjekk "i en mappe for chat, som lages" er "$(cd "$KONFIG/data/nerdr/chat" && pwd -P)" mappe_til chat
+sjekk "C-b F starter en chat uten velgeren" sesjon_har chat claude
+sjekk "i en mappe for chat, som lages" chat_i_mappa
 
 tast C-b w
 klikk_paa 'lukk nerdr'

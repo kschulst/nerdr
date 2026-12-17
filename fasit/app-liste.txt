@@ -1,0 +1,62 @@
+# active
+exited: t5
+active
+  t4 Some(Starter) starter | api | -
+  t11 Some(Feil) Hent token | api | -
+  t6 Some(Ulest) utenfra | nerdr | main
+  batch t1
+    t1 Some(Spør) Fiks testene | nerdr | main
+    t3 Some(Jobber) Fiks reconnect | nerdr | main
+  t2 Some(Ulest) Skriv dokumentasjonen | api | -
+done
+  t9 Some(Sett) Rydd i README | nerdr | main
+  t8 None rest | api | -
+  t10 Some(Sett) ny-status | nerdr | main
+
+# state
+exited: t5
+waiting
+  t2 Some(Ulest) Skriv dokumentasjonen | api | -
+  batch t1
+    t1 Some(Spør) Fiks testene | nerdr | main
+    t3 Some(Jobber) Fiks reconnect | nerdr | main
+  t6 Some(Ulest) utenfra | nerdr | main
+  t11 Some(Feil) Hent token | api | -
+working
+  t4 Some(Starter) starter | api | -
+idle
+  t9 Some(Sett) Rydd i README | nerdr | main
+  t8 None rest | api | -
+  t10 Some(Sett) ny-status | nerdr | main
+
+# active-in-t2
+exited: t5
+active
+  t4 Some(Starter) starter | api | -
+  t11 Some(Feil) Hent token | api | -
+  t6 Some(Ulest) utenfra | nerdr | main
+  batch t1
+    t1 Some(Spør) Fiks testene | nerdr | main
+    t3 Some(Jobber) Fiks reconnect | nerdr | main
+done
+  t9 Some(Sett) Rydd i README | nerdr | main
+  t2 Some(Sett) Skriv dokumentasjonen | api | -
+  t8 None rest | api | -
+  t10 Some(Sett) ny-status | nerdr | main
+
+# state-in-t2
+exited: t5
+waiting
+  batch t1
+    t1 Some(Spør) Fiks testene | nerdr | main
+    t3 Some(Jobber) Fiks reconnect | nerdr | main
+  t6 Some(Ulest) utenfra | nerdr | main
+  t11 Some(Feil) Hent token | api | -
+working
+  t4 Some(Starter) starter | api | -
+idle
+  t9 Some(Sett) Rydd i README | nerdr | main
+  t2 Some(Sett) Skriv dokumentasjonen | api | -
+  t8 None rest | api | -
+  t10 Some(Sett) ny-status | nerdr | main
+

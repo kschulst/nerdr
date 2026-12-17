@@ -1,13 +1,13 @@
 //! Fanene over visningen.
 
-use nerdr_kjerne::terminaler::Terminal;
+use nerdr_client::id::TerminalId;
+use nerdr_client::terminal::Terminal;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use std::ops::Range;
 use crate::App;
 use crate::bokser::Rammer;
-use crate::grupper::glyf;
 use super::*;
 
 /// Fanene og streken under dem. Med bokser er streken toppkanten på boksene,
@@ -33,7 +33,7 @@ pub(super) struct Fane {
     pub(super) fra: u16,
     pub(super) til: u16,
     pub(super) navn: String,
-    pub(super) id: String,
+    pub(super) id: TerminalId,
     pub(super) vist: bool,
     pub(super) ikon: Ikon,
 }
@@ -54,7 +54,7 @@ pub(super) const FANELUFT: u16 = 3;
 pub(super) fn ikon(app: &App, p: &Terminal, nummer: usize) -> Ikon {
     let merke = app.merke(p);
     let (tegn, stil) = match merke {
-        Some(m) => (glyf(m).to_string(), kort::glyfstil(m)),
+        Some(m) => (m.glyph().to_string(), kort::glyfstil(m)),
         None => (nummer.to_string(), SVAK),
     };
     let bredde = tekstbredde(&tegn) + 1 + merke.is_some() as u16;
@@ -79,7 +79,7 @@ pub(super) fn synlige_faner(app: &App) -> Vec<Fane> {
 const SESJONSNAVN_MAKS: usize = 24;
 
 pub(super) fn sesjonsnavn(app: &App) -> Option<(u16, String)> {
-    let navn = &app.aktiv()?.sesjonsnavn;
+    let navn = &app.aktiv()?.session_name;
     Some((fanerom(app).start + 1, kutt(navn, SESJONSNAVN_MAKS)))
 }
 
@@ -87,7 +87,7 @@ pub(super) fn faner(app: &App) -> Vec<Fane> {
     let mut x = sesjonsnavn(app).map_or(fanerom(app).start, |(x, navn)| x + tekstbredde(&navn) + 1);
     let mut ut = Vec::new();
     for (nummer, p) in app.faner().into_iter().enumerate() {
-        let navn = kutt(p.fanenavn(), 20);
+        let navn = kutt(p.tab_name(), 20);
         let ikon = ikon(app, p, nummer);
         let til = x + 1 + ikon.bredde + tekstbredde(&navn) + FANELUFT;
         let vist = app.vist.as_ref() == Some(&p.id);
@@ -181,13 +181,13 @@ pub(super) fn tegn_faner(buf: &mut Buffer, app: &App, mus: Option<&Mål>) {
 }
 
 /// Vinduet til fanen i kolonne `x`, med luften etter den.
-pub(super) fn fane_på(app: &App, x: u16) -> Option<String> {
+pub(super) fn fane_på(app: &App, x: u16) -> Option<TerminalId> {
     synlige_faner(app).into_iter().find(|f| (f.fra..=f.til).contains(&x)).map(|f| f.id)
 }
 
 /// Vinduet til fanen med `×` i kolonne `x`. Rutene på hver side treffer
 /// også, så den er lettere å treffe.
-pub(super) fn lukk_fane_på(app: &App, x: u16) -> Option<String> {
+pub(super) fn lukk_fane_på(app: &App, x: u16) -> Option<TerminalId> {
     synlige_faner(app).into_iter().find(|f| f.lukk().abs_diff(x) <= 1).map(|f| f.id)
 }
 

@@ -840,6 +840,37 @@
         ],
         "type": "object"
       },
+      "Previous": {
+        "description": "What the previous core of this session ran when it stopped.",
+        "properties": {
+          "saved": {
+            "description": "Unix ms when the core wrote the list.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sessions": {
+            "description": "The sessions of those terminals, for their names.",
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "type": "array"
+          },
+          "terminals": {
+            "description": "The terminals whose program was running, in the order they started. One whose program\nended more than a few seconds before the core stopped is left out: someone ended it.",
+            "items": {
+              "$ref": "#/components/schemas/Terminal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "saved",
+          "terminals",
+          "sessions"
+        ],
+        "type": "object"
+      },
       "Process": {
         "properties": {
           "name": {
@@ -1293,6 +1324,13 @@
             "default": {},
             "type": "object"
           },
+          "replay": {
+            "description": "The id of a terminal in the list from `restore.take`. The screen and history it had when the previous core stopped are written to the new terminal before anything the program writes. Nothing when the core has none for it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "rows": {
             "default": null,
             "format": "uint16",
@@ -1428,6 +1466,22 @@
             "type": "string"
           }
         ]
+      },
+      "TakeResult": {
+        "properties": {
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Previous"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`None` when the previous core ran nothing, another call took it first, or this core has\nstarted a terminal."
+          }
+        },
+        "type": "object"
       },
       "Terminal": {
         "properties": {
@@ -1695,6 +1749,17 @@
             },
             "default": {},
             "type": "object"
+          }
+        },
+        {
+          "name": "replay",
+          "required": false,
+          "schema": {
+            "description": "The id of a terminal in the list from `restore.take`. The screen and history it had when the previous core stopped are written to the new terminal before anything the program writes. Nothing when the core has none for it.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         {
@@ -2170,6 +2235,18 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/Session"
+        }
+      }
+    },
+    {
+      "description": "What the previous core of this session ran when it stopped, once: the first call gets it, and later calls get none, nor do calls after a terminal has started in this core. Start a terminal with `replay` to give it the screen and history one of them had.",
+      "name": "restore.take",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/TakeResult"
         }
       }
     }

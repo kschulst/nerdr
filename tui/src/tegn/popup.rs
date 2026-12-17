@@ -6,9 +6,8 @@ use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Style};
 use std::ops::Range;
 use crate::{App, hjelp};
-use crate::grupper::glyf;
 use crate::handlinger::Handlinger;
-use nerdr_kjerne::ny::Velger;
+use crate::velger::Velger;
 use crate::popup::{Navnefelt, Popup};
 use crate::utseende::{self, Akse, Utseende};
 use super::*;
@@ -168,7 +167,7 @@ pub(super) fn hjelp_linjer(prefiks: &str) -> Vec<(String, Style)> {
         linjer.push((String::new(), VANLIG));
     }
     let merker: Vec<String> =
-        hjelp::MERKER.iter().map(|(m, hva)| format!("{} {}", glyf(*m), hva.split([' ', ',']).next().unwrap_or(hva))).collect();
+        crate::grupper::MERKER.iter().map(|(m, hva)| format!("{} {}", m.glyph(), hva.split([' ', ',']).next().unwrap_or(hva))).collect();
     linjer.push((merker.join("  "), VANLIG));
     linjer.push((String::new(), VANLIG));
     linjer.push((format!("{:<bredde$}alt annet, søkbart", tast(&[KeyCode::Char(':')])), VANLIG));
@@ -418,7 +417,7 @@ pub(super) fn tegn_handlinger(buf: &mut Buffer, område: Rect, handlinger: &Hand
 
 /// Mappevelgeren midt på skjermen. Gir der markøren skal stå i søkefeltet.
 pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus: Option<&Mål>) -> (u16, u16) {
-    let (tittel, hint) = match velger.fortsett {
+    let (tittel, hint) = match velger.fortsett() {
         false => ("ny sesjon", "⏎ start · C-r hent samtale · esc avbryt"),
         true => ("hent samtale", "⏎ hent · C-r ny sesjon · esc avbryt"),
     };
@@ -426,9 +425,9 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
     let indre = (boks.width - 4) as usize;
     let treff = velger.treff();
     let x = boks.x + 2;
-    let prompt = if velger.fortsett { "samtale › " } else { "mappe › " };
+    let prompt = if velger.fortsett() { "samtale › " } else { "mappe › " };
     let søker = if velger.søker() { " …" } else { "" };
-    let antall = match velger.søk().is_empty() && !velger.fortsett {
+    let antall = match velger.søk().is_empty() && !velger.fortsett() {
         true => format!("{}{søker}", velger.antall()),
         false => format!("{}/{}{søker}", treff.len(), velger.antall()),
     };
@@ -440,29 +439,29 @@ pub(super) fn tegn_velger(buf: &mut Buffer, område: Rect, velger: &Velger, mus:
         let valgt = i == velger.felt.valgt;
         menyrad(buf, boks, y, valgt, mus == Some(&Mål::Rad(i)));
         let stil = if valgt { STERK } else { VANLIG };
-        let k = t.kandidat;
+        let k = t.candidate;
         let mut plass = indre;
-        if let Some(alder) = &k.alder {
+        if let Some(alder) = &k.age {
             let bredde = alder.chars().count();
             høyrestilt(buf, boks, y, alder, SVAK);
             plass = plass.saturating_sub(bredde + 2);
         }
         // Mappenavnet foran tittelen til en samtale er grått.
-        let mappe = k.samtale.as_ref().and_then(|_| k.vis.find("  ")).map_or(0, |i| k.vis[..i].chars().count());
+        let mappe = k.conversation.as_ref().and_then(|_| k.label.find("  ")).map_or(0, |i| k.label[..i].chars().count());
         // En sti som ikke får plass, kuttes foran, så mappa du velger, vises.
-        let lengde = k.vis.chars().count();
-        let foran = k.samtale.is_none() && lengde > plass;
-        let vis = if foran { kutt_foran(&k.vis, plass) } else { kutt(&k.vis, plass) };
+        let lengde = k.label.chars().count();
+        let foran = k.conversation.is_none() && lengde > plass;
+        let vis = if foran { kutt_foran(&k.label, plass) } else { kutt(&k.label, plass) };
         let hopp = if foran { lengde + 1 - plass } else { 0 };
         for (n, c) in vis.chars().enumerate() {
-            // Tegnet i `k.vis` som står her. … foran står for det som er kuttet.
+            // Tegnet i `k.label` som står her. … foran står for det som er kuttet.
             let i = match (foran, n) {
                 (true, 0) => None,
                 (true, n) => Some(hopp + n - 1),
                 (false, n) => Some(n),
             };
             let stil = match () {
-                _ if i.is_some_and(|i| t.tegn.contains(&i)) => AKSENT,
+                _ if i.is_some_and(|i| t.indices.contains(&i)) => AKSENT,
                 _ if n < mappe => SVAK,
                 _ => stil,
             };

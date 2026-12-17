@@ -12,13 +12,13 @@ case "$(uname -s)-$(uname -m)" in
 esac
 pakke=nerdr-$maal.tar.gz
 mkdir -p "$T/pakke"
-cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$T/pakke/"
+cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$NERDR/target/debug/nerdr-tui" "$T/pakke/"
 # Installeren starter ikke appen, så en falsk holder, og GPUI trenger ikke bygges.
 mkdir -p "$T/pakke/nerdr.app/Contents/MacOS"
 echo ny > "$T/pakke/nerdr.app/Contents/MacOS/nerdr-app"
-# v0.1.0 er som releasene fra før appen kom med.
+# v0.1.0 er som releasene fra før appen og nerdr-tui kom med.
 mkdir -p "$T/releases/latest/download" "$T/releases/download/v0.1.0"
-tar -czf "$T/releases/latest/download/$pakke" -C "$T/pakke" nerdr nerdr-core nerdr.app
+tar -czf "$T/releases/latest/download/$pakke" -C "$T/pakke" nerdr nerdr-core nerdr-tui nerdr.app
 tar -czf "$T/releases/download/v0.1.0/$pakke" -C "$T/pakke" nerdr nerdr-core
 for mappe in latest/download download/v0.1.0; do
   (cd "$T/releases/$mappe" && shasum -a 256 "$pakke" > "$pakke.sha256")
@@ -28,7 +28,7 @@ done
 # CLAUDE_CONFIG_DIR settes alltid, så den ekte ~/.claude aldri røres.
 # Uten linjene som er like hver gang. hele_installer viser dem.
 installer() {
-  hele_installer "$@" | grep -v -e '^$' -e '^  nerdr-core ' -e '^For å starte' -e '^Til da' -e '^Avinstaller med' -e 'avinstaller.sh | sh$'
+  hele_installer "$@" | grep -v -e '^$' -e '^  nerdr-core ' -e '^  nerdr-tui ' -e '^For å starte' -e '^Til da' -e '^Avinstaller med' -e 'avinstaller.sh | sh$'
 }
 hele_installer() {
   env HOME="$T/hjem" CLAUDE_CONFIG_DIR="$T/hjem/.claude" NERDR_URL="file://$T/releases" SHELL=/bin/zsh "$@" sh "$NERDR/scripts/installer.sh" 2>&1 |
@@ -112,7 +112,7 @@ ls "$T/hjem/opt/bin"
 echo "=== avinstaller fjerner filene og appen, og lar lenken stå ==="
 nytt_hjem opt/bin bin Applications
 ln -s /et/annet/sted "$T/hjem/opt/bin/nerdr"
-cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$T/hjem/bin/"
+cp "$NERDR/target/debug/nerdr" "$NERDR/target/debug/nerdr-core" "$NERDR/target/debug/nerdr-tui" "$T/hjem/bin/"
 cp -R "$T/pakke/nerdr.app" "$T/hjem/Applications/"
 avinstaller
 ls -A "$T/hjem/bin" "$T/hjem/Applications" | sed "s|$T|T|"

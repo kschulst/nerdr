@@ -4,6 +4,7 @@ pub mod events;
 pub mod input;
 pub mod methods;
 pub mod paths;
+pub mod restore;
 pub mod rpc;
 pub mod screen;
 pub mod session;

@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::{Prøve, kjerne_terminal, nerdr_claude, sesjon_id};
 use crate::Fokus;
-use nerdr_kjerne::agent::Agent;
+use nerdr_client::agent::Agent;
 use crate::popup::Popup;
 
 /// En Claude i sesjonen «a», og et skall i samme sesjon.
@@ -45,7 +45,7 @@ fn fanene_er_sesjonen_etter_id_også_etter_nytt_navn() {
     assert_eq!(faner(&p), ["t1", "t2"]);
     p.varsel("events.session", Session { id: sesjon_id("a"), name: "b".into() });
     assert_eq!(faner(&p), ["t1", "t2"]);
-    assert!(p.app.terminaler.iter().all(|t| t.sesjonsnavn == "b"));
+    assert!(p.app.roster.terminals().iter().all(|t| t.session_name == "b"));
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn en_sesjon_som_er_borte_glemmes() {
     p.fjern("t1");
     p.fjern("t2");
     p.varsel("events.session_removed", json!({ "id": sesjon_id("a") }));
-    assert!(p.app.sesjoner.is_empty());
+    assert!(p.app.roster.sessions().is_empty());
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn dollar_gir_sesjonen_nytt_navn_og_et_navn_som_er_tatt_holder_feltet_åpent() {
     p.tast("Enter");
     p.svar_på("session.rename", json!({ "id": sesjon_id("a"), "name": "annen2" }));
     assert!(p.app.popup.is_none());
-    assert_eq!(p.app.terminaler[0].sesjonsnavn, "annen2");
+    assert_eq!(p.app.roster.terminals()[0].session_name, "annen2");
     assert!(p.app.fokus == Fokus::Pane, "du er der du var");
 }
 
@@ -96,7 +96,7 @@ fn feltet_starter_med_navnet_og_et_tomt_navn_sendes_ikke() {
     let mut p = med_fane();
     p.tast("C-b");
     p.tast("$");
-    assert!(matches!(&p.app.popup, Some(Popup::Navn(n)) if n.felt.søk == "a" && n.sesjon == sesjon_id("a")));
+    assert!(matches!(&p.app.popup, Some(Popup::Navn(n)) if n.felt.søk == "a" && n.sesjon == *sesjon_id("a")));
     p.tast_med(ratatui::crossterm::event::KeyCode::Char('u'), ratatui::crossterm::event::KeyModifiers::CONTROL);
     p.tast("Enter");
     assert_eq!(feil(&p), Some("navnet kan ikke være tomt"));
@@ -115,7 +115,7 @@ fn fra_lista_er_det_kortet_pekeren_står_på() {
     p.app.peker = Some(andre.id.clone());
     p.tast("C-b");
     p.tast("$");
-    assert!(matches!(&p.app.popup, Some(Popup::Navn(n)) if n.sesjon == andre.sesjon));
+    assert!(matches!(&p.app.popup, Some(Popup::Navn(n)) if n.sesjon == andre.session));
 }
 
 #[test]
@@ -138,8 +138,7 @@ fn en_som_starter_viser_tittelen_og_starter_ikke_for_alltid() {
     assert!(skjerm.iter().any(|l| l.contains("Fiks testene")) && skjerm.iter().any(|l| l.contains("starter …")), "{skjerm:?}");
 
     // Tiden går uten at kjernen melder noe.
-    p.app.rå[0].started = 0;
-    p.app.terminaler[0].startet = 0;
+    p.app.klokke = || nerdr_client::time::Timestamp::from_millis(u64::MAX / 2);
     assert!(p.app.tikk());
     assert!(matches!(p.app.agenter["t1"], Agent::Claude(_)));
     assert!(!p.skjerm().iter().any(|l| l.contains("starter …")));

@@ -4,22 +4,26 @@ use super::App;
 use nerdr_core_protocol::ErrorKind;
 use nerdr_core_protocol::rpc::RpcError;
 use nerdr_core_protocol::terminal::StartParams;
-use nerdr_kjerne::start;
+use nerdr_client::id::ConversationId;
+use nerdr_client::launch::{self, ChatFolderError, Launch};
+use nerdr_client::search::Roots;
 use serde_json::json;
 use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use crate::{Fokus, Hendelse, Spørsmål, Svar};
-use nerdr_kjerne::ny;
 use crate::handlinger::{Handling, Handlinger};
-use crate::popup::{Navnefelt, Popup, Søkefelt};
+use crate::popup::{Navnefelt, Popup};
+use crate::sokefelt::Søkefelt;
+use crate::velger::Velger;
 use crate::utseende::Akse;
 
 impl App {
     /// Starter Claude i en ny sesjon med navnet til mappa. Svaret kommer som en
     /// terminal, og nerdr går inn i den.
     pub(crate) fn start_claude(&mut self, mappe: PathBuf, samtale: Option<&str>) {
-        self.start(start::claude(&mappe, start::Valg { samtale, ..start::Valg::default() }), Svar::Startet);
+        let samtale = samtale.and_then(ConversationId::parse);
+        self.start(launch::claude(&mappe, Launch { conversation: samtale.as_ref(), ..Launch::default() }), Svar::Startet);
     }
 
     pub(crate) fn start(&mut self, mut params: StartParams, svar: Svar) {
@@ -37,13 +41,13 @@ impl App {
             Fokus::Pane => self.vist.clone(),
             Fokus::Liste => self.peker.clone(),
         };
-        let Some(t) = id.and_then(|id| self.terminaler.iter().find(|t| t.id == id)).cloned() else {
+        let Some(t) = id.and_then(|id| self.roster.get(&id)).cloned() else {
             self.beskjed("ingen sesjon å gi nytt navn".into());
             return;
         };
         let mut felt = Søkefelt::default();
-        felt.skriv(&t.sesjonsnavn);
-        self.popup = Some(Popup::Navn(Navnefelt { sesjon: t.sesjon, felt, feil: None }));
+        felt.skriv(&t.session_name);
+        self.popup = Some(Popup::Navn(Navnefelt { sesjon: t.session, felt, feil: None }));
     }
 
     /// Feltet står åpent til kjernen har svart, så et navn som er tatt, kan
@@ -55,7 +59,7 @@ impl App {
             n.feil = Some("navnet kan ikke være tomt".into());
             return;
         }
-        let params = json!({ "id": n.sesjon, "name": navn });
+        let params = json!({ "id": n.sesjon.as_str(), "name": navn });
         self.kall("session.rename", params, Svar::NyttNavn);
     }
 
@@ -89,9 +93,9 @@ impl App {
     /// Uten treff står velgeren åpen, så du kan søke på nytt.
     pub(crate) fn start_valgt(&mut self) {
         let Some(Popup::Velger(v)) = &self.popup else { return };
-        let Some((mappe, samtale)) = v.valgt().map(|k| (k.mappe.clone(), k.samtale.clone())) else { return };
+        let Some((mappe, samtale)) = v.valgt().map(|k| (k.folder.clone(), k.conversation.clone())) else { return };
         self.popup = None;
-        self.start_claude(mappe, samtale.as_deref());
+        self.start_claude(mappe, samtale.as_ref().map(ConversationId::as_str));
     }
 
     pub(crate) fn spørsmål(&self) -> Option<&Spørsmål> {
@@ -132,12 +136,18 @@ impl App {
     }
 
     pub(crate) fn ny_chat(&mut self) {
-        match start::chatmappe() {
+        match launch::chat_folder() {
             Ok(mappe) => {
                 self.bytt_fokus(Fokus::Liste);
                 self.start_claude(mappe, None);
             }
-            Err(feil) => self.beskjed(format!("fikk ikke laget mappa for chat: {feil}")),
+            Err(feil) => {
+                let grunn = match feil {
+                    ChatFolderError::HomeNotFound => "fant ikke hjemmemappa".to_string(),
+                    ChatFolderError::Io(feil) => feil.to_string(),
+                };
+                self.beskjed(format!("fikk ikke laget mappa for chat: {grunn}"))
+            }
         }
     }
 
@@ -145,8 +155,8 @@ impl App {
     /// en gang og får mappene mens de leses. De leses på nytt hver gang, så en
     /// mappe du nettopp har laget, er med.
     pub(crate) fn åpne_velger(&mut self, fortsett: bool) {
-        let kjører: HashSet<String> = self.agenter.values().filter_map(|a| a.claude()?.samtale.clone()).collect();
-        let velger = ny::Velger::ny(fortsett, &self.konfig.join("projects"), &kjører, &ny::mapper());
+        let kjører: HashSet<ConversationId> = self.agenter.values().filter_map(|a| a.claude()?.conversation.clone()).collect();
+        let velger = Velger::ny(fortsett, self.claude_code.clone(), kjører, Roots::from_env());
         let (stopp, tx) = (velger.stopp(), self.tx.clone());
         velger.les_i_bakgrunnen(move |funn| {
             let _ = tx.send(Hendelse::Velger(stopp.clone(), funn));

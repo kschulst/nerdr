@@ -5,11 +5,11 @@ use serde_json::json;
 
 use super::{Prøve, nerdr_claude, sesjon_id, status};
 use crate::Fokus;
-use nerdr_kjerne::agent::Agent;
+use nerdr_client::agent::Agent;
 
 fn valgt_sesjon(p: &Prøve) -> Option<&str> {
     let id = p.app.valgt.as_ref()?;
-    p.app.terminaler.iter().find(|t| &t.id == id).map(|t| t.sesjon.as_str())
+    p.app.roster.terminals().iter().find(|t| &t.id == id).map(|t| t.session.as_str())
 }
 
 fn skjerm(id: &str, tekst: &str) -> serde_json::Value {
@@ -32,8 +32,8 @@ fn started_før_svaret_på_start_gir_én_terminal_og_går_inn_i_den() {
 
     p.start("t1", "api");
     p.svar_på("terminal.start", json!(p.kjerne[0]));
-    assert_eq!(p.app.terminaler.len(), 1);
-    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    assert_eq!(p.app.roster.terminals().len(), 1);
+    assert_eq!(p.app.vist.as_ref().map(|i| i.as_str()), Some("t1"));
     assert!(p.app.fokus == Fokus::Pane);
 }
 
@@ -46,8 +46,8 @@ fn svaret_på_start_før_started_gir_også_én_terminal() {
     p.svar_på("terminal.start", json!(t));
     assert!(p.app.agenter.contains_key("t1"));
     p.start_terminal(t);
-    assert_eq!(p.app.terminaler.len(), 1);
-    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    assert_eq!(p.app.roster.terminals().len(), 1);
+    assert_eq!(p.app.vist.as_ref().map(|i| i.as_str()), Some("t1"));
 }
 
 #[test]
@@ -74,12 +74,12 @@ fn en_feil_fra_kjernen_vises_som_beskjed() {
 fn forgrunnen_slår_opp_samtalen_på_nytt() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Idle);
-    assert!(p.app.samtaler.is_empty());
+    assert!(p.app.roster.registered(&"t1".into()).is_none());
     p.samtale(99, "abc", 7);
     p.endre("t1", |_| ());
     p.varsel("events.foreground", json!({ "id": "t1", "foreground": Process { pid: 99, name: "claude".into() } }));
-    assert_eq!(p.app.samtaler["t1"].id, "abc");
-    assert!(matches!(&p.app.agenter["t1"], Agent::Claude(c) if c.samtale.as_deref() == Some("abc")));
+    assert_eq!(p.app.roster.registered(&"t1".into()).map(|r| r.conversation.as_str()), Some("abc"));
+    assert!(matches!(&p.app.agenter["t1"], Agent::Claude(c) if c.conversation.as_ref().is_some_and(|id| id == "abc")));
 }
 
 #[test]
@@ -87,8 +87,8 @@ fn etikettene_gir_sett_og_om_nerdr_startet_den() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Idle);
     p.varsel("events.labels", json!({ "id": "t1", "labels": { "nerdr.sett": "123", "nerdr.startet": "1" } }));
-    let t = &p.app.terminaler[0];
-    assert_eq!((t.sett, t.fra_nerdr), (Some(123), true));
+    let t = &p.app.roster.terminals()[0];
+    assert_eq!((t.labels.seen.map(|s| s.millis()), t.labels.by_nerdr), (Some(123), true));
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn skjermen_til_den_som_vises_tegnes_og_andre_hoppes_over() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Working);
     p.claude("t2", State::Idle);
-    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    assert_eq!(p.app.vist.as_ref().map(|i| i.as_str()), Some("t1"));
     assert!(!p.varsel("terminal.screen", skjerm("t2", "annen")), "ikke koblet til");
     assert!(p.varsel("terminal.screen", skjerm("t1", "hei fra claude")));
     assert_eq!(p.app.aktiv_pane.skjerm.rows[0].runs[0].text, "hei fra claude");
@@ -145,10 +145,10 @@ fn den_valgte_som_forsvinner_gir_plassen_til_neste() {
     let mut p = Prøve::ny();
     p.claude("t1", State::Working);
     p.claude("t2", State::Idle);
-    assert_eq!(p.app.vist.as_deref(), Some("t1"));
+    assert_eq!(p.app.vist.as_ref().map(|i| i.as_str()), Some("t1"));
     p.kalt();
     p.fjern("t1");
-    assert_eq!(p.app.valgt.as_deref(), Some("t2"));
+    assert_eq!(p.app.valgt.as_ref().map(|i| i.as_str()), Some("t2"));
     assert_eq!(
         p.kalt(),
         [
@@ -166,7 +166,7 @@ fn en_status_som_forsvinner_gir_en_uten_status() {
     p.start("t1", "a");
     p.status("t1", Some(status(State::Idle, 1)));
     p.status("t1", None);
-    assert!(matches!(p.app.agenter.get("t1"), Some(Agent::Starter)));
+    assert!(matches!(p.app.agenter.get("t1"), Some(Agent::Starting)));
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn parentesene_hopper_over_kort_i_samme_sesjon() {
     p.start("t2", "a");
     p.start("t3", "b");
     let rekkefølge: Vec<(String, String)> =
-        p.app.i_rekkefølge().into_iter().map(|t| (t.id, t.sesjon)).collect();
+        p.app.i_rekkefølge().into_iter().map(|t| (t.id.to_string(), t.session.to_string())).collect();
     let første = &rekkefølge[0].1;
     let andre = rekkefølge.iter().find(|(_, s)| s != første).expect("to sesjoner");
     assert_eq!(valgt_sesjon(&p), Some(første.as_str()));

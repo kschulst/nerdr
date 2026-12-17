@@ -3,52 +3,18 @@
 use nerdr_core_protocol::input::{InputEvent, Key, KeyAction, KeyEvent as KjerneTast, Mod, MouseAction, MouseButton as KjerneKnapp, MouseEvent as KjerneMus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-pub const PREFIKS_VARIABEL: &str = "NERDR_PREFIKS";
+pub use crate::prefiks::Prefiks;
 
-/// Prefikset ditt i nerdr, `C-b` uten `NERDR_PREFIKS`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Prefiks {
-    tegn: char,
-    ctrl: bool,
-    alt: bool,
+/// Prefikset som tast.
+pub trait PrefiksTast {
+    fn er(&self, k: &KeyEvent) -> bool;
+
+    /// Tasten prefikset er, til når den trykkes to ganger.
+    fn tast(&self) -> KeyEvent;
 }
 
-impl Default for Prefiks {
-    fn default() -> Prefiks {
-        Prefiks { tegn: 'b', ctrl: true, alt: false }
-    }
-}
-
-impl Prefiks {
-    /// Fra `NERDR_PREFIKS`, når den er satt til et prefiks nerdr kan bruke.
-    pub fn fra_miljø() -> Option<Prefiks> {
-        Prefiks::fra_navn(&std::env::var(PREFIKS_VARIABEL).ok()?)
-    }
-
-    /// Fra navnet tmux bruker, som `C-b`, `M-a` eller `C-Space`.
-    pub fn fra_navn(navn: &str) -> Option<Prefiks> {
-        let (mut ctrl, mut alt, mut rest) = (false, false, navn.trim());
-        loop {
-            if let Some(r) = rest.strip_prefix("C-") {
-                (ctrl, rest) = (true, r);
-            } else if let Some(r) = rest.strip_prefix("M-") {
-                (alt, rest) = (true, r);
-            } else {
-                break;
-            }
-        }
-        let tegn = match rest {
-            "Space" => ' ',
-            _ => {
-                let mut tegn = rest.chars();
-                let (Some(c), None) = (tegn.next(), tegn.next()) else { return None };
-                c
-            }
-        };
-        Some(Prefiks { tegn, ctrl, alt })
-    }
-
-    pub fn er(&self, k: &KeyEvent) -> bool {
+impl PrefiksTast for Prefiks {
+    fn er(&self, k: &KeyEvent) -> bool {
         let KeyCode::Char(c) = k.code else { return false };
         let samme = if self.ctrl { c.eq_ignore_ascii_case(&self.tegn) } else { c == self.tegn };
         samme
@@ -56,17 +22,11 @@ impl Prefiks {
             && k.modifiers.contains(KeyModifiers::ALT) == self.alt
     }
 
-    /// Tasten prefikset er, til når den trykkes to ganger.
-    pub fn tast(&self) -> KeyEvent {
+    fn tast(&self) -> KeyEvent {
         let mut m = KeyModifiers::NONE;
         m.set(KeyModifiers::CONTROL, self.ctrl);
         m.set(KeyModifiers::ALT, self.alt);
         KeyEvent::new(KeyCode::Char(self.tegn), m)
-    }
-
-    pub fn navn(&self) -> String {
-        let tegn = if self.tegn == ' ' { "Space".to_string() } else { self.tegn.to_string() };
-        format!("{}{}{tegn}", if self.ctrl { "C-" } else { "" }, if self.alt { "M-" } else { "" })
     }
 }
 
@@ -252,14 +212,9 @@ mod tester {
     }
 
     #[test]
-    fn prefiks_fra_navn() {
+    fn prefikset_er_bare_med_modifikatorene() {
         let p = Prefiks::fra_navn("C-a").unwrap();
         assert!(p.er(&KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL)));
         assert!(!p.er(&KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)));
-        assert_eq!(p.navn(), "C-a");
-        assert_eq!(Prefiks::fra_navn("C-Space").map(|p| p.navn()).as_deref(), Some("C-Space"));
-        assert_eq!(Prefiks::fra_navn("`").map(|p| p.navn()).as_deref(), Some("`"));
-        assert_eq!(Prefiks::fra_navn("F12"), None);
-        assert_eq!(Prefiks::default().navn(), "C-b");
     }
 }

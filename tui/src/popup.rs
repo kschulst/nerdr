@@ -5,8 +5,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::Spørsmål;
 use crate::handlinger::Handlinger;
-use nerdr_kjerne::ny::{Felttast, Velger};
+use nerdr_client::id::SessionId;
+use crate::sokefelt::{Felttast, Søkefelt, Søketast};
 use crate::utseende::Akse;
+use crate::velger::Velger;
 
 pub enum Popup {
     Hjelp(u16),
@@ -19,13 +21,11 @@ pub enum Popup {
 
 /// Nytt navn på sesjonen med id-en `sesjon`.
 pub struct Navnefelt {
-    pub sesjon: String,
+    pub sesjon: SessionId,
     pub felt: Søkefelt,
     /// Hvorfor navnet ikke ble tatt imot, til du endrer det.
     pub feil: Option<String>,
 }
-
-pub use nerdr_kjerne::ny::{Søkefelt, Søketast};
 
 /// `side` er antall rader en sidetast flytter. `buffer` eier tegnet i en
 /// tast med tekst.

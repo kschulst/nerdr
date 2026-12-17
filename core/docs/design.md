@@ -353,7 +353,7 @@ because screen state needs no byte streams or credit-based flow control.
 |---|---|
 | `hello {version}` | handshake |
 | `display.set {colors, cell_px}` | theme and cell size, applied to every terminal |
-| `terminal.start {command, cwd, cols, rows, labels, session, session_name, env}` → `Terminal` | start, in a new session or `session`; see Sessions and Environment |
+| `terminal.start {command, cwd, cols, rows, labels, session, session_name, env, replay}` → `Terminal` | start, in a new session or `session`; see Sessions, Environment and Restart |
 | `terminal.list` → `{terminals, sessions}`, `terminal.get {id}` | `Terminal`: id, session, title, cwd, start_cwd, pid, foreground process, status, labels, size, started, exit. `title` is the last OSC 0/2 the program sent. `cwd` is where the program is now, from OSC 7 (also OSC 9 and 1337) once the program has sent one, otherwise from the OS for the foreground process group, checked once a second; `start_cwd` is where it started and never changes |
 | `terminal.stop {id}` | stop |
 | `terminal.label {id, set, remove}` → `Terminal` | labels. A key is not empty and has no `=`, and is not in both `set` and `remove` (`invalid`, nothing changes). Removing a key the terminal lacks is not an error. Allowed on an exited terminal |
@@ -365,6 +365,7 @@ because screen state needs no byte streams or credit-based flow control.
 | `terminal.wait {id, status, timeout_ms, since_input}` → `Terminal` | wait for one of the states in `status`, so agents stop polling |
 | `session.list` → `{sessions}` | `Session`: id, name |
 | `session.rename {id, name}` → `Session` | new name; a terminal id renames its session; `name_taken` if another session has it |
+| `restore.take` → `{previous}` | what the previous core ran, once; see Restart |
 | `events.subscribe` → `{terminals, sessions}` | notifications for every terminal and session from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `foreground`, `bell`, `status`, `labels` (all labels after the change), `size`, `session` (the whole `Session`, made or renamed) and `session_removed`. The others carry the id and what changed. The reply lists the terminals and sessions as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
 
 ### CLI
@@ -390,7 +391,8 @@ draws a terminal's screen on the terminal it runs in, and takes no input.
   else `/tmp/nerdr-core-<uid>/<session>.sock` in a `0700` directory.
 - Session: `NERDR_CORE_SESSION`, default `default`.
 - State and logs: `$XDG_STATE_HOME/nerdr-core/<session>/` when `XDG_STATE_HOME`
-  is absolute, else `~/.local/state/nerdr-core/<session>/`. The log is `core.log`;
+  is absolute, else `~/.local/state/nerdr-core/<session>/`, with the files for a restart
+  (see Restart). The log is `core.log`;
   the previous one is kept as `core.log.old`. The core's stdout and stderr go
   there, so panics are logged too.
 - Lock: `<socket>.lock`, held for the life of the core. A second core on the
@@ -410,11 +412,46 @@ draws a terminal's screen on the terminal it runs in, and takes no input.
   a directory that is later deleted. The core cleans its own environment, so
   one started by hand is clean too.
 - Later: a LaunchAgent, once terminals live in the core day to day.
-- Restarting the core ends its terminals in version 1.
+- Restarting the core ends its terminals. What they were is kept, so a client can start them
+  again (see Restart).
 - `SIGTERM`, `SIGINT` and `SIGHUP` to the core stop every terminal as `terminal.stop`
   does, log it, refuse `terminal.start` meanwhile, remove the socket file and exit 0.
   The signals are blocked in every thread and read with `sigwait` on one. Children get an
   empty signal mask, because std leaves the parent's in place.
+
+## Restart
+
+A reboot, a crash or `nerdr oppgrader` ends every terminal with the core. The core keeps a
+list of what ran, so the next core can hand it to a client, and the client decides what to
+start again. The core knows no programs: a client that wants to resume one puts what it
+needs in a label.
+
+- `terminals.json` in the state directory has the `Terminal` and the `Session` of every
+  terminal whose program runs. It is written after any round of messages that started or
+  removed a terminal, ended a program, changed a `cwd` or labels, or renamed a session. It
+  is not written for titles, status or size, which change all the time and do not matter
+  for a restart. The environment is never written: it holds tokens, and the client gives
+  the one the user has then. The files are `0600`.
+- A program that ended stays in the list for 5 seconds, also when its terminal is removed in
+  that time. At shutdown the system signals the programs and the core at about the same moment,
+  so a program that ended just before the core's own signal was ended by the shutdown, and
+  a client that cleans up exited terminals at once would otherwise take it out of the list.
+  Its screen is written when it ends, before clients hear of it, for the same reason.
+- On a stop signal the core writes the list once more and then never again, because
+  stopping the terminals ends their programs. Before each terminal stops, its thread writes
+  history and screen as VT, without extras, unwrapped, the last 4 MB, to
+  `screens/<id>.vt`.
+- A new core, after it holds the lock, renames `terminals.json` and `screens/` to
+  `previous.json` and `previous-screens/`. A core that wrote no list leaves the previous
+  ones in place, so a list not yet taken survives a core that ran nothing.
+- `restore.take` gives the previous list to the first call and deletes `previous.json`, so two
+  clients cannot both start the terminals again. An empty list is `None`. So is the list
+  once this core has started a terminal: a client that did not restore at once has started
+  over, and a list taken later would bring back what it has already started again.
+- `terminal.start {replay: id}` writes the saved screen of `id` from that list into the new
+  terminal before the program's output, followed by a reset and a new line. Without a saved
+  screen it starts as it would without `replay`. A program that redraws its own history,
+  such as `claude --resume`, is started without it.
 
 ## Building
 
@@ -426,11 +463,6 @@ draws a terminal's screen on the terminal it runs in, and takes no input.
 
 ## Later
 
-- Linux is untried, and CI runs on macOS only. On `ubuntu-latest` a zombie leader
-  still counts as a member of its group, so `terminal.stop` on an exited terminal
-  waits for the 2 s deadline, and `the_program_has_a_controlling_terminal` expects
-  macOS tty names (`ttys…`, not `pts/…`). `cargo test` stopped there, so more may
-  fail after them.
 - `stream` processes for the chat client: `claude -p` with stream-json both
   ways, `--include-partial-messages`, `--permission-prompts host`, `--resume`.
   The core keeps the event log and open permission requests, so a request

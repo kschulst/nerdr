@@ -374,9 +374,9 @@ impl Vt {
 
     pub fn text(&self, lines: Option<u32>) -> String {
         match lines {
-            None => self.format(Some(self.active_selection())),
+            None => self.format(Some(self.active_selection()), false),
             Some(n) => {
-                let text = self.format(None);
+                let text = self.format(None, false);
                 let all: Vec<&str> = text.lines().collect();
                 all[all.len().saturating_sub(n as usize)..].join("\n")
             }
@@ -403,7 +403,14 @@ impl Vt {
         selection
     }
 
-    fn format(&self, selection: Option<GhosttySelection>) -> String {
+    /// History and screen as VT, to be written to a new terminal. Unwrapped, so the lines fit
+    /// whatever width that terminal has. No extras: the palette and modes are the new
+    /// terminal's own.
+    pub fn dump(&self) -> Vec<u8> {
+        self.format(None, true).into_bytes()
+    }
+
+    fn format(&self, selection: Option<GhosttySelection>, vt: bool) -> String {
         let mut formatter: GhosttyFormatter = ptr::null_mut();
         unsafe {
             let r = ghostty_formatter_terminal_new(ptr::null(), &mut formatter, self.term);
@@ -416,6 +423,17 @@ impl Vt {
                 &unwrap as *const bool as *const std::ffi::c_void,
             );
             assert_eq!(r, GHOSTTY_SUCCESS, "formatter unwrap");
+            if vt {
+                let emit: GhosttyFormatterFormat = GHOSTTY_FORMATTER_FORMAT_VT;
+                let extras: GhosttyFormatterExtras = 0;
+                for (option, value) in [
+                    (GHOSTTY_FORMATTER_OPT_EMIT, &emit as *const u32),
+                    (GHOSTTY_FORMATTER_OPT_EXTRAS, &extras as *const u32),
+                ] {
+                    let r = ghostty_formatter_set(formatter, option, value.cast());
+                    assert_eq!(r, GHOSTTY_SUCCESS, "formatter vt");
+                }
+            }
             if let Some(s) = &selection {
                 let r = ghostty_formatter_set(
                     formatter,

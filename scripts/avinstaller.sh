@@ -27,8 +27,10 @@ lenke() {
   merk "$(vis "$1") er en lenke til $(readlink "$1"), og er ikke fjernet."
 }
 
+programmer="nerdr nerdr-core nerdr-tui"
+[ "$(uname -s)" = Linux ] && programmer="$programmer nerdr-app"
 for mappe in ${NERDR_BIN:+"$NERDR_BIN"} "$HOME/opt/bin" "$HOME/bin" "$HOME/.local/bin"; do
-  for program in nerdr nerdr-core; do
+  for program in $programmer; do
     fil=$mappe/$program
     if [ -L "$fil" ]; then
       lenke "$fil"
@@ -43,6 +45,13 @@ if [ -L "$app" ]; then
   lenke "$app"
 elif [ -f "$app/Contents/MacOS/nerdr-app" ]; then
   fjern "$app"
+fi
+
+if [ "$(uname -s)" = Linux ]; then
+  delt=${XDG_DATA_HOME:-$HOME/.local/share}
+  for fil in "$delt/applications/nerdr.desktop" "$delt/icons/hicolor/1024x1024/apps/nerdr.png"; do
+    if [ -f "$fil" ] && [ ! -L "$fil" ]; then fjern "$fil"; fi
+  done
 fi
 
 skill=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/nerdr

@@ -6,7 +6,7 @@ hvem som er ferdig og hvem som jobber, og klikker deg inn i den du vil.
 
 Claude-ene kjører videre når du lukker vinduet, og er der når du åpner det igjen.
 
-<!-- Skjermbilde av appen fra scripts/eksempel.sh -->
+![nerdr med sju Claude-er, der én spør, to er ferdige og én jobber](docs/nerdr-app.png)
 
 ## Installer
 
@@ -87,26 +87,35 @@ Innstillingene i `~/.config/nerdr` og `~/.local/share/nerdr` står igjen, og kan
 
 ## Bygge fra kildekoden
 
-Krever Rust 1.85 eller nyere, og Zig for å bygge Ghostty til `nerdr-core`
-(versjonen står i `core/CLAUDE.md`).
+Krever [rustup](https://rustup.rs), som henter Rust-versjonen i `rust-toolchain.toml`
+selv, og Zig 0.17 for å bygge libghostty-vt til `nerdr-core`. Byggingen sier fra hvis Zig
+er for gammel.
+
+Appen trenger i tillegg disse pakkene på Linux, med Vulkan for å tegne:
+
+- Fedora: `sudo dnf install gcc libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel vulkan-loader mesa-vulkan-drivers`
+- Debian og Ubuntu: `sudo apt install build-essential libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers`
 
 ```
 core/scripts/fetch-ghostty.sh
 cargo build --release
 ```
 
-Legg `nerdr` og `nerdr-core` fra `target/release` i samme mappe i `PATH`, eller
-sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
+Legg `nerdr`, `nerdr-core` og `nerdr-tui` fra `target/release` i samme mappe i
+`PATH`, eller sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
+`nerdr` åpner appen bare på macOS ennå. På Linux bygges den med
+`cargo build --release -p nerdr-app` og startes med `target/release/nerdr-app`.
 
 ## Utvikle
 
-- `cargo run -- --tui` starter TUI-et, og `scripts/app.sh` appen. Testene og
+- `cargo run -p nerdr-tui` starter TUI-et, og `scripts/app.sh` appen. Testene og
   `scripts/tui-test.sh` bygger kjernen i `target/kjerne` når `NERDR_CORE` ikke
   er satt.
 - `scripts/tui-test.sh` kjører nerdr mot en falsk Claude og en isolert kjerne,
   i en egen tmux-server som bare er verten for nerdr. Den trenger tmux.
 - `scripts/eksempel.sh` åpner appen mot en egen kjerne, til skjermbilder, med
-  ett kort for hver tilstand.
+  ekte Claude-er som spør, jobber og er ferdige. `NERDR_EKSEMPEL=~/git` gir
+  stien `~/git/nerdr` i Claude Code, som i `docs/nerdr-app.png`.
 - `scripts/installer-test.sh` kjører installeringen og avinstalleringen mot en
   release i en lokal mappe og et falskt `HOME`.
 - En tag som `v1.0.0` får `.github/workflows/release.yml` til å bygge nerdr og

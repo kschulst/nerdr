@@ -7,19 +7,21 @@ use gpui::{
 use nerdr_core_protocol::input::MouseAction;
 
 use crate::agents;
+use crate::frame;
 use crate::picker;
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 use crate::popup::Look;
 use crate::topbar;
 use crate::element::TerminalElement;
-use crate::theme::{UI_FONT, hsla, mix};
+use crate::theme::{UI_FONT, hsla};
 
 use super::pane::Edge;
 use super::{TerminalView, BORDER, PADDING_TOP, PADDING_SIDE, PADDING_BOTTOM, INSET};
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.link = (window.modifiers().platform && !self.popup_open()).then(|| self.link_at(window.mouse_position())).flatten();
+        self.link = (shortcuts::opens_links(&window.modifiers()) && !self.popup_open()).then(|| self.link_at(window.mouse_position())).flatten();
         if !cx.has_active_drag() {
             self.dragging = None;
             self.drop_target = None;
@@ -75,15 +77,15 @@ impl Render for TerminalView {
                         .flex_col()
                         .flex_none()
                         .w(px(self.list_width))
-                        .child(topbar::render(self, true, cx))
+                        .child(topbar::render(self, true, window, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
                         .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink()))),
                 )
                 .child(cards)
         } else {
-            body.flex_col().child(topbar::render(self, false, cx)).child(cards)
+            body.flex_col().child(topbar::render(self, false, window, cx)).child(cards)
         };
-        div()
+        let root = div()
             .flex()
             .size_full()
             .relative()
@@ -95,8 +97,7 @@ impl Render for TerminalView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, _, cx| {
-                // The list has the keys as long as Cmd is held, as the app switcher in macOS.
-                if !e.modifiers.platform {
+                if !shortcuts::holds_list(&e.modifiers) {
                     v.leave_list();
                 }
                 cx.notify();
@@ -105,11 +106,31 @@ impl Render for TerminalView {
             // The window covers the transparent title bar, so macOS does not see the double
             // click. Here it also reaches the room above the cards, which is no element's.
             .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, window, _| {
-                if e.click_count == 2 && f32::from(e.position.y) < topbar::HEIGHT * v.zoom() {
-                    window.titlebar_double_click();
+                if !v.in_bar(e, window) {
+                    return;
+                }
+                match (e.click_count, topbar::own_frame(window)) {
+                    // macOS does what the double click is set to in System Settings.
+                    (2, false) => window.titlebar_double_click(),
+                    // No desktop sees the click in a frame the window draws, so it maximizes
+                    // here, as a double click on a title bar does in GNOME.
+                    (2, true) => window.zoom_window(),
+                    // The move starts in `on_mouse_move`, see `moving_window`.
+                    (1, true) => v.moving_window = true,
+                    // A frame from the system moves the window itself.
+                    _ => {}
                 }
             }))
-            .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_down(MouseButton::Right, cx.listener(|v, e: &MouseDownEvent, window, _| {
+                if v.in_bar(e, window) && topbar::own_frame(window) && window.window_controls().window_menu {
+                    window.show_window_menu(e.position);
+                }
+            }))
+            .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, window, cx| {
+                if std::mem::take(&mut v.moving_window) && e.pressed_button == Some(MouseButton::Left) {
+                    window.start_window_move();
+                    return;
+                }
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
                     match e.pressed_button {
                         Some(MouseButton::Left) => v.drag_selection(i, e.position),
@@ -125,13 +146,15 @@ impl Render for TerminalView {
                     v.resizing = false;
                     v.splitting = false;
                 } else if v.resizing {
-                    v.list_width = (f32::from(e.position.x) / v.zoom()).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
+                    let x = e.position.x - frame::inset(window).left;
+                    v.list_width = (f32::from(x) / v.zoom()).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
                 } else {
                     v.drag_split(e.position.x);
                 }
                 cx.notify();
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _: &MouseUpEvent, _, cx| {
+                v.moving_window = false;
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
                     v.end_selection(i);
                     cx.notify();
@@ -144,22 +167,33 @@ impl Render for TerminalView {
             .relative()
             .flex_col()
             .child(body)
+            // The bar ends at the list, and the buttons stand above the cards.
+            .when(side, |d| {
+                d.children(
+                    topbar::window_buttons(self, window).map(|b| b.absolute().top_0().right(px(topbar::RIGHT)).h(px(topbar::HEIGHT))),
+                )
+            })
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
             .children(self.task.as_ref().map(|t| crate::task::render_popup(self, t, cx)))
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
             .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
-            .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
+            .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)));
+        frame::render(root, hsla(self.theme.ink(self.panel(), 0.15)), window)
     }
 }
 
 impl TerminalView {
+    fn in_bar(&self, e: &MouseDownEvent, window: &Window) -> bool {
+        f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT * self.zoom()
+    }
+
     fn padded(d: gpui::Div) -> gpui::Div {
         d.flex_1().min_w_0().min_h_0().pt(px(PADDING_TOP)).px(px(PADDING_SIDE)).pb(px(PADDING_BOTTOM))
     }
 
     /// `strong` marks the one you type in.
     fn card(&self, bg: Hsla, strong: bool) -> gpui::Div {
-        let edge = if strong { mix(self.terminal_bg(), self.theme.foreground, 0.42) } else { self.line() };
+        let edge = if strong { self.theme.ink(self.terminal_bg(), 0.42) } else { self.line() };
         div()
             .relative()
             .flex()
@@ -230,7 +264,7 @@ impl TerminalView {
                 v.focus.focus(w);
                 v.leave_list();
                 v.focus_pane(i, w);
-                if e.modifiers.platform && let Some((_, link)) = v.link_at(e.position) {
+                if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
                     cx.open_url(&link.url);
                     return;
                 }
@@ -251,7 +285,7 @@ impl TerminalView {
                 }
             }))
             .on_mouse_move(cx.listener(move |v, e: &MouseMoveEvent, _, cx| {
-                if e.modifiers.platform || v.link.is_some() {
+                if shortcuts::opens_links(&e.modifiers) || v.link.is_some() {
                     cx.notify();
                 }
                 if e.pressed_button.is_none() || v.splitting || v.dragging.is_some() {
@@ -280,8 +314,9 @@ impl TerminalView {
             title_height: gpui::px(z * topbar::TITLE_HEIGHT),
             bg: hsla(pane.background(self.theme)),
             dim: hsla(self.theme.dim()),
-            edge: hsla(mix(self.terminal_bg(), self.theme.foreground, 0.42)),
+            edge: hsla(self.theme.ink(self.terminal_bg(), 0.42)),
             line: hsla(self.line()),
+            shadow: self.theme.shade(0.45),
         };
         let movable = self.panes.len() > 1 && !self.zoomed;
         let view = cx.entity().downgrade();
@@ -315,7 +350,7 @@ impl TerminalView {
         let agent = self.is_agent(&id);
         let dim = hsla(self.theme.dim());
         let bright = hsla(self.theme.foreground);
-        let hover = hsla(mix(self.terminal_bg(), self.theme.foreground, 0.12));
+        let hover = hsla(self.theme.ink(self.terminal_bg(), 0.12));
         let button = |name: &'static str, text: &'static str| {
             div()
                 .id((name, i))
@@ -456,13 +491,13 @@ impl TerminalView {
                     .py(px(6.0))
                     .rounded(px(7.0))
                     .text_color(hsla(self.theme.foreground))
-                    .bg(hsla(mix(self.theme.background, self.theme.foreground, 0.08)))
-                    .hover(|s| s.bg(hsla(mix(self.theme.background, self.theme.foreground, 0.14))))
+                    .bg(hsla(self.theme.ink(self.theme.background, 0.08)))
+                    .hover(|s| s.bg(hsla(self.theme.ink(self.theme.background, 0.14))))
                     .flex()
                     .items_center()
                     .gap(px(8.0))
                     .child("Ny sesjon")
-                    .child(Look::new(self.theme).key("⌘N"))
+                    .child(Look::new(self.theme).key(shortcuts::label(Command::New)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {
@@ -490,6 +525,7 @@ struct Ghost {
     dim: Hsla,
     edge: Hsla,
     line: Hsla,
+    shadow: Hsla,
 }
 
 impl Render for Ghost {
@@ -504,7 +540,7 @@ impl Render for Ghost {
             .border_color(self.edge)
             .bg(Hsla { a: 0.92, ..self.bg })
             .shadow(vec![gpui::BoxShadow {
-                color: Hsla { a: 0.45, ..gpui::black() },
+                color: self.shadow,
                 offset: gpui::point(gpui::px(0.0), gpui::px(10.0)),
                 blur_radius: gpui::px(30.0),
                 spread_radius: gpui::px(0.0),

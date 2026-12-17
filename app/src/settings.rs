@@ -8,6 +8,7 @@ use gpui::{Context, Div, Keystroke, MouseButton, MouseDownEvent, SharedString, T
 
 use crate::popup::{self, Look};
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 use crate::terminal::TerminalView;
 
 const FILE: &str = "innstillinger";
@@ -54,23 +55,33 @@ fn parse(text: &str) -> HashMap<String, String> {
 }
 
 pub fn file() -> Option<PathBuf> {
-    Some(nerdr_kjerne::konfigmappe()?.join(FILE))
+    Some(nerdr_client::dirs::config_dir()?.join(FILE))
 }
 
 /// Copied and not moved, so an older build still finds its own.
 fn copy_old(new: &Path) {
-    let Some(old) = nerdr_kjerne::datamappe().map(|d| d.join(OLD_FILE)) else { return };
+    let Some(old) = nerdr_client::dirs::data_dir().map(|d| d.join(OLD_FILE)) else { return };
     if !new.exists() && old.exists() {
         let _ = std::fs::create_dir_all(new.parent().unwrap_or(new));
         let _ = std::fs::copy(old, new);
     }
 }
 
+/// What `save_settings` writes. A line with another key is kept, so a setting from a newer
+/// build is still there after an older one has saved.
+const KEYS: [&str; 11] = ["theme", "groups", "look", "said", "batches", "folded", "updates", "restore", "skipped", "font", "font_size"];
+
 pub fn save(text: &str) {
     if let Some(file) = file() {
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-        let _ = std::fs::write(file, text);
+        let _ = std::fs::write(file, with_unknown(text, &old));
     }
+}
+
+fn with_unknown(text: &str, old: &str) -> String {
+    let unknown = old.lines().filter(|l| !l.trim().is_empty() && !l.split_once('=').is_some_and(|(k, _)| KEYS.contains(&k.trim())));
+    unknown.fold(text.to_string(), |text, line| text + line + "\n")
 }
 
 /// The installed fonts with every glyph as wide as the next. Loading each one takes a while,
@@ -103,20 +114,23 @@ pub struct Panel {
 enum Row {
     Font,
     Size,
+    Theme,
     Color,
     Replies,
     Groups,
     Batches,
     Updates,
+    Restore,
 }
 
-const ROWS: [Row; 7] = [Row::Font, Row::Size, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates];
+const ROWS: [Row; 9] = [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates, Row::Restore];
 
 /// In the order of `ROWS`, so moving up and down goes from one to the next.
-const SECTIONS: [(&str, &[Row]); 3] = [
+const SECTIONS: [(&str, &[Row]); 4] = [
     ("Skrift", &[Row::Font, Row::Size]),
-    ("Visning", &[Row::Color, Row::Replies, Row::Groups, Row::Batches]),
+    ("Visning", &[Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches]),
     ("Oppdateringer", &[Row::Updates]),
+    ("Oppstart", &[Row::Restore]),
 ];
 
 impl TerminalView {
@@ -176,11 +190,22 @@ impl TerminalView {
                 self.set_font(self.metrics.regular.family.clone(), size, window);
                 self.save_settings();
             }
+            Row::Theme => {
+                let themes = crate::theme::THEMES;
+                let now = themes.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0);
+                let next = themes[(now as i32 + step).rem_euclid(themes.len() as i32) as usize];
+                self.set_theme(next, window, cx);
+                self.save_settings();
+            }
             Row::Color => self.toggle_color(),
             Row::Replies => self.toggle_replies(),
             Row::Groups => self.toggle_groups(),
-            Row::Batches => self.toggle_batches(),
+            Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
+            Row::Restore => {
+                self.restore = !self.restore;
+                self.save_settings();
+            }
         }
     }
 
@@ -189,11 +214,13 @@ impl TerminalView {
         match row {
             Row::Font => self.metrics.regular.family.clone(),
             Row::Size => format!("{}", self.base_size).into(),
+            Row::Theme => SharedString::from(self.theme.label),
             Row::Color => on(self.color),
             Row::Replies => on(self.replies_shown),
             Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
             Row::Batches => on(self.batches),
             Row::Updates => on(self.updates == Some(true)),
+            Row::Restore => on(self.restore),
         }
     }
 }
@@ -202,11 +229,13 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
     match row {
         Row::Font => ("Skrift", None),
         Row::Size => ("Skriftstørrelse", None),
-        Row::Color => ("Farger", Some("⌘G")),
-        Row::Replies => ("Siste melding", Some("⌘I")),
+        Row::Theme => ("Tema", None),
+        Row::Color => ("Farger", Some(shortcuts::label(Command::Color))),
+        Row::Replies => ("Siste melding", Some(shortcuts::label(Command::Replies))),
         Row::Groups => ("Grupper", None),
         Row::Batches => ("Kull", None),
         Row::Updates => ("Se etter oppdateringer", None),
+        Row::Restore => ("Åpne sesjoner igjen etter omstart", None),
     }
 }
 
@@ -300,7 +329,13 @@ fn home_as_tilde(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{parse, with_unknown};
+
+    #[test]
+    fn keeps_the_lines_it_does_not_write() {
+        let old = "look=flat\nrestore=on\nlater=1\n# mine\n";
+        assert_eq!(with_unknown("look=color\n", old), "look=color\nlater=1\n# mine\n");
+    }
 
     #[test]
     fn reads_lines_with_and_without_spaces_and_skips_comments() {

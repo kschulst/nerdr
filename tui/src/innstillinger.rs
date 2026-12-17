@@ -43,7 +43,7 @@ impl Innstillinger {
 }
 
 pub fn sti() -> Option<PathBuf> {
-    nerdr_kjerne::datamappe().map(|d| d.join("innstillinger"))
+    nerdr_client::dirs::data_dir().map(|d| d.join("innstillinger"))
 }
 
 /// Fila som mangler eller ikke kan leses, gir standardverdiene.
