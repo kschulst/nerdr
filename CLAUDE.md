@@ -1,6 +1,6 @@
 # nerdr
 
-TUI og kommandoer for Claude-sesjoner. nerdr kjører ikke Claude selv.
+nerdr er appen, TUI-et og kommandoene for Claude-sesjoner. nerdr kjører ikke Claude selv.
 nerdr-core i `core/` eier terminalene og holder dem i live,
 og nerdr kobler seg til som en klient over en Unix-socket med JSON-RPC.
 tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
@@ -28,24 +28,30 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
 
 ## Begreper
 
-- **Terminal** er det kjernen kjører (`t3`). **Sesjon** er kjernen sin
-  (`Terminal.session`, `s2`), med et navn som kan endres, og **fane** er én
-  terminal i den. nerdr grupperer på id-en og viser navnet. Det finnes ingen
-  splitter.
-- **Claude** er en Claude Code som kjører i en terminal (`register::Claude`), og
-  **samtale** er den Claude Code kaller `sessionId`.
-- **Tilstand** er det Claude melder selv: spør, jobber eller klar.
-- **Agent** er et kort i agentlista: en Claude, en nerdr nettopp har startet,
+I klienten heter de på engelsk det som står i parentes.
+
+- **Terminal** er det kjernen kjører (`Terminal`, `TerminalId`, `t3`). **Sesjon** er
+  kjernen sin (`SessionId`, `Terminal.session`, `s2`), med et navn som kan endres, og
+  **fane** (`Tab`) er én terminal i den. nerdr grupperer på id-en og viser navnet. Det
+  finnes ingen splitter.
+- **Claude** er en Claude Code som kjører i en terminal (`agent::Claude`), og
+  **samtale** (`Conversation`, `ConversationId`) er den Claude Code kaller `sessionId`.
+- **Tilstand** (`ClaudeState`) er det Claude melder selv: spør, jobber eller klar.
+- **Agent** (`Agent`) er et kort i agentlista: en Claude, en nerdr nettopp har startet,
   eller et program som står igjen i en sesjon der Claude-en er borte.
-- **Merke** er det kortet viser, og **gruppe** gir fargen og står i JSON.
-  Det som venter på deg, er en Claude som spør, eller som er ferdig med noe
-  du ikke har sett. Lista er delt i **aktive** og **ledige** (`grupper::Del`).
+- **Merke** (`Badge`) er det kortet viser, og **gruppe** (`Group`) gir fargen og står
+  i JSON. Det som venter på deg, er en Claude som spør, eller som er ferdig med noe
+  du ikke har sett. Lista er delt i **aktive** og **ledige** (`Activity`), og
+  `Section` er delene lista vises i. Claude-er startet av en Claude er et **kull**
+  (`Batch`), og `Pins` holder på plassene kortet og kullet du er i hadde.
 
 ## Før commit
 
 ```
 cargo test && cargo clippy --all-targets && cargo build && scripts/tui-test.sh
 scripts/installer-test.sh    # når installer.sh eller avinstaller.sh er endret
+cargo test -p nerdr-app && cargo clippy -p nerdr-app --all-targets -- -D warnings
+                             # når app/ eller det appen bruker i client/ er endret
 ```
 
 `tui-test.sh` skriver bare ut sjekkene som feiler, med skjermen til nerdr. Den

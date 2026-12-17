@@ -31,7 +31,7 @@ Kortet nederst i lista sier fra om en ny release og om en kjerne fra en annen ve
 uten å installere eller bytte noe.
 
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
-`cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`.
+`cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`. CI kjører begge.
 
 ## Taster
 
@@ -91,6 +91,7 @@ bundelen.
 - `diff.rs`: jetdiff i stedet for terminalen, i fargene til appen. jetdiff hentes fra branchen
   `nerdr` i forken `nicolayro/jetdiff`, med Rust 1.99.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
+  Lista, tilstandene og søket kommer fra `nerdr-client` (`Roster`, `list`, `search`).
 - `shell_env.rs`: miljøet fra login-skallet.
 - `terminal.rs`: `TerminalView`, som holder panene, lista og tilkoblingen. Resten av
   metodene ligger i `terminal/`:
@@ -109,7 +110,7 @@ bundelen.
 - `settings.rs`: innstillinger (Cmd+,) og fila de lagres i.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
 - `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `nerdr_client::search`, det
-  samme som i TUI-en.
+  samme som i TUI-en og kommandoene.
 - `links.rs`: lenkene på skjermen, både OSC 8 og URL-er i teksten.
 - `keys.rs`: fra GPUI-tastetrykk til `terminal.input`.
 - `theme.rs`: fargene og oppslag av SGR-stiler.

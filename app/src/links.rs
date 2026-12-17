@@ -67,8 +67,7 @@ fn url_end(chars: &[char], start: usize) -> usize {
     while end < chars.len() && !ends_url(chars[end]) {
         end += 1;
     }
-    loop {
-        let Some(&last) = chars[start..end].last() else { break };
+    while let Some(&last) = chars[start..end].last() {
         let unopened = |open: char| chars[start..end].iter().filter(|&&c| c == open).count() < chars[start..end].iter().filter(|&&c| c == last).count();
         let drop = match last {
             '.' | ',' | ';' | ':' | '!' | '?' | '*' => true,
