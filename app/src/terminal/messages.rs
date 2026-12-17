@@ -10,6 +10,7 @@ use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, Role, Te
 use nerdr_client::agent::Unseen;
 use nerdr_client::id::{SessionId, TerminalId};
 use nerdr_client::event::Event;
+use nerdr_client::roster::{Change, Roster};
 use nerdr_client::link::Message;
 use nerdr_client::list::cards;
 use nerdr_client::terminal::mark_seen;
@@ -28,6 +29,9 @@ impl TerminalView {
                 Message::Reply { id, result } => match (self.core.take(id), result) {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
                         Ok(t) => {
+                            let claude_code = &self.claude_code;
+                            self.roster.insert(&t, &|pid| claude_code.registered(pid));
+                            self.rebuild_cards(window, cx);
                             let id = TerminalId::from(t.id);
                             if let Some(from) = self.editor_from.take() {
                                 self.editor = Some((id.clone(), from));
@@ -49,39 +53,20 @@ impl TerminalView {
                         let focused = i == self.focused && window.is_window_active();
                         self.send_to(i, vec![InputEvent::Focus { focused }]);
                     }
-                    (Some(Pending::List), reply) => {
+                    (Some(Pending::List | Pending::Subscribe), reply) => {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
-                            let current = self.current().cloned();
                             let claude_code = &self.claude_code;
                             self.roster.replace(&list, &|pid| claude_code.registered(pid));
-                            for t in self.roster.terminals().iter().filter(|t| t.exit().is_some() && t.labels.by_nerdr) {
-                                self.core.call::<TerminalStop>(IdParams { id: t.id.to_string() }, None);
-                            }
-                            self.terminals =
-                                cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
-                            let ids: HashSet<&TerminalId> = self.terminals.iter().flat_map(|c| std::iter::once(&c.id).chain(c.tabs.iter().map(|s| &s.id))).collect();
-                            self.diffs.retain(|id, _| ids.contains(id));
-                            self.diff_shown.retain(|id| ids.contains(id));
-                            self.send_queued_comments();
-                            self.show_asked_diffs(window, cx);
-                            self.read_replies();
-                            self.fit_space(window);
+                            let finished: Vec<TerminalId> = self.roster.terminals().iter().map(|t| t.id.clone()).collect();
+                            finished.iter().for_each(|id| self.stop_if_finished(id));
+                            self.rebuild_cards(window, cx);
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
-                        } else if self.replace_on_next_list || self.choosing {
+                        } else if self.choosing {
                             let new = std::mem::take(&mut self.choosing);
-                            self.replace_on_next_list = false;
-                            match self.terminals.first() {
-                                Some(t) => self.switch_to(t.id.clone(), window),
-                                None if new => {
-                                    let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
-                                    self.start_shell(cwd, None, window, cx);
-                                }
-                                // The empty area offers a new session.
-                                None => window.set_window_title("nerdr"),
-                            }
+                            self.pick_first(new, window, cx);
                         }
                     }
                     (Some(Pending::Scrollback(id)), reply) => {
@@ -99,7 +84,7 @@ impl TerminalView {
                         let what = match p {
                             Pending::Start => "startet terminalen",
                             Pending::Attach => "koblet til terminalen",
-                            Pending::List => "hentet terminalene",
+                            Pending::List | Pending::Subscribe => "hentet terminalene",
                             Pending::Scrollback(_) => unreachable!("matched above"),
                         };
                         self.error = Some(format!("Fikk ikke {what}: {e}"));
@@ -112,25 +97,47 @@ impl TerminalView {
                 Message::Closed(why) => self.error = Some(why),
             }
         }
+        if self.cards_stale {
+            self.rebuild_cards(window, cx);
+        }
         cx.notify();
     }
 
     pub(super) fn notification(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
-        let changes_list = match &event {
-            Event::Screen(_) | Event::Bell(_) | Event::Size { .. } => false,
-            Event::Other { method, .. } => method.starts_with("events."),
-            _ => true,
-        };
-        if changes_list {
+        if needs_list(&self.roster, &event) {
             self.refresh_list();
         }
-        let (Event::Screen(_) | Event::Title { .. } | Event::Exited { .. } | Event::Removed(_)) = &event else { return };
+        // The pane that goes away finds its session through the cards, so they have to
+        // reflect the events before this one first.
+        if self.cards_stale && matches!(event, Event::Exited { .. } | Event::Removed(_)) {
+            self.rebuild_cards(window, cx);
+        }
+        let claude_code = &self.claude_code;
+        let change = self.roster.apply(&event, &|pid| claude_code.registered(pid));
+        if let Change::Terminal(id) = &change {
+            self.stop_if_finished(id);
+        }
+        let pick = self.pane_event(event, window, cx);
+        if pick {
+            self.rebuild_cards(window, cx);
+            self.pick_first(false, window, cx);
+        } else if change != Change::Nothing {
+            // Built once after the batch, since a flood of events would repeat the reads.
+            self.cards_stale = true;
+        }
+    }
+
+    /// The panes follow the events that concern them. True when the last pane is gone with
+    /// nothing in its session to go to, so the first card should take its place once the
+    /// cards have been rebuilt.
+    fn pane_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (Event::Screen(_) | Event::Title { .. } | Event::Exited { .. } | Event::Removed(_)) = &event else { return false };
         let id = match &event {
             Event::Screen(update) => TerminalId::from(update.id.as_str()),
             Event::Title { id, .. } | Event::Exited { id, .. } | Event::Removed(id) => id.clone(),
-            _ => return,
+            _ => return false,
         };
-        let Some(i) = self.pane_of(&id) else { return };
+        let Some(i) = self.pane_of(&id) else { return false };
         match event {
             Event::Screen(update) => {
                 let top = self.panes[i].screen.top;
@@ -156,22 +163,58 @@ impl TerminalView {
                 } else if i < self.focused || self.focused >= self.panes.len() {
                     self.focused = self.focused.saturating_sub(1);
                 }
+                cx.notify();
                 if self.panes.is_empty() {
                     match self.next_in_session(&gone.id) {
                         Some(id) => self.switch_to(id, window),
-                        None => self.replace_on_next_list = true,
+                        None => return true,
                     }
                 } else {
                     self.focus_pane(self.focused, window);
                 }
-                self.refresh_list();
-                cx.notify();
             }
             _ => {}
         }
+        false
     }
 
-    /// Many events can come at once, so at most one list is asked for at a time.
+    /// The cards are built from the roster, so this is all an event or a changed setting needs.
+    pub(super) fn rebuild_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cards_stale = false;
+        let current = self.current().cloned();
+        self.terminals =
+            cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
+        let ids: HashSet<&TerminalId> = self.terminals.iter().flat_map(|c| std::iter::once(&c.id).chain(c.tabs.iter().map(|s| &s.id))).collect();
+        self.diffs.retain(|id, _| ids.contains(id));
+        self.diff_shown.retain(|id| ids.contains(id));
+        self.send_queued_comments();
+        self.show_asked_diffs(window, cx);
+        self.read_replies();
+        self.fit_space(window);
+    }
+
+    /// The core keeps a terminal that exited until it is stopped, and nerdr started this one.
+    fn stop_if_finished(&mut self, id: &TerminalId) {
+        if self.roster.get(id).is_some_and(|t| t.exit().is_some() && t.labels.by_nerdr) {
+            self.core.call::<TerminalStop>(IdParams { id: id.to_string() }, None);
+        }
+    }
+
+    /// To the top card, and a new shell when the core is empty and `new` says to make one.
+    fn pick_first(&mut self, new: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match self.terminals.first() {
+            Some(t) => self.switch_to(t.id.clone(), window),
+            None if new => {
+                let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
+                self.start_shell(cwd, None, window, cx);
+            }
+            // The empty area offers a new session.
+            None => window.set_window_title("nerdr"),
+        }
+    }
+
+    /// A fallback for when the roster may be out of step with the core. Many events can come
+    /// at once, so at most one list is asked for at a time.
     pub(super) fn refresh_list(&mut self) {
         if self.listing {
             self.list_stale = true;
@@ -419,5 +462,82 @@ impl TerminalView {
                 window.set_window_title(if title.is_empty() { "nerdr" } else { title });
             }
         }
+    }
+}
+
+/// An event the roster cannot follow: a kind of event it does not know, or one about a
+/// terminal it does not have.
+pub(super) fn needs_list(roster: &Roster, event: &Event) -> bool {
+    match event {
+        Event::Other { method, .. } => method.starts_with("events."),
+        Event::Exited { id, .. }
+        | Event::Title { id, .. }
+        | Event::Cwd { id, .. }
+        | Event::Foreground { id, .. }
+        | Event::Status { id, .. }
+        | Event::Labels { id, .. }
+        | Event::Size { id, .. } => roster.get(id).is_none(),
+        Event::Started(_) | Event::Removed(_) | Event::Session { .. } | Event::SessionRemoved(_) | Event::Screen(_) | Event::Bell(_) => false,
+    }
+}
+
+/// A Claude nerdr started stays «starting» until it reports a status or a minute has gone,
+/// and the second is not an event, so the cards need a rebuild when the time is up.
+pub(crate) fn starting_is_over(roster: &Roster, cards: &[nerdr_client::list::Card], now: Timestamp) -> bool {
+    cards.iter().any(|c| c.badge == Some(nerdr_client::agent::Badge::Starting) && roster.get(&c.id).is_some_and(|t| !t.is_starting(now)))
+}
+
+#[cfg(test)]
+mod tests {
+    use nerdr_client::agent::Badge;
+    use nerdr_core_protocol::terminal::ListResult;
+    use serde_json::json;
+
+    use super::*;
+
+    fn list(started: u64) -> ListResult {
+        serde_json::from_value(json!({
+            "terminals": [{ "id": "t1", "session": "s1", "command": ["claude"], "cwd": "/a", "pid": 5, "cols": 80, "rows": 24,
+                            "labels": { "nerdr.startet": "1", "nerdr.claude": "1" }, "started": started }],
+            "sessions": [{ "id": "s1", "name": "a" }],
+        }))
+        .unwrap()
+    }
+
+    fn roster(started: u64) -> Roster {
+        let mut roster = Roster::default();
+        roster.replace(&list(started), &|_: u32| None);
+        roster
+    }
+
+    #[test]
+    fn an_event_on_a_known_terminal_needs_no_list() {
+        let roster = roster(1);
+        let id = TerminalId::from("t1");
+        assert!(!needs_list(&roster, &Event::Title { id: id.clone(), title: "x".into() }));
+        assert!(!needs_list(&roster, &Event::Size { id, cols: 1, rows: 1 }));
+        assert!(!needs_list(&roster, &Event::Removed(TerminalId::from("t9"))));
+    }
+
+    #[test]
+    fn an_event_on_an_unknown_terminal_or_of_an_unknown_kind_needs_a_list() {
+        let roster = roster(1);
+        assert!(needs_list(&roster, &Event::Title { id: TerminalId::from("t9"), title: "x".into() }));
+        let other = |method: &str| Event::Other { method: method.into(), params: json!({}) };
+        assert!(needs_list(&roster, &other("events.new_thing")));
+        assert!(!needs_list(&roster, &other("something.else")));
+    }
+
+    #[test]
+    fn starting_is_over_when_the_minute_is_up_and_not_before() {
+        let now = Timestamp::now();
+        let roster = roster(now.millis());
+        let at = |now| cards(roster.terminals(), |_| None, None, false, Unseen::AsUnread, &mut Default::default(), now);
+        let early = at(now);
+        assert_eq!(early[0].badge, Some(Badge::Starting));
+        assert!(!starting_is_over(&roster, &early, now));
+        let later = Timestamp::from_millis(now.millis() + 61_000);
+        assert!(starting_is_over(&roster, &early, later));
+        assert!(!starting_is_over(&roster, &at(later), later));
     }
 }

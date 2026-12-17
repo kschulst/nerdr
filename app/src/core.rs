@@ -13,6 +13,8 @@ pub enum Pending {
     Start,
     Attach,
     List,
+    /// The list at the moment the subscription starts.
+    Subscribe,
     /// History rows for the terminal with this id.
     Scrollback(TerminalId),
 }

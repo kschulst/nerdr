@@ -749,7 +749,7 @@ mod tests {
     use nerdr_client::time::Timestamp;
 
     /// The fixture of the commands' fasit, as the list sees it. `$ROT` is a folder of its own.
-    fn fixture(name: &str, current: Option<&str>) -> (std::path::PathBuf, Vec<Terminal>, Vec<Card>) {
+    fn core_list(name: &str) -> (std::path::PathBuf, nerdr_core_protocol::terminal::ListResult) {
         let root = std::env::temp_dir().join(format!("nerdr-app-fasit-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../fasit/fixture.json"))
@@ -765,6 +765,11 @@ mod tests {
         for t in list.terminals.iter_mut().filter(|t| t.started == 0) {
             t.started = Timestamp::now().millis();
         }
+        (root, list)
+    }
+
+    fn fixture(name: &str, current: Option<&str>) -> (std::path::PathBuf, Vec<Terminal>, Vec<Card>) {
+        let (root, list) = core_list(name);
         let mut roster = Roster::default();
         roster.replace(&list, &|_: u32| None);
         let terminals = roster.terminals().to_vec();
@@ -827,6 +832,28 @@ mod tests {
         }
         let fasit = std::fs::read_to_string(path).unwrap_or_default();
         assert!(out == fasit, "app-liste.txt differs. If intended: NERDR_FASIT=skriv cargo test -p nerdr-app.\nGot:\n{out}\nFasit:\n{fasit}");
+    }
+
+    #[test]
+    fn cards_from_the_events_are_the_same_as_cards_from_the_list() {
+        use nerdr_client::event::Event;
+        let (root, list) = core_list("events");
+        let now = Timestamp::now();
+        let build = |roster: &Roster| cards(roster.terminals(), |t| Repo::read(&t.folder), None, true, Unseen::AsUnread, &mut Pins::default(), now);
+        let registry = |_: u32| None;
+        let mut replaced = Roster::default();
+        replaced.replace(&list, &registry);
+        let from_list = build(&replaced);
+        let mut roster = Roster::default();
+        for s in &list.sessions {
+            roster.apply(&Event::Session { id: s.id.as_str().into(), name: s.name.clone() }, &registry);
+        }
+        for t in &list.terminals {
+            roster.apply(&Event::Started(Box::new(t.clone())), &registry);
+        }
+        let from_events = build(&roster);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(format!("{from_events:?}"), format!("{from_list:?}"));
     }
 
     #[test]

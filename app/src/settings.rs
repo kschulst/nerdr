@@ -188,7 +188,7 @@ impl TerminalView {
             Row::Color => self.toggle_color(),
             Row::Replies => self.toggle_replies(),
             Row::Groups => self.toggle_groups(),
-            Row::Batches => self.toggle_batches(),
+            Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
         }
     }

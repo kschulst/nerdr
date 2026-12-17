@@ -92,7 +92,7 @@ pub struct TerminalView {
     stopping: HashSet<TerminalId>,
     listing: bool,
     list_stale: bool,
-    replace_on_next_list: bool,
+    cards_stale: bool,
     /// Started without a terminal: the first list picks the top card, and only an
     /// empty core gets a new shell, so every start does not leave one behind.
     choosing: bool,
@@ -177,7 +177,7 @@ impl TerminalView {
     ) -> TerminalView {
         let theme = crate::theme::named(saved.get("theme"));
         core.call::<DisplaySet>(display(theme, &metrics, window), None);
-        core.call::<EventsSubscribe>(Empty {}, None);
+        core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
 
         let mut view = TerminalView {
             core,
@@ -200,7 +200,7 @@ impl TerminalView {
             stopping: HashSet::new(),
             listing: false,
             list_stale: false,
-            replace_on_next_list: false,
+            cards_stale: false,
             choosing: false,
             error: None,
             marked: None,
@@ -242,9 +242,15 @@ impl TerminalView {
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
-            _tick: cx.spawn(async move |this, cx| loop {
+            _tick: cx.spawn_in(window, async move |this, cx| loop {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                let alive = this.update_in(cx, |view, window, cx| {
+                    if messages::starting_is_over(&view.roster, &view.terminals, nerdr_client::time::Timestamp::now()) {
+                        view.rebuild_cards(window, cx);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
                     break;
                 }
             }),
@@ -271,7 +277,6 @@ impl TerminalView {
             }),
         };
         crate::update::start(&mut view, cx);
-        view.refresh_list();
         match target {
             Target::Existing(id) => view.show(vec![id.clone()], &id, window),
             Target::New => view.choosing = true,
@@ -587,10 +592,10 @@ impl TerminalView {
         self.save_settings();
     }
 
-    pub fn toggle_batches(&mut self) {
+    pub fn toggle_batches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.batches = !self.batches;
         self.save_settings();
-        self.refresh_list();
+        self.rebuild_cards(window, cx);
     }
 
     pub fn toggle_batch(&mut self, id: &TerminalId) {
