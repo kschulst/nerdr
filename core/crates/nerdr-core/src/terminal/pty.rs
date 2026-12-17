@@ -50,7 +50,7 @@ pub fn spawn(spec: &Spec) -> io::Result<Spawned> {
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut size,
+            &raw mut size,
         )
     };
     if r != 0 {
