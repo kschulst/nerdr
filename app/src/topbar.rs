@@ -1,11 +1,13 @@
 //! The bar along the top of the window: the traffic lights, the buttons for the list, a
 //! new session and the grouping of the cards, the name, and the title of the terminal you are in.
+//! On Linux it is the window's title bar too, with the buttons for the window.
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use gpui::{
-    AssetSource, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div, prelude::*, svg,
+    AssetSource, Context, Decorations, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
+    prelude::*, svg,
 };
 
 use crate::scale::px;
@@ -16,7 +18,8 @@ use crate::theme::{Theme, UI_FONT, hsla, mix};
 pub const HEIGHT: f32 = 38.0;
 pub const TITLE_HEIGHT: f32 = 30.0;
 /// Clears the traffic lights at `traffic_light_position` in main.rs.
-const LEFT: f32 = 82.0;
+const LEFT: f32 = if cfg!(target_os = "macos") { 82.0 } else { 12.0 };
+pub const RIGHT: f32 = 12.0;
 
 /// The icons are built into the binary, so the app needs no files beside it.
 pub struct Icons;
@@ -31,6 +34,10 @@ impl AssetSource for Icons {
             "panes-all.svg" => include_bytes!("../icons/panes-all.svg"),
             "panes-one.svg" => include_bytes!("../icons/panes-one.svg"),
             "search.svg" => include_bytes!("../icons/search.svg"),
+            "window-minimize.svg" => include_bytes!("../icons/window-minimize.svg"),
+            "window-maximize.svg" => include_bytes!("../icons/window-maximize.svg"),
+            "window-restore.svg" => include_bytes!("../icons/window-restore.svg"),
+            "window-close.svg" => include_bytes!("../icons/window-close.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -64,16 +71,10 @@ fn title_text(text: &str) -> Div {
     div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text.to_string())
 }
 
-pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalView>) -> Div {
+pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
-    let panel = view.panel();
     let dim = hsla(theme.subdued());
-    let look = Button {
-        icon: hsla(mix(theme.foreground, theme.background, 0.4)),
-        bright: hsla(theme.foreground),
-        hover: hsla(mix(panel, theme.foreground, 0.08)),
-        pressed: hsla(mix(panel, theme.foreground, 0.14)),
-    };
+    let look = Button::look(view);
     let toggle = look
         .button("list", if view.list_hidden { "list-hidden.svg" } else { "list-shown.svg" })
         .on_mouse_down(
@@ -110,7 +111,7 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
         .items_center()
         .h(px(HEIGHT))
         .pl(px(LEFT))
-        .pr(px(12.0))
+        .pr(px(RIGHT))
         .gap(px(4.0))
         .font_family(UI_FONT)
         .text_size(px(12.5))
@@ -133,7 +134,41 @@ pub fn render(view: &TerminalView, over_list: bool, cx: &mut Context<TerminalVie
                     .child(title_text(view.title())),
             )
             .children(build_tag(view))
+            .children(window_buttons(view, window))
         })
+}
+
+/// The window draws its own frame, so the bar is the title bar.
+pub fn own_frame(window: &Window) -> bool {
+    matches!(window.window_decorations(), Decorations::Client { .. })
+}
+
+/// The ones GNOME puts in the frame of a window.
+pub fn window_buttons(view: &TerminalView, window: &Window) -> Option<Div> {
+    if !own_frame(window) {
+        return None;
+    }
+    let controls = window.window_controls();
+    let look = Button::look(view);
+    let minimize = controls
+        .minimize
+        .then(|| look.button("minimize", "window-minimize.svg").on_click(|_, window, _| window.minimize_window()));
+    let maximize = controls.maximize.then(|| {
+        let icon = if window.is_maximized() { "window-restore.svg" } else { "window-maximize.svg" };
+        look.button("maximize", icon).on_click(|_, window, _| window.zoom_window())
+    });
+    let close = look.button("close", "window-close.svg").on_click(|_, window, _| window.remove_window());
+    let buttons = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.0))
+        // A press in the bar moves the window, and one here must stay a click.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(minimize)
+        .children(maximize)
+        .child(close);
+    Some(buttons)
 }
 
 #[derive(Clone, Copy)]
@@ -145,6 +180,17 @@ struct Button {
 }
 
 impl Button {
+    fn look(view: &TerminalView) -> Button {
+        let theme = view.theme;
+        let panel = view.panel();
+        Button {
+            icon: hsla(mix(theme.foreground, theme.background, 0.4)),
+            bright: hsla(theme.foreground),
+            hover: hsla(mix(panel, theme.foreground, 0.08)),
+            pressed: hsla(mix(panel, theme.foreground, 0.14)),
+        }
+    }
+
     fn button(self, id: &'static str, icon: &'static str) -> Stateful<Div> {
         div()
             .id(id)

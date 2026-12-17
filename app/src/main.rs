@@ -24,7 +24,7 @@ use std::borrow::Cow;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, Application, Bounds, Focusable, KeyBinding, Menu, MenuItem, SharedString, TitlebarOptions,
-    WindowBounds, WindowOptions, actions, point, px, size,
+    WindowBounds, WindowDecorations, WindowOptions, actions, point, px, size,
 };
 use nerdr_kjerne::kobling::Melding;
 
@@ -76,6 +76,14 @@ fn main() {
         }
         diff::setup(settings::Saved::load().font_size(), cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
+        // Without a Dock to open the next window, a process with none left is lost.
+        #[cfg(not(target_os = "macos"))]
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
         if !open_window(cx, target, Some(link)) {
@@ -104,6 +112,8 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.0), px(12.0))),
         }),
+        // GNOME gives no frame on Wayland, and GPUI says there is one when not asked for this.
+        window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
         ..WindowOptions::default()
     };
     let mut setup = Some((link, target));
