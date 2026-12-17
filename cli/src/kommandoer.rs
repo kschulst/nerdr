@@ -13,7 +13,7 @@ use nerdr_client::agent::{Badge, Claude, ClaudeState, Group, Unseen};
 use nerdr_client::claude_code::{ClaudeCode, Conversation};
 use nerdr_client::id::{ConversationId, TerminalId};
 use nerdr_client::launch::{self, Launch};
-use nerdr_client::link::{self, IfDown};
+use nerdr_client::link::{self, ConnectError, IfDown};
 use nerdr_client::list::{self, Card, Entry, Layout, Pins, Section};
 use nerdr_client::repo::Repo;
 use nerdr_client::roster::Roster;
@@ -237,7 +237,16 @@ pub(crate) fn kjernefeil(feil: nerdr_core_protocol::Error) -> io::Error {
 
 /// `None` når ingen kjerne lytter og `IfDown::Leave`.
 pub(crate) fn koble(hvis_nede: IfDown) -> io::Result<Option<Connection>> {
-    Ok(link::connect_blocking(hvis_nede)?.map(|(c, _)| c))
+    Ok(link::connect_blocking(hvis_nede).map_err(norsk_tilkoblingsfeil)?.map(|(c, _)| c))
+}
+
+pub(crate) fn norsk_tilkoblingsfeil(feil: ConnectError) -> io::Error {
+    match feil {
+        ConnectError::CoreNotRunnable { binary, source } => {
+            io::Error::new(source.kind(), format!("Fant ikke eller kunne ikke starte {}: {source}", binary.display()))
+        }
+        annen => annen.into(),
+    }
 }
 
 pub(crate) fn roster_fra(c: &mut Connection, claude_code: &ClaudeCode) -> io::Result<Roster> {
@@ -347,6 +356,21 @@ fn gruppe(g: Group) -> &'static str {
 #[cfg(test)]
 mod tester {
     use super::*;
+
+    #[test]
+    fn kjernen_som_ikke_kan_startes_gir_norsk_tekst() {
+        let feil = ConnectError::CoreNotRunnable {
+            binary: "/finnes/ikke".into(),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        };
+        let tekst = norsk_tilkoblingsfeil(feil).to_string();
+        assert!(tekst.starts_with("Fant ikke eller kunne ikke starte /finnes/ikke: "), "{tekst}");
+    }
+
+    #[test]
+    fn andre_tilkoblingsfeil_beholder_teksten() {
+        assert_eq!(norsk_tilkoblingsfeil(ConnectError::CoreFailed("noe feilet".into())).to_string(), "noe feilet");
+    }
 
     fn nøkler(v: &Value) -> Vec<&str> {
         let mut nøkler: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

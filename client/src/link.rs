@@ -23,6 +23,54 @@ const BINARY_NAME: &str = "nerdr-core";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CallId(u64);
 
+impl CallId {
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// Why `connect` failed. The views write the text, so the user gets it in Norwegian.
+#[derive(Debug)]
+pub enum ConnectError {
+    /// The core binary could not be run.
+    CoreNotRunnable { binary: PathBuf, source: io::Error },
+    /// The core ran and failed to start listening. Its own message.
+    CoreFailed(String),
+    Io(io::Error),
+}
+
+impl std::fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConnectError::CoreNotRunnable { binary, source } => {
+                write!(f, "Could not find or start {}: {source}", binary.display())
+            }
+            ConnectError::CoreFailed(message) => f.write_str(message),
+            ConnectError::Io(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ConnectError {}
+
+impl From<io::Error> for ConnectError {
+    fn from(e: io::Error) -> Self {
+        ConnectError::Io(e)
+    }
+}
+
+impl From<ConnectError> for io::Error {
+    fn from(e: ConnectError) -> Self {
+        match e {
+            ConnectError::CoreNotRunnable { ref source, .. } => io::Error::new(source.kind(), e.to_string()),
+            ConnectError::CoreFailed(message) => io::Error::other(message),
+            ConnectError::Io(e) => e,
+        }
+    }
+}
+
+type ConnectResult<T> = Result<T, ConnectError>;
+
 #[derive(Debug)]
 pub enum Message {
     Reply {
@@ -87,25 +135,25 @@ impl Link {
 }
 
 /// Connects to the core at `socket_path()`, and starts it first if it is not listening.
-pub fn connect() -> io::Result<(Link, Receiver<Message>)> {
+pub fn connect() -> ConnectResult<(Link, Receiver<Message>)> {
     let socket = paths::socket_path().map_err(io::Error::other)?;
     connect_with(&socket, &binary(), false)
 }
 
 /// `socket_in_env` sets `NERDR_CORE_SOCKET` on a core that is started, so it
 /// listens where `socket` points. `connect` lets the core find the path itself.
-pub fn connect_with(socket: &Path, binary: &Path, socket_in_env: bool) -> io::Result<(Link, Receiver<Message>)> {
+pub fn connect_with(socket: &Path, binary: &Path, socket_in_env: bool) -> ConnectResult<(Link, Receiver<Message>)> {
     connect_or_start(socket, binary, socket_in_env, IfDown::Start, open)?
-        .ok_or_else(|| io::Error::other("the core did not start"))
+        .ok_or_else(|| io::Error::other("the core did not start").into())
 }
 
 /// For the commands, which make a few calls after each other and do not need the
 /// reader thread. With `IfDown::Leave` the answer is `Ok(None)` when no core listens.
-pub fn connect_blocking(if_down: IfDown) -> io::Result<Option<(Connection, Option<VersionMismatch>)>> {
+pub fn connect_blocking(if_down: IfDown) -> ConnectResult<Option<(Connection, Option<VersionMismatch>)>> {
     connect_blocking_with(&binary(), if_down)
 }
 
-pub fn connect_blocking_with(binary: &Path, if_down: IfDown) -> io::Result<Option<(Connection, Option<VersionMismatch>)>> {
+pub fn connect_blocking_with(binary: &Path, if_down: IfDown) -> ConnectResult<Option<(Connection, Option<VersionMismatch>)>> {
     let socket = paths::socket_path().map_err(io::Error::other)?;
     connect_or_start(&socket, binary, false, if_down, |socket| hello(socket).map(|(_, c, m)| (c, m)))
 }
@@ -122,16 +170,16 @@ fn connect_or_start<T>(
     socket_in_env: bool,
     if_down: IfDown,
     connect: impl Fn(&Path) -> io::Result<T>,
-) -> io::Result<Option<T>> {
+) -> ConnectResult<Option<T>> {
     match connect(socket) {
         Err(e) if not_listening(&e) => {}
-        other => return other.map(Some),
+        other => return Ok(other.map(Some)?),
     }
     if if_down == IfDown::Leave {
         return Ok(None);
     }
     start_core(binary, socket_in_env.then_some(socket))?;
-    connect(socket).map(Some)
+    Ok(connect(socket).map(Some)?)
 }
 
 fn not_listening(e: &io::Error) -> bool {
@@ -140,21 +188,21 @@ fn not_listening(e: &io::Error) -> bool {
 
 /// The rules for starting the core (setsid, `/`, the error before the log) live
 /// only in the core, so `ls` makes it do that, and we show what it writes if it fails.
-fn start_core(binary: &Path, socket: Option<&Path>) -> io::Result<()> {
+fn start_core(binary: &Path, socket: Option<&Path>) -> ConnectResult<()> {
     let mut command = Command::new(binary);
     command.args(["ls", "--json"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if let Some(socket) = socket {
         command.env("NERDR_CORE_SOCKET", socket);
     }
-    let output = command.output().map_err(|e| {
-        io::Error::new(e.kind(), format!("Could not find or start {}: {e}", binary.display()))
-    })?;
+    let output = command
+        .output()
+        .map_err(|source| ConnectError::CoreNotRunnable { binary: binary.to_path_buf(), source })?;
     if output.status.success() {
         return Ok(());
     }
     let message = String::from_utf8_lossy(&output.stderr);
     let message = message.trim();
-    Err(io::Error::other(if message.is_empty() {
+    Err(ConnectError::CoreFailed(if message.is_empty() {
         format!("{} exited with {}", binary.display(), output.status)
     } else {
         message.to_string()

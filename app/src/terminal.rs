@@ -303,9 +303,8 @@ impl TerminalView {
         .detach();
     }
 
-    fn start_shell(&mut self, cwd: String, session: Option<String>, window: &Window, cx: &mut Context<Self>) {
-        // `launch::shell` always has a session, and a new session has none.
-        let params = StartParams { session, ..launch::shell(std::path::Path::new(&cwd), &SessionId::from("")) };
+    fn start_shell(&mut self, cwd: String, session: Option<SessionId>, window: &Window, cx: &mut Context<Self>) {
+        let params = launch::shell(std::path::Path::new(&cwd), session.as_ref());
         self.start(params, window, cx);
     }
 
@@ -512,7 +511,7 @@ impl TerminalView {
             None => (std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into()), None),
         };
         self.start_beside = true;
-        self.start_shell(folder, session.map(|s| s.to_string()), window, cx);
+        self.start_shell(folder, session, window, cx);
     }
 
     /// To the pane that way, and from the one furthest left into the list. Into the list takes

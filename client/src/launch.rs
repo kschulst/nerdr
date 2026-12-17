@@ -99,13 +99,13 @@ pub fn claude(folder: &Path, launch: Launch) -> StartParams {
     }
 }
 
-/// A shell in a session that exists.
-pub fn shell(folder: &Path, session: &SessionId) -> StartParams {
+/// A shell in `session`, or in a new session when there is none.
+pub fn shell(folder: &Path, session: Option<&SessionId>) -> StartParams {
     StartParams {
         command: vec![users_shell(), "-l".into()],
         cwd: folder.display().to_string(),
         labels: Labels::for_shell_start(),
-        session: Some(session.to_string()),
+        session: session.map(ToString::to_string),
         env: Some(own_env()),
         ..StartParams::default()
     }
@@ -160,8 +160,9 @@ mod tests {
         let named = claude(Path::new("/h/nerdr"), Launch { name: Some("ticket 11"), ..Launch::default() });
         assert_eq!(named.session_name.as_deref(), Some("ticket 11"));
 
-        let s = shell(Path::new("/h/nerdr"), &SessionId::from("s2"));
+        let s = shell(Path::new("/h/nerdr"), Some(&SessionId::from("s2")));
         assert_eq!((s.session.as_deref(), s.session_name.as_deref()), (Some("s2"), None));
+        assert_eq!(shell(Path::new("/h/nerdr"), None).session, None);
         assert_eq!(s.labels, Labels::for_shell_start());
     }
 

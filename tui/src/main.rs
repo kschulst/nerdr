@@ -31,7 +31,7 @@ use kopimodus::Kopimodus;
 use markering::Markering;
 use nerdr_client::claude_code::ClaudeCode;
 use nerdr_client::id::TerminalId;
-use nerdr_client::link::{self, Link};
+use nerdr_client::link::{self, ConnectError, Link};
 use nerdr_client::search::Found;
 use nerdr_core_protocol::screen::Screen;
 use omverden::{Kjerne, Melding};
@@ -131,12 +131,12 @@ fn kjør() -> io::Result<()> {
     let (link, meldinger) = link::connect().map_err(norsk_feil)?;
     let versjonsbeskjed = versjonsbeskjed(&link);
     let claude_code = ClaudeCode::from_env();
-    let (kjerne, oversetter) = Kjerne::ny(link, claude_code);
+    let kjerne = Kjerne::ny(link, claude_code);
     let (tx, rx) = mpsc::channel();
     let kjerne_tx = tx.clone();
     thread::spawn(move || {
         while let Ok(melding) = meldinger.recv() {
-            if kjerne_tx.send(Hendelse::Kjerne(oversetter.melding(melding))).is_err() {
+            if kjerne_tx.send(Hendelse::Kjerne(omverden::melding(melding))).is_err() {
                 break;
             }
         }
@@ -175,11 +175,12 @@ fn versjonsbeskjed(link: &Link) -> Option<String> {
     Some(format!("Kjernen er {}, og nerdr har {}. Kjør nerdr oppgrader.", v.core, v.bundled))
 }
 
-/// Feilene fra klienten er på engelsk, og det brukeren ser, er norsk.
-fn norsk_feil(feil: io::Error) -> io::Error {
-    let tekst = feil.to_string();
-    match tekst.strip_prefix("Could not find or start ") {
-        Some(rest) => io::Error::new(feil.kind(), format!("Fant ikke eller kunne ikke starte {rest}")),
-        None => feil,
+fn norsk_feil(feil: ConnectError) -> io::Error {
+    match feil {
+        ConnectError::CoreNotRunnable { binary, source } => io::Error::new(
+            source.kind(),
+            format!("Fant ikke eller kunne ikke starte {}: {source}", binary.display()),
+        ),
+        annen => annen.into(),
     }
 }

@@ -312,7 +312,7 @@ impl App {
             self.beskjed("ingen sesjon å legge terminalen i".into());
             return;
         };
-        self.start(launch::shell(&t.folder, &t.session), Svar::NyFane);
+        self.start(launch::shell(&t.folder, Some(&t.session)), Svar::NyFane);
     }
 
     pub(crate) fn bytt_fokus(&mut self, fokus: Fokus) {

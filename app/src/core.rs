@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use nerdr_client::id::TerminalId;
 use nerdr_core_protocol::Method;
-use nerdr_client::link::{self, CallId, Link, Message, VersionMismatch};
+use nerdr_client::link::{self, CallId, ConnectError, Link, Message, VersionMismatch};
 
 /// What a reply is for. Replies to everything else are only checked for errors.
 #[derive(Debug, Clone)]
@@ -22,9 +22,20 @@ pub struct Core {
     pending: HashMap<CallId, Pending>,
 }
 
+/// The client's errors are English, and the text in the window and on stderr is Norwegian.
+fn norwegian_error(error: ConnectError) -> io::Error {
+    match error {
+        ConnectError::CoreNotRunnable { binary, source } => io::Error::new(
+            source.kind(),
+            format!("Fant ikke eller kunne ikke starte {}: {source}", binary.display()),
+        ),
+        other => other.into(),
+    }
+}
+
 /// Messages come in batches, so a flood of screen updates is one redraw and not one each.
 pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Message>>)> {
-    let (link, messages) = link::connect()?;
+    let (link, messages) = link::connect().map_err(norwegian_error)?;
     let (tx, rx) = unbounded();
     std::thread::Builder::new()
         .name("core-batches".into())

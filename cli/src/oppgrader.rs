@@ -23,7 +23,7 @@ use nerdr_client::terminal::Terminal;
 use nerdr_client::text::with_tilde;
 use serde_json::json;
 
-use crate::kommandoer::{kjernefeil, koble, roster_fra, skriv};
+use crate::kommandoer::{kjernefeil, koble, norsk_tilkoblingsfeil, roster_fra, skriv};
 
 /// Kjernen stopper hver terminal med en frist på 2 sekunder, alle samtidig.
 const VENT_PÅ_STOPP: Duration = Duration::from_secs(15);
@@ -140,7 +140,7 @@ fn bytt(binær: &Path, flytt: &[Flytt]) -> io::Result<()> {
     }
     skriv("Den gamle kjernen er stoppet.\n")?;
 
-    let mut c = connect_blocking_with(binær, IfDown::Start)?.map(|(c, _)| c).ok_or_else(|| io::Error::other("den nye kjernen startet ikke"))?;
+    let mut c = connect_blocking_with(binær, IfDown::Start).map_err(norsk_tilkoblingsfeil)?.map(|(c, _)| c).ok_or_else(|| io::Error::other("den nye kjernen startet ikke"))?;
     let mut feil = 0;
     for f in flytt {
         // Uten `-n`, som ville gitt samtalen sesjonsnavnet som tittel.
