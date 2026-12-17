@@ -7,6 +7,7 @@ use gpui::{
 use nerdr_core_protocol::input::MouseAction;
 
 use crate::agents;
+use crate::frame;
 use crate::picker;
 use crate::scale::px;
 use crate::popup::Look;
@@ -83,7 +84,7 @@ impl Render for TerminalView {
         } else {
             body.flex_col().child(topbar::render(self, false, window, cx)).child(cards)
         };
-        div()
+        let root = div()
             .flex()
             .size_full()
             .relative()
@@ -105,7 +106,7 @@ impl Render for TerminalView {
             // The window covers the transparent title bar, so macOS does not see the double
             // click. Here it also reaches the room above the cards, which is no element's.
             .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, window, _| {
-                if !v.in_bar(e) {
+                if !v.in_bar(e, window) {
                     return;
                 }
                 match (e.click_count, topbar::own_frame(window)) {
@@ -121,7 +122,7 @@ impl Render for TerminalView {
                 }
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(|v, e: &MouseDownEvent, window, _| {
-                if v.in_bar(e) && topbar::own_frame(window) && window.window_controls().window_menu {
+                if v.in_bar(e, window) && topbar::own_frame(window) && window.window_controls().window_menu {
                     window.show_window_menu(e.position);
                 }
             }))
@@ -145,7 +146,8 @@ impl Render for TerminalView {
                     v.resizing = false;
                     v.splitting = false;
                 } else if v.resizing {
-                    v.list_width = (f32::from(e.position.x) / v.zoom()).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
+                    let x = e.position.x - frame::inset(window).left;
+                    v.list_width = (f32::from(x) / v.zoom()).clamp(agents::MIN_WIDTH, agents::MAX_WIDTH);
                 } else {
                     v.drag_split(e.position.x);
                 }
@@ -175,13 +177,14 @@ impl Render for TerminalView {
             .children(self.task.as_ref().map(|t| crate::task::render_popup(self, t, cx)))
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
             .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
-            .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
+            .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)));
+        frame::render(root, hsla(mix(self.panel(), self.theme.foreground, 0.15)), window)
     }
 }
 
 impl TerminalView {
-    fn in_bar(&self, e: &MouseDownEvent) -> bool {
-        f32::from(e.position.y) < topbar::HEIGHT * self.zoom()
+    fn in_bar(&self, e: &MouseDownEvent, window: &Window) -> bool {
+        f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT * self.zoom()
     }
 
     fn padded(d: gpui::Div) -> gpui::Div {

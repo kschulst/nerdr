@@ -280,7 +280,7 @@ impl TerminalView {
 
     /// Right after the app starts, the shell's environment can take a second more.
     pub(crate) fn start(&mut self, params: StartParams, window: &Window, cx: &mut Context<Self>) {
-        let (cols, rows) = self.fits(window.viewport_size());
+        let (cols, rows) = self.fits(crate::frame::inner_size(window));
         let cols = if self.start_beside { cols / (self.panes.len() as u16 + 1) } else { cols };
         let params = StartParams { cols: Some(cols), rows: Some(rows), ..params };
         cx.spawn(async move |this, cx| {

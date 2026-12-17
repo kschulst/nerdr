@@ -2,6 +2,7 @@ mod agents;
 mod core;
 mod diff;
 mod element;
+mod frame;
 mod glyphs;
 mod grid;
 mod help;
