@@ -6,6 +6,9 @@
 # `target/kjerne`. Stopper ved første sjekk som feiler, skriver den ut med
 # skjermen til nerdr og går ut med 1. Sjekkene bygger på hverandre, så de etter
 # en feil sier lite.
+# Startes testen fra en terminal i nerdr, ville TUI-et i verten tro det var inne
+# i nerdr og avslutte, eller koble seg til brukerens kjerne.
+unset NERDR_CORE_TERMINAL NERDR_CORE_SOCKET
 HER=$(cd "$(dirname "$0")" && pwd)
 ROT=$(cd "$HER/.." && pwd -P)
 NERDR=$ROT/target/debug/nerdr
