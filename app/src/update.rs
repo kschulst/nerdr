@@ -238,12 +238,21 @@ fn swap_core(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     view.update = Some(Update::SwappingCore);
     match mock() {
         Mock::No => {
-            let mut c = Command::new("nerdr");
+            let mut c = Command::new(nerdr_beside(std::env::current_exe().ok().as_deref()));
             c.args(["oppgrader", "--ja"]);
             run(cx, c, "oppgrader.log", |_, cx| relaunch(cx));
         }
         _ => later(cx, 3, move |view, cx| done(view, cx, format!("Kjernen er byttet, og {n} Claude-er er startet igjen"))),
     }
+}
+
+/// The `nerdr` built with this app, as the core is found: a build under `target/` would
+/// otherwise swap to the core of the installed `nerdr` first in `PATH`.
+fn nerdr_beside(this: Option<&std::path::Path>) -> PathBuf {
+    this.and_then(std::path::Path::parent)
+        .map(|folder| folder.join("nerdr"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("nerdr"))
 }
 
 fn claudes(view: &TerminalView) -> Vec<&nerdr_client::list::Card> {
@@ -490,4 +499,20 @@ fn later_line(inner: &Update, l: &Look, cx: &mut Context<TerminalView>) -> Div {
             )
             .child("×")
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_core_is_swapped_with_the_nerdr_beside_the_app_and_else_the_one_in_path() {
+        let folder = std::env::temp_dir().join(format!("nerdr-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = folder.join("nerdr-app");
+        assert_eq!(nerdr_beside(Some(&app)), PathBuf::from("nerdr"));
+        std::fs::write(folder.join("nerdr"), "").unwrap();
+        assert_eq!(nerdr_beside(Some(&app)), folder.join("nerdr"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }
