@@ -12,12 +12,34 @@ use crate::dirs;
 use crate::id::{ConversationId, SessionId, TerminalId};
 use crate::terminal::Labels;
 
+/// Why the chat folder could not be made. The views write the text.
+#[derive(Debug)]
+pub enum ChatFolderError {
+    HomeNotFound,
+    Io(io::Error),
+}
+
+impl std::fmt::Display for ChatFolderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ChatFolderError::HomeNotFound => f.write_str("could not find the home folder"),
+            ChatFolderError::Io(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ChatFolderError {}
+
+impl From<io::Error> for ChatFolderError {
+    fn from(e: io::Error) -> Self {
+        ChatFolderError::Io(e)
+    }
+}
+
 /// Always the same folder, so Claude Code only asks the first time whether you
 /// trust it, and the conversations stand together.
-pub fn chat_folder() -> io::Result<PathBuf> {
-    let folder = dirs::data_dir()
-        .map(|d| d.join("chat"))
-        .ok_or_else(|| io::Error::other("could not find the home folder"))?;
+pub fn chat_folder() -> Result<PathBuf, ChatFolderError> {
+    let folder = dirs::data_dir().map(|d| d.join("chat")).ok_or(ChatFolderError::HomeNotFound)?;
     fs::create_dir_all(&folder)?;
     write_instructions(&folder)?;
     Ok(folder)

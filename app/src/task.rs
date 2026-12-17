@@ -4,7 +4,7 @@
 use gpui::{Context, Div, HighlightStyle, Keystroke, SharedString, StyledText, Window, div, prelude::*};
 
 use crate::scale::px;
-use nerdr_client::launch::{self, Launch};
+use nerdr_client::launch::{self, ChatFolderError, Launch};
 
 use crate::popup::{self, FIELD_SIZE, Look};
 use crate::terminal::TerminalView;
@@ -92,7 +92,13 @@ impl TerminalView {
                 let prompt = (!task.is_empty()).then_some(task);
                 self.start(launch::claude(&folder, Launch { prompt, ..Launch::default() }), window, cx);
             }
-            Err(e) => self.error = Some(format!("Fikk ikke laget chat-mappa: {e}")),
+            Err(e) => {
+                let why = match e {
+                    ChatFolderError::HomeNotFound => "fant ikke hjemmemappa".to_string(),
+                    ChatFolderError::Io(e) => e.to_string(),
+                };
+                self.error = Some(format!("Fikk ikke laget chat-mappa: {why}"))
+            }
         }
     }
 }

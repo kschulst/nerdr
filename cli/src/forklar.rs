@@ -4,7 +4,7 @@
 //! agenten vet om å bruke nerdr, er det den leser her, via pekeren i
 //! `nerdr --help`.
 
-use nerdr_client::search::ROOTS_VARIABLE;
+use nerdr_client::search::{ROOTS_VARIABLE, roots_value};
 
 use crate::hjelp::MERKER;
 
@@ -83,7 +83,7 @@ Merkene i agentlista:
 - **En Claude vises ikke i agentlista:** den er startet i en vanlig terminalfane.
   Avslutt den der, og fortsett samtalen i nerdr med «fortsett en samtale» (Cmd+R).
 - **Mappene i velgeren:** velgeren søker i mappene brukeren har brukt Claude
-  i, og i alle mappene under hjemmemappa, utenom skjulte mapper og det som er
+  i, og i alle mappene under {mapper}, utenom skjulte mapper og det som er
   bygget. Mappene settes i skallets oppstartsfil, kolonseparert:
   `export {mapper_variabel}=~/git:~/kode`.
 - **Stoppe alle Claude-ene:** `nerdr-core stop <id>` for hver av dem i `nerdr-core ls`. Spør brukeren først.
@@ -115,6 +115,7 @@ Sitter brukeren fast, gjør nerdr noe rart, eller vil de ha noe annerledes, si
 at de kan lage en issue på https://github.com/nicolayro/nerdr/issues. Lag den
 ikke selv.
 ",
+        mapper = roots_value(),
         mapper_variabel = ROOTS_VARIABLE,
     );
     ut

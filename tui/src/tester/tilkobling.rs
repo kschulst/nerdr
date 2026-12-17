@@ -40,3 +40,16 @@ fn svar_på_ukjente_kall_og_ukjente_hendelser_hoppes_over() {
     assert!(!p.melding(Melding::Svar { id: 999, svar: Ok(serde_json::json!({})) }));
     assert!(!p.varsel("events.noe-nytt", serde_json::json!({})));
 }
+
+#[test]
+fn tilkoblingen_som_lukkes_gir_norsk_tekst() {
+    use crate::omverden::melding;
+    use nerdr_client::link::{CloseReason, Message};
+
+    let tekst = |grunn| match melding(Message::Closed(grunn)) {
+        Melding::Lukket(tekst) => tekst,
+        _ => unreachable!(),
+    };
+    assert_eq!(tekst(CloseReason::CoreClosed), "Kjernen lukket tilkoblingen");
+    assert_eq!(tekst(CloseReason::ReadFailed(std::io::Error::other("brutt"))), "Leste ikke fra kjernen: brutt");
+}

@@ -5,7 +5,7 @@ use nerdr_core_protocol::ErrorKind;
 use nerdr_core_protocol::rpc::RpcError;
 use nerdr_core_protocol::terminal::StartParams;
 use nerdr_client::id::ConversationId;
-use nerdr_client::launch::{self, Launch};
+use nerdr_client::launch::{self, ChatFolderError, Launch};
 use nerdr_client::search::Roots;
 use serde_json::json;
 use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
@@ -141,7 +141,13 @@ impl App {
                 self.bytt_fokus(Fokus::Liste);
                 self.start_claude(mappe, None);
             }
-            Err(feil) => self.beskjed(format!("fikk ikke laget mappa for chat: {feil}")),
+            Err(feil) => {
+                let grunn = match feil {
+                    ChatFolderError::HomeNotFound => "fant ikke hjemmemappa".to_string(),
+                    ChatFolderError::Io(feil) => feil.to_string(),
+                };
+                self.beskjed(format!("fikk ikke laget mappa for chat: {grunn}"))
+            }
         }
     }
 

@@ -12,7 +12,7 @@ use std::{env, fs};
 use nerdr_client::agent::{Badge, Claude, ClaudeState, Group, Unseen};
 use nerdr_client::claude_code::{ClaudeCode, Conversation};
 use nerdr_client::id::{ConversationId, TerminalId};
-use nerdr_client::launch::{self, Launch};
+use nerdr_client::launch::{self, ChatFolderError, Launch};
 use nerdr_client::link::{self, ConnectError, IfDown};
 use nerdr_client::list::{self, Card, Entry, Layout, Pins, Section};
 use nerdr_client::repo::Repo;
@@ -219,7 +219,7 @@ pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
 }
 
 pub fn ny_chat(valg: Valg, som_json: bool) -> io::Result<()> {
-    let mappe = launch::chat_folder().map_err(|feil| io::Error::other(format!("fikk ikke laget mappa for chat: {feil}")))?;
+    let mappe = launch::chat_folder().map_err(chatmappefeil)?;
     ny(Some(&mappe.to_string_lossy()), valg, som_json)
 }
 
@@ -245,8 +245,20 @@ pub(crate) fn norsk_tilkoblingsfeil(feil: ConnectError) -> io::Error {
         ConnectError::CoreNotRunnable { binary, source } => {
             io::Error::new(source.kind(), format!("Fant ikke eller kunne ikke starte {}: {source}", binary.display()))
         }
-        annen => annen.into(),
+        ConnectError::CoreFailed { message, .. } if !message.is_empty() => io::Error::other(message),
+        ConnectError::CoreFailed { binary, status, .. } => io::Error::other(format!("{} avsluttet med {status}", binary.display())),
+        ConnectError::CoreDidNotStart => io::Error::other("kjernen startet ikke"),
+        ConnectError::HelloFailed(feil) => io::Error::other(format!("hello mot kjernen feilet: {feil}")),
+        ConnectError::Io(feil) => feil,
     }
+}
+
+fn chatmappefeil(feil: ChatFolderError) -> io::Error {
+    let grunn = match feil {
+        ChatFolderError::HomeNotFound => "fant ikke hjemmemappa".to_string(),
+        ChatFolderError::Io(feil) => feil.to_string(),
+    };
+    io::Error::other(format!("fikk ikke laget mappa for chat: {grunn}"))
 }
 
 pub(crate) fn roster_fra(c: &mut Connection, claude_code: &ClaudeCode) -> io::Result<Roster> {
@@ -368,9 +380,28 @@ mod tester {
     }
 
     #[test]
-    fn andre_tilkoblingsfeil_beholder_teksten() {
-        assert_eq!(norsk_tilkoblingsfeil(ConnectError::CoreFailed("noe feilet".into())).to_string(), "noe feilet");
+    fn kjernen_som_skriver_en_feil_får_den_teksten_og_ellers_avslutningen() {
+        use std::os::unix::process::ExitStatusExt;
+        let status = std::process::ExitStatus::from_raw(256);
+        let feil = |message: &str| ConnectError::CoreFailed { binary: "/bin/kjerne".into(), status, message: message.into() };
+        assert_eq!(norsk_tilkoblingsfeil(feil("noe feilet")).to_string(), "noe feilet");
+        assert_eq!(norsk_tilkoblingsfeil(feil("")).to_string(), "/bin/kjerne avsluttet med exit status: 1");
     }
+
+    #[test]
+    fn kjernen_som_ikke_starter_eller_ikke_svarer_gir_norsk_tekst() {
+        assert_eq!(norsk_tilkoblingsfeil(ConnectError::CoreDidNotStart).to_string(), "kjernen startet ikke");
+        assert_eq!(
+            norsk_tilkoblingsfeil(ConnectError::HelloFailed("tidsavbrudd".into())).to_string(),
+            "hello mot kjernen feilet: tidsavbrudd"
+        );
+    }
+
+    #[test]
+    fn chatmappa_som_ikke_kan_lages_gir_norsk_tekst() {
+        assert_eq!(chatmappefeil(ChatFolderError::HomeNotFound).to_string(), "fikk ikke laget mappa for chat: fant ikke hjemmemappa");
+    }
+
 
     fn nøkler(v: &Value) -> Vec<&str> {
         let mut nøkler: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

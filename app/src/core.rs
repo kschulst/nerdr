@@ -31,7 +31,13 @@ fn norwegian_error(error: ConnectError) -> io::Error {
             source.kind(),
             format!("Fant ikke eller kunne ikke starte {}: {source}", binary.display()),
         ),
-        other => other.into(),
+        ConnectError::CoreFailed { message, .. } if !message.is_empty() => io::Error::other(message),
+        ConnectError::CoreFailed { binary, status, .. } => {
+            io::Error::other(format!("{} avsluttet med {status}", binary.display()))
+        }
+        ConnectError::CoreDidNotStart => io::Error::other("kjernen startet ikke"),
+        ConnectError::HelloFailed(error) => io::Error::other(format!("hello mot kjernen feilet: {error}")),
+        ConnectError::Io(error) => error,
     }
 }
 

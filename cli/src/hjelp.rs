@@ -1,7 +1,7 @@
 //! `nerdr --help`.
 
 use nerdr_client::agent::Badge;
-use nerdr_client::search::ROOTS_VARIABLE;
+use nerdr_client::search::{ROOTS_VARIABLE, roots_value};
 
 pub const OM: &str = "Claude-sesjonene dine i nerdr-core. nerdr-app viser dem som kort ved siden av hverandre, \
 og du kan gå inn i dem og skrive.";
@@ -74,7 +74,8 @@ pub fn tekst() -> String {
         ut += &format!("  {}  {hva}\n", merke.glyph());
     }
     ut += &format!(
-        "\n{BARE_KJERNEN}\nMappene er de du har brukt, og de under ~ ({ROOTS_VARIABLE}). Flere mapper settes kolonseparert, som {ROOTS_VARIABLE}=~/git:~/kode.\n"
+        "\n{BARE_KJERNEN}\nMappene er de du har brukt, og de under {} ({ROOTS_VARIABLE}). Flere mapper settes kolonseparert, som {ROOTS_VARIABLE}=~/git:~/kode.\n",
+        roots_value()
     );
     ut
 }

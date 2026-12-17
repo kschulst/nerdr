@@ -6,7 +6,7 @@ use std::io;
 use nerdr_client::agent::Registered;
 use nerdr_client::claude_code::ClaudeCode;
 use nerdr_client::event::Event;
-use nerdr_client::link::{Link, Message};
+use nerdr_client::link::{CloseReason, Link, Message};
 use nerdr_client::roster::Registry;
 use nerdr_core_protocol::rpc::RpcError;
 use serde_json::Value;
@@ -57,7 +57,14 @@ pub fn melding(melding: Message) -> Melding {
         Message::Reply { id, result } => Melding::Svar { id: id.get(), svar: result },
         Message::Event(e) => Melding::Hendelse(e),
         Message::Invalid(_) => Melding::Ugyldig,
-        Message::Closed(grunn) => Melding::Lukket(grunn),
+        Message::Closed(grunn) => Melding::Lukket(lukkegrunn(&grunn)),
+    }
+}
+
+fn lukkegrunn(grunn: &CloseReason) -> String {
+    match grunn {
+        CloseReason::CoreClosed => "Kjernen lukket tilkoblingen".to_string(),
+        CloseReason::ReadFailed(feil) => format!("Leste ikke fra kjernen: {feil}"),
     }
 }
 

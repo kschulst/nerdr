@@ -11,7 +11,7 @@ use nerdr_client::agent::Unseen;
 use nerdr_client::id::{SessionId, TerminalId};
 use nerdr_client::event::Event;
 use nerdr_client::roster::{Change, Roster};
-use nerdr_client::link::Message;
+use nerdr_client::link::{CloseReason, Message};
 use nerdr_client::list::cards;
 use nerdr_client::terminal::mark_seen;
 use nerdr_client::repo::Repo;
@@ -94,7 +94,7 @@ impl TerminalView {
                 },
                 Message::Event(event) => self.notification(event, window, cx),
                 Message::Invalid(line) => eprintln!("nerdr-app: {line}"),
-                Message::Closed(why) => self.error = Some(why),
+                Message::Closed(why) => self.error = Some(close_text(&why)),
             }
         }
         if self.cards_stale {
@@ -487,6 +487,13 @@ pub(crate) fn starting_is_over(roster: &Roster, cards: &[nerdr_client::list::Car
     cards.iter().any(|c| c.badge == Some(nerdr_client::agent::Badge::Starting) && roster.get(&c.id).is_some_and(|t| !t.is_starting(now)))
 }
 
+fn close_text(why: &CloseReason) -> String {
+    match why {
+        CloseReason::CoreClosed => "Kjernen lukket tilkoblingen".to_string(),
+        CloseReason::ReadFailed(error) => format!("Leste ikke fra kjernen: {error}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use nerdr_client::agent::Badge;
@@ -539,5 +546,12 @@ mod tests {
         let later = Timestamp::from_millis(now.millis() + 61_000);
         assert!(starting_is_over(&roster, &early, later));
         assert!(!starting_is_over(&roster, &at(later), later));
+    }
+
+    #[test]
+    fn a_closed_connection_is_written_in_norwegian() {
+        assert_eq!(close_text(&CloseReason::CoreClosed), "Kjernen lukket tilkoblingen");
+        let failed = CloseReason::ReadFailed(std::io::Error::other("brutt"));
+        assert_eq!(close_text(&failed), "Leste ikke fra kjernen: brutt");
     }
 }

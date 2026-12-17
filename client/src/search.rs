@@ -32,6 +32,11 @@ const PROJECT_DEPTH: usize = 4;
 /// How often the picker gets the folders that have been read.
 const SEND_EVERY: Duration = Duration::from_millis(50);
 
+/// What `NERDR_MAPPER` is set to, or the default when it is not set. For help texts.
+pub fn roots_value() -> String {
+    env::var(ROOTS_VARIABLE).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| DEFAULT_ROOTS.into())
+}
+
 /// The folders the search reads under.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Roots(Vec<PathBuf>);
@@ -40,7 +45,7 @@ impl Roots {
     /// From `NERDR_MAPPER`, or the home folder when it is not set.
     pub fn from_env() -> Roots {
         let home = PathBuf::from(env::var("HOME").unwrap_or_default());
-        Roots::parse(&env::var(ROOTS_VARIABLE).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| DEFAULT_ROOTS.into()), &home)
+        Roots::parse(&roots_value(), &home)
     }
 
     /// Paths that are not absolute are taken from `home`, with or without `~/` first.

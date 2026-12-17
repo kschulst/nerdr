@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
@@ -34,8 +34,12 @@ impl CallId {
 pub enum ConnectError {
     /// The core binary could not be run.
     CoreNotRunnable { binary: PathBuf, source: io::Error },
-    /// The core ran and failed to start listening. Its own message.
-    CoreFailed(String),
+    /// The core ran and failed to start listening. `message` is what it wrote, and is empty when it wrote nothing.
+    CoreFailed { binary: PathBuf, status: ExitStatus, message: String },
+    /// The core was started and still does not listen.
+    CoreDidNotStart,
+    /// The core listens but did not answer the first call.
+    HelloFailed(String),
     Io(io::Error),
 }
 
@@ -45,7 +49,10 @@ impl std::fmt::Display for ConnectError {
             ConnectError::CoreNotRunnable { binary, source } => {
                 write!(f, "Could not find or start {}: {source}", binary.display())
             }
-            ConnectError::CoreFailed(message) => f.write_str(message),
+            ConnectError::CoreFailed { message, .. } if !message.is_empty() => f.write_str(message),
+            ConnectError::CoreFailed { binary, status, .. } => write!(f, "{} exited with {status}", binary.display()),
+            ConnectError::CoreDidNotStart => f.write_str("the core did not start"),
+            ConnectError::HelloFailed(e) => write!(f, "hello to the core failed: {e}"),
             ConnectError::Io(e) => e.fmt(f),
         }
     }
@@ -63,8 +70,8 @@ impl From<ConnectError> for io::Error {
     fn from(e: ConnectError) -> Self {
         match e {
             ConnectError::CoreNotRunnable { ref source, .. } => io::Error::new(source.kind(), e.to_string()),
-            ConnectError::CoreFailed(message) => io::Error::other(message),
             ConnectError::Io(e) => e,
+            other => io::Error::other(other.to_string()),
         }
     }
 }
@@ -81,8 +88,24 @@ pub enum Message {
     Event(Event),
     /// A line from the core that could not be read. Reading continues.
     Invalid(String),
-    /// The core closed the connection. Nothing comes after this.
-    Closed(String),
+    /// The connection to the core ended. Nothing comes after this.
+    Closed(CloseReason),
+}
+
+/// Why the connection ended. The views write the text.
+#[derive(Debug)]
+pub enum CloseReason {
+    CoreClosed,
+    ReadFailed(io::Error),
+}
+
+impl std::fmt::Display for CloseReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CloseReason::CoreClosed => f.write_str("The core closed the connection"),
+            CloseReason::ReadFailed(e) => write!(f, "Could not read from the core: {e}"),
+        }
+    }
 }
 
 /// A core that is still running when nerdr is updated, and that something new may
@@ -144,7 +167,7 @@ pub fn connect() -> ConnectResult<(Link, Receiver<Message>)> {
 /// listens where `socket` points. `connect` lets the core find the path itself.
 pub fn connect_with(socket: &Path, binary: &Path, socket_in_env: bool) -> ConnectResult<(Link, Receiver<Message>)> {
     connect_or_start(socket, binary, socket_in_env, IfDown::Start, open)?
-        .ok_or_else(|| io::Error::other("the core did not start").into())
+        .ok_or(ConnectError::CoreDidNotStart)
 }
 
 /// For the commands, which make a few calls after each other and do not need the
@@ -169,17 +192,17 @@ fn connect_or_start<T>(
     binary: &Path,
     socket_in_env: bool,
     if_down: IfDown,
-    connect: impl Fn(&Path) -> io::Result<T>,
+    connect: impl Fn(&Path) -> ConnectResult<T>,
 ) -> ConnectResult<Option<T>> {
     match connect(socket) {
-        Err(e) if not_listening(&e) => {}
-        other => return Ok(other.map(Some)?),
+        Err(ConnectError::Io(e)) if not_listening(&e) => {}
+        other => return other.map(Some),
     }
     if if_down == IfDown::Leave {
         return Ok(None);
     }
     start_core(binary, socket_in_env.then_some(socket))?;
-    Ok(connect(socket).map(Some)?)
+    connect(socket).map(Some)
 }
 
 fn not_listening(e: &io::Error) -> bool {
@@ -202,25 +225,21 @@ fn start_core(binary: &Path, socket: Option<&Path>) -> ConnectResult<()> {
     }
     let message = String::from_utf8_lossy(&output.stderr);
     let message = message.trim();
-    Err(ConnectError::CoreFailed(if message.is_empty() {
-        format!("{} exited with {}", binary.display(), output.status)
-    } else {
-        message.to_string()
-    }))
+    Err(ConnectError::CoreFailed { binary: binary.to_path_buf(), status: output.status, message: message.to_string() })
 }
 
 /// The read timeout stays on the stream, so a call to a core that hangs does not
 /// wait forever.
-fn hello(socket: &Path) -> io::Result<(UnixStream, Connection, Option<VersionMismatch>)> {
+fn hello(socket: &Path) -> ConnectResult<(UnixStream, Connection, Option<VersionMismatch>)> {
     let stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(Some(HELLO_TIMEOUT))?;
     let mut connection = Connection::new(stream.try_clone()?)?;
-    let hello = connection.hello().map_err(|e| io::Error::other(format!("hello to the core failed: {e}")))?;
+    let hello = connection.hello().map_err(|e| ConnectError::HelloFailed(e.to_string()))?;
     let mismatch = VersionMismatch::between(&hello.core_version, nerdr_core_protocol::CORE_VERSION);
     Ok((stream, connection, mismatch))
 }
 
-fn open(socket: &Path) -> io::Result<(Link, Receiver<Message>)> {
+fn open(socket: &Path) -> ConnectResult<(Link, Receiver<Message>)> {
     // The core sends nothing before the first call, so `Connection` does not
     // read anything that belongs to the reader thread.
     let (stream, _, mismatch) = hello(socket)?;
@@ -238,14 +257,14 @@ fn read(stream: UnixStream, sender: Sender<Message>) {
     let end = loop {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
-            Ok(0) => break "The core closed the connection".to_string(),
+            Ok(0) => break CloseReason::CoreClosed,
             Ok(_) => {
                 line.pop_if(|b| *b == b'\n');
                 if sender.send(parse(&line)).is_err() {
                     return;
                 }
             }
-            Err(e) => break format!("Could not read from the core: {e}"),
+            Err(e) => break CloseReason::ReadFailed(e),
         }
     };
     let _ = sender.send(Message::Closed(end));
