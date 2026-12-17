@@ -361,6 +361,7 @@ impl TerminalView {
 
     /// Keeps the panes that are in `ids` as they are, and attaches the rest.
     pub(super) fn show(&mut self, ids: Vec<TerminalId>, focus: &TerminalId, window: &mut Window) {
+        let ids = distinct(ids);
         self.focus.focus(window);
         let before = self.current().cloned();
         let mut old = std::mem::take(&mut self.panes);
@@ -487,6 +488,13 @@ pub(crate) fn starting_is_over(roster: &Roster, cards: &[nerdr_client::list::Car
     cards.iter().any(|c| c.badge == Some(nerdr_client::agent::Badge::Starting) && roster.get(&c.id).is_some_and(|t| !t.is_starting(now)))
 }
 
+/// A terminal started beside is in the session by the time its reply is handled, so
+/// `fit_space` and `add_beside` both ask for it.
+fn distinct(ids: Vec<TerminalId>) -> Vec<TerminalId> {
+    let mut seen = HashSet::new();
+    ids.into_iter().filter(|id| seen.insert(id.clone())).collect()
+}
+
 fn close_text(why: &CloseReason) -> String {
     match why {
         CloseReason::CoreClosed => "Kjernen lukket tilkoblingen".to_string(),
@@ -546,6 +554,12 @@ mod tests {
         let later = Timestamp::from_millis(now.millis() + 61_000);
         assert!(starting_is_over(&roster, &early, later));
         assert!(!starting_is_over(&roster, &at(later), later));
+    }
+
+    #[test]
+    fn a_terminal_asked_for_twice_gets_one_pane() {
+        let ids = |s: &[&str]| s.iter().map(|&id| TerminalId::from(id)).collect::<Vec<_>>();
+        assert_eq!(distinct(ids(&["t1", "t2", "t1", "t3", "t2"])), ids(&["t1", "t2", "t3"]));
     }
 
     #[test]
