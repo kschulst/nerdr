@@ -148,16 +148,16 @@ impl Roster {
         }
     }
 
-    /// A miss keeps what was found before, since Claude Code may have removed
-    /// its file while the terminal is still there.
+    /// Every terminal is looked up, not only those marked as Claudes: a `claude`
+    /// started by hand in a shell tab is in the registry before it reports a
+    /// status, and its conversation must not be started a second time. A miss
+    /// clears the entry, so a conversation that has ended does not stay running.
     fn look_up(&mut self, i: usize, registry: &impl Registry) {
         let t = &self.terminals[i];
-        if !t.claude {
-            return;
-        }
-        if let Some(found) = registry.registered(t.claude_pid()) {
-            self.registered.insert(t.id.clone(), found);
-        }
+        match registry.registered(t.claude_pid()) {
+            Some(found) => self.registered.insert(t.id.clone(), found),
+            None => self.registered.remove(&t.id),
+        };
     }
 }
 
@@ -294,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn the_registry_is_looked_up_on_started_foreground_and_status_for_claudes_only() {
+    fn the_registry_is_looked_up_on_started_foreground_and_status() {
         let asked = RefCell::new(Vec::new());
         let registry = |pid: u32| {
             asked.borrow_mut().push(pid);
@@ -302,24 +302,26 @@ mod tests {
         };
         let mut roster = Roster::default();
         roster.apply(&Event::Started(Box::new(proto_terminal("t1", "s1"))), &registry);
-        assert!(asked.borrow().is_empty(), "not a Claude yet");
-        roster.apply(&Event::Status { id: t("t1"), status: Some(status(State::Working)) }, &registry);
         assert_eq!(*asked.borrow(), [5]);
+        assert!(!roster.get(&t("t1")).unwrap().claude);
+        assert_eq!(roster.registered(&t("t1")).unwrap().conversation, "abc");
+        roster.apply(&Event::Status { id: t("t1"), status: Some(status(State::Working)) }, &registry);
+        assert_eq!(*asked.borrow(), [5, 5]);
         let process = Process { pid: 9, name: "claude".into() };
         roster.apply(&Event::Foreground { id: t("t1"), foreground: Foreground::of(Some(process)) }, &registry);
-        assert_eq!(*asked.borrow(), [5, 9]);
-        assert_eq!(roster.registered(&t("t1")).unwrap().conversation, "abc");
+        assert_eq!(*asked.borrow(), [5, 5, 9]);
         roster.apply(&Event::Removed(t("t1")), &registry);
         assert!(roster.registered(&t("t1")).is_none());
     }
 
     #[test]
-    fn a_registry_miss_keeps_what_was_found_before() {
+    fn a_registry_miss_clears_what_was_found_before() {
         let mut roster = Roster::default();
         let found = |_| Some(Registered { conversation: ConversationId::parse("abc").unwrap(), changed: None });
         roster.apply(&Event::Started(Box::new(proto_terminal("t1", "s1"))), &nobody);
         roster.apply(&Event::Status { id: t("t1"), status: Some(status(State::Working)) }, &found);
-        roster.apply(&Event::Status { id: t("t1"), status: Some(status(State::Done)) }, &nobody);
         assert!(roster.registered(&t("t1")).is_some());
+        roster.apply(&Event::Status { id: t("t1"), status: Some(status(State::Done)) }, &nobody);
+        assert!(roster.registered(&t("t1")).is_none());
     }
 }

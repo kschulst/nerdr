@@ -388,6 +388,25 @@ mod tester {
     }
 
     #[test]
+    fn samtale_i_registeret_på_pid_kjører_selv_uten_claude_merke() {
+        let liste: nerdr_core_protocol::terminal::ListResult = serde_json::from_value(json!({
+            "terminals": [{ "id": "t1", "session": "s1", "command": ["zsh"], "cwd": "/a", "pid": 42,
+                            "cols": 80, "rows": 24, "labels": {}, "started": 1 }],
+            "sessions": [{ "id": "s1", "name": "a" }]
+        }))
+        .unwrap();
+        let samtale = ConversationId::parse("abc").unwrap();
+        let mut roster = Roster::default();
+        roster.replace(&liste, &|pid| {
+            (pid == 42).then(|| nerdr_client::agent::Registered { conversation: ConversationId::parse("abc").unwrap(), changed: None })
+        });
+
+        assert!(!roster.terminals()[0].claude);
+        assert!(kjørende_samtaler(&roster).contains(&samtale));
+        assert_eq!(terminal_med_samtale(&roster, &samtale).map(|t| t.id.to_string()), Some("t1".into()));
+    }
+
+    #[test]
     fn vinduet_er_fanen_i_sesjonen_etter_id() {
         let alle = [terminal("t10", "a"), terminal("t2", "b"), terminal("t3", "a"), terminal("t9", "a")];
 

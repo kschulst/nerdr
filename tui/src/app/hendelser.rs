@@ -212,7 +212,7 @@ impl App {
         }
         self.utenfor_kjernen = match self.agent_terminaler.is_empty() {
             true => {
-                let pid: Vec<u32> = self.roster.terminals().iter().map(|t| t.pid).collect();
+                let pid: Vec<u32> = self.roster.terminals().iter().map(|t| t.claude_pid()).collect();
                 self.ut.utenfor_kjernen(&pid)
             }
             false => 0,
