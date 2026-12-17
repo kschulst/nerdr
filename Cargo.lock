@@ -3610,8 +3610,8 @@ name = "nerdr"
 version = "0.17.1"
 dependencies = [
  "libc",
+ "nerdr-client",
  "nerdr-core-protocol",
- "nerdr-kjerne",
  "serde_json",
 ]
 
@@ -3656,15 +3656,6 @@ name = "nerdr-core-protocol"
 version = "0.17.0"
 dependencies = [
  "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "nerdr-kjerne"
-version = "0.17.1"
-dependencies = [
- "nerdr-core-protocol",
  "serde",
  "serde_json",
 ]

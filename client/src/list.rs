@@ -117,12 +117,14 @@ fn batch_place(cards: &[Card], id: &TerminalId, place: impl Fn(&Card) -> Place) 
 
 /// The cards for the running terminals, active first and idle under, the last changed
 /// on top. The current one and its batch keep their place (`pins`) so they do not move
-/// while you work in them. A terminal that has exited gets no card.
+/// while you work in them. `unseen` is what a Claude nobody has been inside counts as.
+/// A terminal that has exited gets no card.
 pub fn cards(
     terminals: &[Terminal],
     repo: impl Fn(&Terminal) -> Option<Repo>,
     current: Option<&str>,
     batches: bool,
+    unseen: Unseen,
     pins: &mut Pins,
     now: Timestamp,
 ) -> Vec<Card> {
@@ -133,7 +135,7 @@ pub fn cards(
         .map(|(t, tabs)| Card {
             tabs: tabs.into_iter().map(|s| Tab { id: s.id.clone(), program: s.tab_name().to_string() }).collect(),
             parent: t.labels.parent.clone().filter(|_| batches),
-            ..card(t, repo(t).as_ref(), current == Some(t.id.as_str()), now)
+            ..card(t, repo(t).as_ref(), current == Some(t.id.as_str()), unseen, now)
         })
         .collect();
     place_cards(&mut cards, current, pins);
@@ -208,8 +210,8 @@ fn lead_each_session<'a>(running: &[&'a Terminal]) -> Vec<(&'a Terminal, Vec<&'a
     out
 }
 
-fn card(t: &Terminal, repo: Option<&Repo>, current: bool, now: Timestamp) -> Card {
-    let badge = Agent::of(t, None, false, now).map(|a| match a.badge(t.labels.seen, Unseen::AsUnread) {
+fn card(t: &Terminal, repo: Option<&Repo>, current: bool, unseen: Unseen, now: Timestamp) -> Card {
+    let badge = Agent::of(t, None, false, now).map(|a| match a.badge(t.labels.seen, unseen) {
         // You are looking at it, so it is not unread.
         Badge::Unread if current => Badge::Seen,
         b => b,
@@ -414,7 +416,7 @@ mod tests {
     }
 
     fn card_of(t: &Terminal) -> Card {
-        card(t, None, false, Timestamp::now())
+        card(t, None, false, Unseen::AsUnread, Timestamp::now())
     }
 
     /// A card with the badge and time of the test, and the place that follows from them.
@@ -519,7 +521,7 @@ mod tests {
             ..terminal("t2", "s2", true, "claude")
         };
         let at = |current: Option<&str>| {
-            cards(std::slice::from_ref(&t), |_| None, current, true, &mut Pins::default(), ms(10_000))[0].badge
+            cards(std::slice::from_ref(&t), |_| None, current, true, Unseen::AsUnread, &mut Pins::default(), ms(10_000))[0].badge
         };
         assert_eq!(at(None), Some(Badge::Unread));
         assert_eq!(at(Some("t2")), Some(Badge::Seen));
@@ -586,7 +588,7 @@ mod tests {
         let repo = |t: &Terminal| {
             t.folder.starts_with(format!("{root}/nerdr")).then(|| Repo { name: "nerdr".into(), branch: Some("main".into()), root: format!("{root}/nerdr").into() })
         };
-        let cards = cards(&terminals, repo, current, true, &mut Pins::default(), Timestamp::now());
+        let cards = cards(&terminals, repo, current, true, Unseen::AsUnread, &mut Pins::default(), Timestamp::now());
         let mut exited: Vec<&Terminal> = terminals.iter().filter(|t| t.exit().is_some()).collect();
         exited.sort_by(|a, b| a.session.cmp(&b.session).then_with(|| a.id.cmp(&b.id)));
         let mut out = vec![format!("exited: {}", exited.iter().map(|t| t.id.as_str()).collect::<Vec<_>>().join(" "))];

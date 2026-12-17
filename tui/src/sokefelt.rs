@@ -1,5 +1,5 @@
 //! Søkefeltet i popupene: det som er skrevet, det valgte treffet og hvor langt
-//! lista er rullet. Kopiert fra `nerdr-kjerne`, som slettes.
+//! lista er rullet.
 
 /// Søket, det valgte treffet og hvor langt lista er rullet.
 #[derive(Default)]

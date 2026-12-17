@@ -1,5 +1,4 @@
-//! Prefikset i TUI-et. Kopiert fra `nerdr-kjerne`, som slettes. `nerdr --help`
-//! og `nerdr forklar` leser `NERDR_PREFIKS` selv til 11.
+//! Prefikset i TUI-et.
 
 pub const PREFIKS_VARIABEL: &str = "NERDR_PREFIKS";
 

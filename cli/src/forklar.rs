@@ -4,61 +4,34 @@
 //! agenten vet om å bruke nerdr, er det den leser her, via pekeren i
 //! `nerdr --help`.
 
-use nerdr_kjerne::grupper::{MERKER, glyf};
-use nerdr_kjerne::ny;
-use nerdr_kjerne::prefiks::{PREFIKS_VARIABEL, Prefiks};
+use nerdr_client::search::ROOTS_VARIABLE;
 
-enum Tast {
-    /// Etter prefikset, som i `hjelp::PREFIKSTASTER`.
-    Prefiks(&'static str),
-    Egen(&'static str),
-}
-
-use Tast::{Egen, Prefiks as P};
+use crate::hjelp::MERKER;
 
 /// Det brukeren vil, med musen og med tastaturet. Musen står først, for de
 /// fleste kan ikke tastene.
-const OFTEST: [(&str, &str, &[Tast]); 19] = [
-    ("Starte en ny Claude", "«+ ny sesjon» øverst i agentlista, søk fram mappa og trykk ⏎", &[P("f")]),
-    ("Spørre om noe uten et prosjekt", "", &[P("F")]),
-    ("Fortsette en tidligere samtale", "", &[P("r")]),
-    ("Se på en Claude", "klikk på kortet i agentlista", &[Egen("↑"), Egen("↓")]),
-    ("Gå inn og skrive", "klikk på kortet, eller i Claude-en til høyre", &[Egen("⏎")]),
-    ("Tilbake til agentlista", "klikk i agentlista", &[P("w")]),
-    ("Neste eller forrige Claude", "klikk på kortet i agentlista", &[P(")"), P("(")]),
-    ("Gi sesjonen et annet navn", "", &[P("$")]),
-    ("Stoppe en Claude og alt ved siden av den", "hold musen over kortet og klikk ×", &[]),
-    ("Stoppe en fane", "hold musen over fanen og klikk ×, eller midtklikk", &[P("&")]),
-    ("Nytt skall ved siden av Claude-en", "«+» etter fanene øverst", &[P("c")]),
-    ("Bytte mellom fanene øverst", "klikk på fanen", &[P("n"), P("p")]),
-    ("Kopiere tekst", "dra over teksten, den kopieres når du slipper. Sporer programmet musen, går det ikke", &[P("[")]),
-    ("Bredere eller smalere agentliste", "dra i streken mellom agentlista og Claude-en", &[]),
-    ("Agentlista som en stripe med bare tegnene, og tilbake", "dobbeltklikk på streken", &[P("b")]),
-    ("Endre utseendet", "", &[P("u")]),
-    ("Finne alt nerdr kan gjøre", "", &[P(":")]),
-    ("Hjelp", "«hjelp»", &[P("?")]),
-    ("Avslutte nerdr", "«lukk nerdr». Claude-ene kjører videre", &[Egen("C-c i agentlista"), P("d")]),
+const OFTEST: [(&str, &str, &str); 17] = [
+    ("Starte en ny Claude", "knappen for ny sesjon øverst i agentlista, søk fram mappa og trykk ⏎", "Cmd+N"),
+    ("Spørre om noe uten et prosjekt", "", "Cmd+Shift+N"),
+    ("Fortsette en tidligere samtale", "", "Cmd+R"),
+    ("Finne en sesjon", "", "Cmd+E"),
+    ("Se på en Claude", "klikk på kortet i agentlista", "Cmd+↑, Cmd+↓ i agentlista"),
+    ("Gå inn og skrive", "klikk i kortet", ""),
+    ("Neste kort i vinduet", "klikk i kortet", "Cmd+H J K L, eller Cmd+piler"),
+    ("Hoppe til et kort", "klikk på raden i agentlista", "Cmd+1–9"),
+    ("Stoppe en Claude og alt ved siden av den", "hold musen over raden i agentlista og klikk ×", ""),
+    ("Stoppe en terminal ved siden av Claude-en", "hold musen over kortet og klikk ×", "Cmd+W"),
+    ("Nytt skall ved siden av Claude-en", "hold musen over kortet og klikk +", "Cmd+T"),
+    ("Se endringene i mappa", "", "Cmd+D"),
+    ("Skjule eller vise agentlista", "knappen ved siden av lista", "Cmd+S"),
+    ("Bare ett kort på skjermen, eller alle igjen", "knappen ved siden av lista", "Cmd+Enter"),
+    ("Kopiere tekst", "dra over teksten, og trykk Cmd+C. Sporer programmet musen, holder du Shift", "Cmd+C"),
+    ("Større eller mindre skrift", "", "Cmd+plus, Cmd+minus, Cmd+0"),
+    ("Innstillinger og alle tastene", "", "Cmd+, og Cmd+?"),
 ];
 
-/// Prefikset fra `NERDR_PREFIKS`, ellers `C-b`.
-fn prefiks() -> String {
-    Prefiks::fra_miljø().unwrap_or_default().navn()
-}
-
-fn taster(taster: &[Tast], prefiks: &str) -> String {
-    let tekst: Vec<String> = taster
-        .iter()
-        .map(|t| match t {
-            P(navn) => format!("{prefiks} {navn}"),
-            Egen(tast) => tast.to_string(),
-        })
-        .collect();
-    tekst.join(", ")
-}
-
 pub fn tekst() -> String {
-    let p = prefiks();
-    let merker: Vec<String> = MERKER.iter().map(|(m, hva)| format!("- {} {hva}", glyf(*m))).collect();
+    let merker: Vec<String> = MERKER.iter().map(|(m, hva)| format!("- {} {hva}", m.glyph())).collect();
     let mut ut = format!(
         "# nerdr, forklart for en agent
 
@@ -69,8 +42,8 @@ de gjør noe bestemt der. Svar med det de vil få til, og hvordan.
 
 - Forklar hva brukeren får til, ikke hvordan nerdr virker.
 - Nevn knappen eller musen først, og tasten som et alternativ, som «Klikk
-  «+ ny sesjon» øverst i agentlista, eller trykk {p} f.» Mange bruker bare musen.
-- Første gang du nevner en tast: «{p} f» betyr trykk {p}, slipp, og trykk f.
+  på knappen for ny sesjon øverst i agentlista, eller trykk Cmd+N.» Mange bruker bare musen.
+- Tastene er for Mac: Cmd er tasten ved siden av mellomrom.
 - Unngå ord som pane, socket, kjerne og prefiks, med mindre brukeren
   bruker dem selv. Si Claude, agentliste, fane og terminal.
 - Svar på det brukeren spurte om. Tabellen under er for deg, ikke for å gjentas.
@@ -83,14 +56,11 @@ Agentlista viser hvem som spør om noe, hvem som er ferdige og venter, og hvem s
 så brukeren ser hvem som trenger dem. Claude-ene kjører videre når nerdr lukkes,
 og er der neste gang.
 
-nerdr er en app, som åpnes fra Spotlight eller med `nerdr` i en terminal. Det
-som står her, gjelder TUI-et, `nerdr --tui` i en vanlig terminalfane, med den
-samme lista. Tastene i appen står på https://github.com/nicolayro/nerdr#taster.
+nerdr er en app, som åpnes fra Spotlight eller med `nerdr` i en terminal.
 Bare Claude-er som er startet i nerdr, vises, ikke de i en vanlig terminalfane.
-Hver Claude har en fane for seg, og skall ved siden av den får egne faner øverst.
-
-Tastene går til programmet i fanen, også esc og C-c. Veien ut til agentlista er
-{p} w, og esc i agentlista tar brukeren tilbake dit de var.
+Hver Claude har et kort, og skall ved siden av den får egne kort. Cmd+? i appen
+viser alle tastene. TUI-et, `nerdr --tui` i en vanlig terminalfane, har egne taster,
+som står i `nerdr-tui --help`.
 
 Merkene i agentlista:
 
@@ -103,25 +73,23 @@ Merkene i agentlista:
 ",
         merker.join("\n")
     );
-    for (hva, mus, t) in OFTEST {
-        ut += &format!("| {hva} | {mus} | {} |\n", taster(t, &p).replace('|', "\\|"));
+    for (hva, mus, taster) in OFTEST {
+        ut += &format!("| {hva} | {mus} | {taster} |\n");
     }
     ut += &format!(
         "
 ## Vanlige spørsmål
 
 - **En Claude vises ikke i agentlista:** den er startet i en vanlig terminalfane.
-  Avslutt den der, og fortsett samtalen i nerdr med «hent samtale» ({p} r).
+  Avslutt den der, og fortsett samtalen i nerdr med «fortsett en samtale» (Cmd+R).
 - **Mappene i velgeren:** velgeren søker i mappene brukeren har brukt Claude
-  i, og i alle mappene under {mapper}, utenom skjulte mapper og det som er
+  i, og i alle mappene under hjemmemappa, utenom skjulte mapper og det som er
   bygget. Mappene settes i skallets oppstartsfil, kolonseparert:
   `export {mapper_variabel}=~/git:~/kode`.
-- **En annen tast enn {p}:** `export {PREFIKS_VARIABEL}=<tast>`, som C-s eller
-  C-Space, i skallets oppstartsfil. Uten den gjelder C-b.
 - **Stoppe alle Claude-ene:** `nerdr-core stop <id>` for hver av dem i `nerdr-core ls`. Spør brukeren først.
-- **Dele skjermen i to:** nerdr har ingen splitter. Hver Claude har faner, og {p} c
-  starter et skall i en ny fane.
-- **Endre taster:** de kan ikke bindes om. Bare prefikset kan endres.
+- **Flere terminaler ved siden av hverandre:** hver terminal i en sesjon har et kort
+  og står ved siden av de andre. Cmd+T starter et skall.
+- **Endre taster:** de kan ikke bindes om.
 
 ## Det du kan gjøre selv
 
@@ -147,8 +115,7 @@ Sitter brukeren fast, gjør nerdr noe rart, eller vil de ha noe annerledes, si
 at de kan lage en issue på https://github.com/nicolayro/nerdr/issues. Lag den
 ikke selv.
 ",
-        mapper = ny::mapper(),
-        mapper_variabel = ny::MAPPER_VARIABEL,
+        mapper_variabel = ROOTS_VARIABLE,
     );
     ut
 }
@@ -156,19 +123,6 @@ ikke selv.
 #[cfg(test)]
 mod tester {
     use super::*;
-    use crate::hjelp::PREFIKSTASTER;
-
-    #[test]
-    fn hver_prefikstast_står_i_hjelpen() {
-        let i_hjelpen: Vec<&str> = PREFIKSTASTER.iter().flat_map(|(t, _)| t.split_whitespace()).collect();
-        for (hva, _, taster) in OFTEST {
-            for tast in taster {
-                if let P(tast) = tast {
-                    assert!(i_hjelpen.contains(tast), "{hva}: {tast}");
-                }
-            }
-        }
-    }
 
     #[test]
     fn hver_rad_har_mus_eller_tast() {
@@ -178,8 +132,7 @@ mod tester {
     }
 
     #[test]
-    fn tastene_står_med_prefikset() {
-        assert_eq!(taster(&[P(")"), P("(")], "C-a"), "C-a ), C-a (");
-        assert_eq!(taster(&[Egen("C-c i agentlista"), P("d")], "C-b"), "C-c i agentlista, C-b d");
+    fn teksten_peker_til_tastene_i_tui_et() {
+        assert!(tekst().contains("nerdr-tui --help"));
     }
 }

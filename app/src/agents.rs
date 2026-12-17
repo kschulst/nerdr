@@ -740,7 +740,7 @@ fn time(c: &Card, folded: bool, l: &Look, now: u64) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{hits, title_of};
-    use nerdr_client::agent::Badge;
+    use nerdr_client::agent::{Badge, Unseen};
     use nerdr_client::list::{Card, Entry, Layout, Pins, arrange, cards};
     use nerdr_client::repo::Repo;
     use nerdr_client::roster::Roster;
@@ -767,7 +767,7 @@ mod tests {
         let mut roster = Roster::default();
         roster.replace(&list, &|_: u32| None);
         let terminals = roster.terminals().to_vec();
-        let cards = cards(&terminals, |t| Repo::read(&t.folder), current, true, &mut Pins::default(), Timestamp::now());
+        let cards = cards(&terminals, |t| Repo::read(&t.folder), current, true, Unseen::AsUnread, &mut Pins::default(), Timestamp::now());
         (root, terminals, cards)
     }
 

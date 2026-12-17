@@ -13,60 +13,64 @@ use std::{env, thread};
 
 use nerdr_core_protocol::paths;
 use nerdr_core_protocol::terminal::StartParams;
-use nerdr_kjerne::kobling::{forbindelse, forbindelse_med, medfølgende_binær};
-use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::tekst::med_tilde;
-use nerdr_kjerne::{agent, konfigkatalog, samtaler, start};
+use nerdr_client::agent::{Claude, ClaudeState};
+use nerdr_client::claude_code::ClaudeCode;
+use nerdr_client::dirs;
+use nerdr_client::id::ConversationId;
+use nerdr_client::launch::{self, Launch};
+use nerdr_client::link::{IfDown, bundled_binary, connect_blocking_with};
+use nerdr_client::terminal::Terminal;
+use nerdr_client::text::with_tilde;
 use serde_json::json;
 
-use crate::kommandoer::{kjernefeil, oppføringer, registeret, skriv, terminaler_fra};
+use crate::kommandoer::{kjernefeil, koble, roster_fra, skriv};
 
 /// Kjernen stopper hver terminal med en frist på 2 sekunder, alle samtidig.
 const VENT_PÅ_STOPP: Duration = Duration::from_secs(15);
 
 struct Flytt {
-    samtale: String,
+    samtale: ConversationId,
     mappe: PathBuf,
     navn: String,
     opptatt: bool,
 }
 
 pub fn oppgrader(ja: bool) -> io::Result<()> {
-    let Some(mut c) = forbindelse(false)? else {
+    let Some(mut c) = koble(IfDown::Leave)? else {
         return skriv("Ingen kjerne kjører, så det er ingenting å oppgradere.\n");
     };
-    let terminaler = terminaler_fra(&mut c)?;
+    let claude_code = ClaudeCode::from_env();
+    let roster = roster_fra(&mut c, &claude_code)?;
     drop(c);
-    let prosjekter = konfigkatalog().join("projects");
-    let claude_er = oppføringer(&terminaler, &registeret());
+    let levende: Vec<&Terminal> = roster.terminals().iter().filter(|t| t.exit().is_none()).collect();
+    let claude_er: Vec<&Terminal> = levende.iter().copied().filter(|t| t.claude).collect();
     let (mut flytt, mut uten_samtale) = (Vec::new(), Vec::new());
-    for o in &claude_er {
-        let t = o.terminal;
-        let Some(samtale) = o.claude.samtale.clone() else {
-            uten_samtale.push(format!("{}  {}", t.id, med_tilde(&t.mappe)));
+    for t in &claude_er {
+        let registrert = roster.registered(&t.id);
+        let Some(samtale) = registrert.map(|r| r.conversation.clone()) else {
+            uten_samtale.push(format!("{}  {}", t.id, with_tilde(&t.folder)));
             continue;
         };
-        let mappe = samtaler::finn(&prosjekter, &samtale).map_or_else(|| t.mappe.clone(), |s| s.mappe);
+        let mappe = claude_code.find(&samtale).map_or_else(|| t.folder.clone(), |s| s.folder);
         // En kjerne uten sesjonsnavn gir id-en som navn.
-        let uten_navn = [String::new(), t.sesjon.clone(), t.id.clone()].contains(&t.sesjonsnavn);
-        let navn = if uten_navn { start::sesjonsnavn(&mappe) } else { t.sesjonsnavn.clone() };
-        let merke = agent::agent(t, None, false).map(|a| a.merke(u64::MAX));
-        flytt.push(Flytt { samtale, mappe, navn, opptatt: matches!(merke, Some(Merke::Jobber | Merke::Spør)) });
+        let uten_navn = [String::new(), t.session.to_string(), t.id.to_string()].contains(&t.session_name);
+        let navn = if uten_navn { launch::claude(&mappe, Launch::default()).session_name.unwrap_or_default() } else { t.session_name.clone() };
+        let tilstand = Claude::of(t, registrert).state;
+        flytt.push(Flytt { samtale, mappe, navn, opptatt: matches!(tilstand, Some(ClaudeState::Working | ClaudeState::Asking)) });
     }
-    let er_claude = |id: &str| claude_er.iter().any(|o| o.terminal.id == id);
-    let stoppes: Vec<String> = terminaler
+    let stoppes: Vec<String> = levende
         .iter()
-        .filter(|t| t.avsluttet.is_none() && !er_claude(&t.id))
-        .map(|t| format!("{}  {}  {}", t.id, t.fanenavn(), med_tilde(&t.mappe)))
+        .filter(|t| !t.claude)
+        .map(|t| format!("{}  {}  {}", t.id, t.tab_name(), with_tilde(&t.folder)))
         .collect();
 
-    let binær = medfølgende_binær();
+    let binær = bundled_binary();
     let mut ut = format!("Den nye kjernen er {}.\n", binær.display());
     if !flytt.is_empty() {
         ut += "\nStartes på nytt med samtalen sin:\n";
         for f in &flytt {
             let opptatt = if f.opptatt { "  (holder på nå, og avbrytes)" } else { "" };
-            ut += &format!("  {}  {}{opptatt}\n", f.navn, med_tilde(&f.mappe));
+            ut += &format!("  {}  {}{opptatt}\n", f.navn, with_tilde(&f.mappe));
         }
     }
     if !uten_samtale.is_empty() || !stoppes.is_empty() {
@@ -100,7 +104,7 @@ fn spør_om_lov() -> io::Result<bool> {
 }
 
 fn fortsett_løsrevet() -> io::Result<()> {
-    let mappe = nerdr_kjerne::datamappe().ok_or_else(|| io::Error::other("fant ikke hjemmemappa"))?;
+    let mappe = dirs::data_dir().ok_or_else(|| io::Error::other("fant ikke hjemmemappa"))?;
     std::fs::create_dir_all(&mappe)?;
     let logg = mappe.join("oppgrader.log");
     let fil = File::create(&logg)?;
@@ -115,7 +119,7 @@ fn fortsett_løsrevet() -> io::Result<()> {
         .spawn()?;
     skriv(&format!(
         "\nTerminalen du står i, stoppes også. Oppgraderingen fortsetter i bakgrunnen, og loggen er i {}.\n",
-        med_tilde(&logg)
+        with_tilde(&logg)
     ))
 }
 
@@ -136,12 +140,12 @@ fn bytt(binær: &Path, flytt: &[Flytt]) -> io::Result<()> {
     }
     skriv("Den gamle kjernen er stoppet.\n")?;
 
-    let mut c = forbindelse_med(binær, true)?.ok_or_else(|| io::Error::other("den nye kjernen startet ikke"))?;
+    let mut c = connect_blocking_with(binær, IfDown::Start)?.map(|(c, _)| c).ok_or_else(|| io::Error::other("den nye kjernen startet ikke"))?;
     let mut feil = 0;
     for f in flytt {
         // Uten `-n`, som ville gitt samtalen sesjonsnavnet som tittel.
-        let valg = start::Valg { samtale: Some(&f.samtale), ..start::Valg::default() };
-        let params = StartParams { session_name: Some(f.navn.clone()), ..start::claude(&f.mappe, valg) };
+        let valg = Launch { conversation: Some(&f.samtale), ..Launch::default() };
+        let params = StartParams { session_name: Some(f.navn.clone()), ..launch::claude(&f.mappe, valg) };
         match c.request("terminal.start", json!(params)) {
             Ok(_) => skriv(&format!("Startet {} på nytt.\n", f.navn))?,
             Err(e) => {

@@ -7,6 +7,7 @@ use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
 use nerdr_core_protocol::screen::ScrollbackResult;
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, Role, Terminal};
+use nerdr_client::agent::Unseen;
 use nerdr_client::event::Event;
 use nerdr_client::link::Message;
 use nerdr_client::list::cards;
@@ -56,7 +57,7 @@ impl TerminalView {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id.to_string() }, None);
                             }
                             self.terminals =
-                                cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_deref(), self.batches, &mut self.pins, Timestamp::now());
+                                cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_deref(), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
                             let ids: HashSet<&str> = self.terminals.iter().flat_map(|c| std::iter::once(c.id.as_str()).chain(c.tabs.iter().map(|s| s.id.as_str()))).collect();
                             self.diffs.retain(|id, _| ids.contains(id.as_str()));
                             self.diff_shown.retain(|id| ids.contains(id.as_str()));

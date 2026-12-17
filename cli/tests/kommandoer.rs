@@ -1,8 +1,8 @@
 //! `liste`, `ny` og `samtaler` mot en isolert kjerne, med `falsk-claude.sh` som Claude.
 
-#[path = "../../kjerne/tests/felles/mod.rs"]
+#[path = "../../client/tests/common/mod.rs"]
 #[allow(dead_code)]
-mod felles;
+mod common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
-use felles::IsolertKjerne;
+use common::{IsolatedCore, wait_for};
+use nerdr_client::link::Message;
 use serde_json::Value;
 
 /// Testens egen mappe, med skallet og konfigmappa til Claude Code.
@@ -95,7 +96,7 @@ fn vent_på_liste(m: &Miljø, socket: &Path, ferdig: impl Fn(&Value) -> bool) ->
 #[test]
 fn ny_starter_claude_og_liste_viser_at_den_spør() {
     let m = Miljø::ny("ny");
-    let kjerne = IsolertKjerne::start();
+    let kjerne = IsolatedCore::start();
     let mappe = m.mappe("prosjekt");
 
     let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json", "--navn", "ticket 11", "--", "it's $HOME"]);
@@ -120,7 +121,7 @@ fn ny_starter_claude_og_liste_viser_at_den_spør() {
 #[test]
 fn samme_mappe_igjen_gir_neste_sesjonsnavn() {
     let m = Miljø::ny("navn");
-    let kjerne = IsolertKjerne::start();
+    let kjerne = IsolatedCore::start();
     let mappe = m.mappe("api");
 
     let første = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json"]);
@@ -133,14 +134,18 @@ fn samme_mappe_igjen_gir_neste_sesjonsnavn() {
 #[test]
 fn en_samtale_som_kjører_startes_ikke_en_gang_til() {
     let m = Miljø::ny("kjorer");
-    let kjerne = IsolertKjerne::start();
+    let kjerne = IsolatedCore::start();
     let mappe = m.mappe("prosjekt");
     let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json"]);
     let id = ny["terminal"].as_str().unwrap();
 
     // Claude Code skriver registerfila på pid-en til forgrunnsprosessen.
-    let (mut kobling, mottaker) = kjerne.koble();
-    let svar = felles::kall(&mut kobling, &mottaker, "terminal.get", serde_json::json!({ "id": id }));
+    let (mut link, mottaker) = kjerne.connect();
+    let kall = link.call_value("terminal.get", serde_json::json!({ "id": id })).unwrap();
+    let svar = wait_for(&mottaker, |m| match m {
+        Message::Reply { id: i, result } if *i == kall => Some(result.clone().expect("terminal.get feilet")),
+        _ => None,
+    });
     let pid = svar["foreground"]["pid"].as_u64().or(svar["pid"].as_u64()).unwrap();
     let samtale = "11111111-1111-1111-1111-111111111111";
     fs::write(m.konfig.join(format!("sessions/{pid}.json")), format!(r#"{{"sessionId":"{samtale}","updatedAt":1}}"#)).unwrap();
@@ -156,7 +161,7 @@ fn en_samtale_som_kjører_startes_ikke_en_gang_til() {
 #[test]
 fn ugyldige_argumenter_gir_feil_uten_å_starte_noe() {
     let m = Miljø::ny("feil");
-    let kjerne = IsolertKjerne::start();
+    let kjerne = IsolatedCore::start();
     let mappe = m.mappe("prosjekt");
 
     let ukjent = m.nerdr(&kjerne.socket, &["ny", "--fortsett", "finnes-ikke"]);

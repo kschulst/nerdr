@@ -1,134 +1,194 @@
-//! `liste`, `samtaler` og `ny`: det samme som i TUI-et, for script og agenter.
+//! `liste`, `samtaler` og `ny`: det samme som i appen, for script og agenter.
 //!
 //! JSON-formatet har `versjon`. Felt legges til, men endres ikke, så det som
 //! leser det, ikke slutter å virke.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
+use nerdr_client::agent::{Badge, Claude, ClaudeState, Group, Unseen};
+use nerdr_client::claude_code::{ClaudeCode, Conversation};
+use nerdr_client::id::{ConversationId, TerminalId};
+use nerdr_client::launch::{self, Launch};
+use nerdr_client::link::{self, IfDown};
+use nerdr_client::list::{self, Card, Entry, Layout, Pins, Section};
+use nerdr_client::repo::Repo;
+use nerdr_client::roster::Roster;
+use nerdr_client::search::CONVERSATIONS;
+use nerdr_client::terminal::Terminal;
+use nerdr_client::text::folder_name;
+use nerdr_client::time::{Timestamp, short_age};
 use nerdr_core_protocol::Connection;
 use nerdr_core_protocol::session::SessionListResult;
-use nerdr_core_protocol::terminal::{ListResult, Terminal as KjerneTerminal};
-use nerdr_kjerne::kobling::forbindelse;
-use nerdr_kjerne::agent;
-use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::register::{self, Claude, Tilstand};
-use nerdr_kjerne::samtaler::Samtale;
-use nerdr_kjerne::terminaler::{self, Terminal};
-use nerdr_kjerne::{git, konfigkatalog, ms, nå_ms, samtaler, start};
+use nerdr_core_protocol::terminal::{ListResult, Terminal as CoreTerminal};
 use serde_json::{Value, json};
-
-use nerdr_kjerne::grupper::{self, Plassering, Rad, glyf};
-use nerdr_kjerne::ny;
-use nerdr_kjerne::tekst::{mappenavn, varighet};
 
 const VERSJON: u32 = 1;
 
-/// En Claude i kjernen, med det `liste` viser om den.
-pub(crate) struct Oppføring<'a> {
-    pub(crate) terminal: &'a Terminal,
-    pub(crate) claude: Claude,
-    merke: Merke,
-    /// Da Claude-en kom inn i delen, som i TUI-et.
-    siden: Option<u64>,
-    /// Fanen i sesjonen, talt fra 0 etter når terminalene ble laget.
-    vindu: usize,
+/// Hva `ny` starter: samtalen som fortsettes, navnet og den første meldingen.
+#[derive(Clone, Copy, Default)]
+pub struct Valg<'a> {
+    pub samtale: Option<&'a str>,
+    pub navn: Option<&'a str>,
+    pub prompt: Option<&'a str>,
 }
 
-/// Gruppert og sortert som lista i TUI-et. Uten kjerne er det ingen Claude-er,
+/// Et kort i `liste`. Kommandoene viser bare Claude-er, så kortet har alltid et merke.
+struct Oppføring<'a> {
+    kort: &'a Card,
+    terminal: &'a Terminal,
+    merke: Badge,
+    claude: Claude,
+    /// Fanen i sesjonen, talt fra 0 etter når terminalene ble laget.
+    vindu: usize,
+    /// Et medlem i et kull som har et kort over seg.
+    rykket_inn: bool,
+}
+
+/// Gruppert og sortert som lista i appen. Uten kjerne er det ingen Claude-er,
 /// og `liste` starter ingen.
 pub fn liste(som_json: bool) -> io::Result<()> {
-    let terminaler = terminaler_uten_start()?.unwrap_or_default();
-    skriv(&liste_ut(&terminaler, &registeret(), som_json))
+    let claude_code = ClaudeCode::from_env();
+    let roster = match koble(IfDown::Leave)? {
+        Some(mut c) => roster_fra(&mut c, &claude_code)?,
+        None => Roster::default(),
+    };
+    skriv(&liste_ut(&roster, som_json))
 }
 
 /// Det `liste` skriver, uten kjernen, så fasiten kan lages fra en fast liste.
-pub(crate) fn liste_ut(terminaler: &[Terminal], registeret: &Path, som_json: bool) -> String {
-    let oppføringer = oppføringer(terminaler, registeret);
-    let kort: Vec<Terminal> = oppføringer.iter().map(|o| o.terminal.clone()).collect();
-    let rader = rader(&kort, &oppføringer);
-    let i_rekkefølge: Vec<&Oppføring> = rader.iter().filter_map(|r| oppføring(&oppføringer, r)).collect();
+pub(crate) fn liste_ut(roster: &Roster, som_json: bool) -> String {
+    // En Claude ingen nerdr har vært inne i, regnes som sett: lista viser hva som venter på deg.
+    let kort = list::cards(roster.terminals(), |t| Repo::read(&t.folder), None, true, Unseen::AsSeen, &mut Pins::default(), Timestamp::now());
+    let seksjoner = seksjoner(roster, &kort);
 
     if som_json {
-        return format!("{}\n", liste_json(&i_rekkefølge));
+        let alle: Vec<&Oppføring> = seksjoner.iter().flat_map(|(_, rader)| rader).collect();
+        return format!("{}\n", liste_json(&alle));
+    }
+    if seksjoner.is_empty() {
+        return "Ingen Claude-er.\n".into();
     }
     let mut ut = String::new();
-    if oppføringer.is_empty() {
-        ut += "Ingen Claude-er.\n";
-    }
-    for rad in &rader {
-        let Some(o) = oppføring(&oppføringer, rad) else {
-            match rad {
-                Rad::Tom => ut.push('\n'),
-                Rad::Overskrift(o) => {
-                    let _ = writeln!(ut, "{}", o.tittel());
-                }
-                _ => {}
-            }
-            continue;
-        };
-        let mappe = &o.terminal.mappe;
-        let repo = git::les(mappe);
-        let navn = repo.as_ref().map_or_else(|| mappenavn(mappe), |r| r.navn.clone());
-        let branch = repo.and_then(|r| r.branch).map(|b| format!(" › {b}")).unwrap_or_default();
-        let oppgave = o.terminal.oppgave().map(|t| format!("  {t}")).unwrap_or_default();
-        let sesjon = &o.terminal.sesjonsnavn;
-        let _ = writeln!(ut, "{}  {:<5}  {sesjon}  {navn}{branch}{oppgave}", glyf(o.merke), o.terminal.id);
+    for (i, (seksjon, rader)) in seksjoner.iter().enumerate() {
+        if i > 0 {
+            ut.push('\n');
+        }
+        let _ = writeln!(ut, "{}", tittel(*seksjon));
+        for o in rader {
+            let (t, c) = (o.terminal, o.kort);
+            let innrykk = if o.rykket_inn { "  " } else { "" };
+            let branch = c.branch.as_ref().map(|b| format!(" › {b}")).unwrap_or_default();
+            let oppgave = t.task().map(|t| format!("  {t}")).unwrap_or_default();
+            let _ = writeln!(ut, "{innrykk}{}  {:<5}  {}  {}{branch}{oppgave}", o.merke.glyph(), t.id.as_str(), t.session_name, c.project);
+        }
     }
     ut
 }
 
-pub fn samtaler(som_json: bool) -> io::Result<()> {
-    let terminaler = terminaler_uten_start()?.unwrap_or_default();
-    skriv(&samtaler_ut(&terminaler, &konfigkatalog(), som_json))
+fn tittel(seksjon: Section) -> &'static str {
+    match seksjon {
+        Section::Active => "AKTIVE",
+        Section::Done => "FERDIGE",
+        Section::Waiting => "VENTER",
+        Section::Working => "JOBBER",
+        Section::Idle => "LEDIGE",
+    }
 }
 
-/// `konfig` er mappa til Claude Code, med `sessions` og `projects`.
-pub(crate) fn samtaler_ut(terminaler: &[Terminal], konfig: &Path, som_json: bool) -> String {
-    let kjører = kjørende_samtaler(terminaler, &konfig.join("sessions"));
-    let samtaler = samtaler::siste(&konfig.join("projects"), ny::SAMTALER, &kjører);
+/// Radene i lista, uten kort som ikke er Claude-er. Kullet står samlet, med lederen
+/// først og medlemmene rykket inn under den.
+fn seksjoner<'a>(roster: &'a Roster, kort: &'a [Card]) -> Vec<(Section, Vec<Oppføring<'a>>)> {
+    let oppføring = |c: &'a Card, rykket_inn: bool| -> Option<Oppføring<'a>> {
+        let terminal = roster.get(&c.id)?;
+        Some(Oppføring {
+            kort: c,
+            terminal,
+            merke: c.badge?,
+            claude: Claude::of(terminal, roster.registered(&c.id)),
+            vindu: fane(roster.terminals(), terminal),
+            rykket_inn,
+        })
+    };
+    list::arrange(kort, Layout::ActiveDone)
+        .into_iter()
+        .map(|(seksjon, entries)| {
+            let rader = entries
+                .into_iter()
+                .flat_map(|e| match e {
+                    Entry::Card(c) => oppføring(c, false).into_iter().collect::<Vec<_>>(),
+                    Entry::Batch(b) => {
+                        let leder = b.lead.and_then(|c| oppføring(c, false));
+                        let rykket_inn = leder.is_some();
+                        leder.into_iter().chain(b.cards.iter().filter_map(|c| oppføring(c, rykket_inn))).collect()
+                    }
+                })
+                .collect::<Vec<_>>();
+            (seksjon, rader)
+        })
+        .filter(|(_, rader)| !rader.is_empty())
+        .collect()
+}
+
+/// Id-ene gjenbrukes aldri, så rekkefølgen på dem er rekkefølgen terminalene ble laget i.
+fn fane(alle: &[Terminal], t: &Terminal) -> usize {
+    alle.iter().filter(|a| a.session == t.session && a.id < t.id).count()
+}
+
+pub fn samtaler(som_json: bool) -> io::Result<()> {
+    let claude_code = ClaudeCode::from_env();
+    let roster = match koble(IfDown::Leave)? {
+        Some(mut c) => roster_fra(&mut c, &claude_code)?,
+        None => Roster::default(),
+    };
+    skriv(&samtaler_ut(&roster, &claude_code, som_json))
+}
+
+pub(crate) fn samtaler_ut(roster: &Roster, claude_code: &ClaudeCode, som_json: bool) -> String {
+    let samtaler = claude_code.recent(CONVERSATIONS, &kjørende_samtaler(roster));
 
     if som_json {
         return format!("{}\n", samtaler_json(&samtaler));
     }
-    let mut ut = String::new();
     if samtaler.is_empty() {
-        ut += "Ingen tidligere samtaler.\n";
+        return "Ingen tidligere samtaler.\n".into();
     }
+    let nå = Timestamp::now();
+    let mut ut = String::new();
     for s in &samtaler {
-        let alder = varighet(nå_ms().saturating_sub(ms(s.endret)));
-        let _ = writeln!(ut, "{alder:>4}  {}  {}  {}", s.id, mappenavn(&s.mappe), s.tittel);
+        let _ = writeln!(ut, "{:>4}  {}  {}  {}", short_age(nå.since(s.changed)), s.id, folder_name(&s.folder), s.title);
     }
     ut
 }
 
 /// Uten `mappe` fortsettes samtalen i mappa den hørte til.
-pub fn ny(mappe: Option<&str>, valg: start::Valg, som_json: bool) -> io::Result<()> {
-    let fortsett = valg.samtale;
-    if let Some(id) = fortsett.filter(|id| !samtaler::gyldig_id(id)) {
-        return Err(io::Error::other(format!("{id} er ikke en id for en samtale")));
-    }
+pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
+    let samtale = valg
+        .samtale
+        .map(|id| ConversationId::parse(id).ok_or_else(|| io::Error::other(format!("{id} er ikke en id for en samtale"))))
+        .transpose()?;
+    let claude_code = ClaudeCode::from_env();
     // Uten start, så en feil i argumentene ikke starter en kjerne.
-    let mut forbindelse = forbindelse(false)?;
-    let eksisterende = match forbindelse.as_mut() {
-        Some(c) => terminaler_fra(c)?,
-        None => Vec::new(),
+    let mut forbindelse = koble(IfDown::Leave)?;
+    let roster = match forbindelse.as_mut() {
+        Some(c) => roster_fra(c, &claude_code)?,
+        None => Roster::default(),
     };
-    if let Some(id) = fortsett
-        && let Some(t) = terminal_med_samtale(&eksisterende, &registeret(), id)
+    if let Some(id) = &samtale
+        && let Some(t) = terminal_med_samtale(&roster, id)
     {
         return Err(io::Error::other(format!("samtalen {id} kjører alt, i {}", t.id)));
     }
-    let mappe: PathBuf = match (mappe, fortsett) {
+    let mappe: PathBuf = match (mappe, &samtale) {
         (Some(mappe), _) => {
             fs::canonicalize(mappe).map_err(|feil| io::Error::other(format!("fant ikke mappa {mappe}: {feil}")))?
         }
-        (None, Some(id)) => samtaler::finn(&konfigkatalog().join("projects"), id)
-            .ok_or_else(|| io::Error::other(format!("fant ingen samtale med id {id}")))?
-            .mappe,
+        (None, Some(id)) => {
+            claude_code.find(id).ok_or_else(|| io::Error::other(format!("fant ingen samtale med id {id}")))?.folder
+        }
         (None, None) => unreachable!("main krever mappe eller --fortsett"),
     };
     if !mappe.is_dir() {
@@ -137,28 +197,29 @@ pub fn ny(mappe: Option<&str>, valg: start::Valg, som_json: bool) -> io::Result<
 
     let mut c = match forbindelse {
         Some(c) => c,
-        None => forbindelse_med_start()?,
+        None => koble(IfDown::Start)?.ok_or_else(|| io::Error::other("fikk ikke kontakt med kjernen"))?,
     };
-    let mut params = start::claude(&mappe, valg);
-    if let Some(forelder) = std::env::var("NERDR_CORE_TERMINAL").ok().filter(|t| !t.is_empty()) {
-        params.labels.insert(terminaler::FORELDER.into(), forelder);
-    }
+    let forelder = env::var("NERDR_CORE_TERMINAL").ok().filter(|t| !t.is_empty()).map(TerminalId::from);
+    let params = launch::claude(
+        &mappe,
+        Launch { conversation: samtale.as_ref(), name: valg.navn, prompt: valg.prompt, parent: forelder.as_ref() },
+    );
     let svar = c.request("terminal.start", json!(params)).map_err(kjernefeil)?;
-    let startet: KjerneTerminal = serde_json::from_value(svar).map_err(io::Error::other)?;
+    let startet: CoreTerminal = serde_json::from_value(svar).map_err(io::Error::other)?;
     // Kjernen kan ha lagt et tall på navnet, og svaret har bare id-en.
     let svar = c.request("session.list", json!({})).map_err(kjernefeil)?;
     let sesjoner: SessionListResult = serde_json::from_value(svar).map_err(io::Error::other)?;
-    let t = terminaler::fra_kjernen(&startet, &sesjoner.sessions);
+    let t = Terminal::from_core(&startet, &sesjoner.sessions);
 
     skriv(&if som_json {
         format!("{}\n", ny_json(&t, &mappe, valg.navn))
     } else {
-        format!("Startet Claude i {} ({}, sesjonen {}).\n", mappe.display(), t.id, t.sesjonsnavn)
+        format!("Startet Claude i {} ({}, sesjonen {}).\n", mappe.display(), t.id, t.session_name)
     })
 }
 
-pub fn ny_chat(valg: start::Valg, som_json: bool) -> io::Result<()> {
-    let mappe = start::chatmappe().map_err(|feil| io::Error::other(format!("fikk ikke laget mappa for chat: {feil}")))?;
+pub fn ny_chat(valg: Valg, som_json: bool) -> io::Result<()> {
+    let mappe = launch::chat_folder().map_err(|feil| io::Error::other(format!("fikk ikke laget mappa for chat: {feil}")))?;
     ny(Some(&mappe.to_string_lossy()), valg, som_json)
 }
 
@@ -170,116 +231,72 @@ pub fn skriv(tekst: &str) -> io::Result<()> {
     }
 }
 
-pub(crate) fn registeret() -> PathBuf {
-    konfigkatalog().join("sessions")
-}
-
 pub(crate) fn kjernefeil(feil: nerdr_core_protocol::Error) -> io::Error {
     io::Error::other(format!("kjernen svarte med feil: {feil}"))
 }
 
-fn forbindelse_med_start() -> io::Result<Connection> {
-    forbindelse(true)?.ok_or_else(|| io::Error::other("fikk ikke kontakt med kjernen"))
+/// `None` når ingen kjerne lytter og `IfDown::Leave`.
+pub(crate) fn koble(hvis_nede: IfDown) -> io::Result<Option<Connection>> {
+    Ok(link::connect_blocking(hvis_nede)?.map(|(c, _)| c))
 }
 
-/// `None` når ingen kjerne lytter.
-fn terminaler_uten_start() -> io::Result<Option<Vec<Terminal>>> {
-    forbindelse(false)?.map(|mut c| terminaler_fra(&mut c)).transpose()
-}
-
-pub(crate) fn terminaler_fra(c: &mut Connection) -> io::Result<Vec<Terminal>> {
+pub(crate) fn roster_fra(c: &mut Connection, claude_code: &ClaudeCode) -> io::Result<Roster> {
     let svar = c.request("terminal.list", json!({})).map_err(kjernefeil)?;
     let liste: ListResult = serde_json::from_value(svar).map_err(io::Error::other)?;
-    Ok(liste.terminals.iter().map(|t| terminaler::fra_kjernen(t, &liste.sessions)).collect())
+    let mut roster = Roster::default();
+    roster.replace(&liste, &|pid| claude_code.registered(pid));
+    Ok(roster)
 }
 
-/// Claude-ene som kjører, uten dem som har avsluttet.
-pub(crate) fn oppføringer<'a>(alle: &'a [Terminal], registeret: &Path) -> Vec<Oppføring<'a>> {
-    alle.iter()
-        .filter(|t| t.claude && t.avsluttet.is_none())
-        .filter_map(|t| {
-            let samtale = register::samtale(registeret, t.pid);
-            let agent = agent::agent(t, samtale.as_ref(), false)?;
-            // En Claude ingen nerdr har vært inne i, regnes som sett, som i TUI-et.
-            let merke = agent.merke(t.sett.unwrap_or(u64::MAX));
-            Some(Oppføring { terminal: t, claude: t.claude(samtale.as_ref()), merke, siden: agent.endret(), vindu: fane(alle, t) })
-        })
-        .collect()
+/// Samtalene som kjører i terminalene i kjernen, fra registeret.
+fn kjørende_samtaler(roster: &Roster) -> HashSet<ConversationId> {
+    levende(roster).filter_map(|t| roster.registered(&t.id)).map(|r| r.conversation.clone()).collect()
 }
 
-/// Id-ene gjenbrukes aldri, så rekkefølgen på dem er rekkefølgen terminalene ble laget i.
-fn fane(alle: &[Terminal], t: &Terminal) -> usize {
-    alle.iter().filter(|a| a.sesjon == t.sesjon && terminaler::nummer(&a.id) < terminaler::nummer(&t.id)).count()
+fn terminal_med_samtale<'a>(roster: &'a Roster, id: &ConversationId) -> Option<&'a Terminal> {
+    levende(roster).find(|t| roster.registered(&t.id).is_some_and(|r| r.conversation == *id))
 }
 
-/// Radene i lista, som i TUI-et. `kort` er terminalene til `oppføringer`.
-fn rader<'a>(kort: &'a [Terminal], oppføringer: &[Oppføring]) -> Vec<Rad<'a>> {
-    grupper::rader(kort, |t| {
-        let o = oppføringer.iter().find(|o| o.terminal.id == t.id)?;
-        Some(Plassering::fra(o.merke, o.siden))
-    })
-}
-
-fn oppføring<'a>(oppføringer: &'a [Oppføring], rad: &Rad) -> Option<&'a Oppføring<'a>> {
-    match rad {
-        Rad::Kort(t, _) => oppføringer.iter().find(|o| o.terminal.id == t.id),
-        _ => None,
-    }
-}
-
-/// Samtalene som kjører i terminalene i kjernen, fra registeret på pid-en.
-fn kjørende_samtaler(terminaler: &[Terminal], registeret: &Path) -> HashSet<String> {
-    terminaler
-        .iter()
-        .filter(|t| t.avsluttet.is_none())
-        .filter_map(|t| register::samtale(registeret, t.pid))
-        .map(|s| s.id)
-        .collect()
-}
-
-fn terminal_med_samtale<'a>(terminaler: &'a [Terminal], registeret: &Path, id: &str) -> Option<&'a Terminal> {
-    terminaler
-        .iter()
-        .filter(|t| t.avsluttet.is_none())
-        .find(|t| register::samtale(registeret, t.pid).is_some_and(|s| s.id == id))
+fn levende(roster: &Roster) -> impl Iterator<Item = &Terminal> {
+    roster.terminals().iter().filter(|t| t.exit().is_none())
 }
 
 /// Det `liste --json` skriver. Feltnavnene er kontrakten med script og agenter,
-/// så de endres ikke, og tester låser dem. `pane` er terminal-id-en, som `terminal`,
+/// så de endres ikke, og fasiten låser dem. `pane` er terminal-id-en, som `terminal`,
 /// og `sesjon` er navnet på sesjonen.
 fn liste_json(oppføringer: &[&Oppføring]) -> Value {
     let sesjoner: Vec<_> = oppføringer
         .iter()
         .map(|o| {
             let (t, c) = (o.terminal, &o.claude);
-            let repo = git::les(&t.mappe);
+            let repo = Repo::read(&t.folder);
             json!({
                 "pane": t.id,
                 "terminal": t.id,
-                "sesjon": t.sesjonsnavn,
-                "sesjon_id": t.sesjon,
+                "sesjon": t.session_name,
+                "sesjon_id": t.session,
                 "vindu": o.vindu.to_string(),
-                "tilstand": c.tilstand.map(tilstand),
-                "merke": o.merke.navn(),
-                "gruppe": o.merke.gruppe().navn(),
-                "endret": c.endret,
-                "mappe": t.mappe,
-                "repo": repo.as_ref().map(|r| &r.navn),
+                "tilstand": c.state.map(tilstand),
+                "merke": merke(o.merke),
+                "gruppe": gruppe(o.merke.group()),
+                "endret": c.changed.millis(),
+                "mappe": t.folder,
+                "repo": repo.as_ref().map(|r| &r.name),
                 "branch": repo.and_then(|r| r.branch),
-                "oppgave": t.oppgave(),
-                "samtale": c.samtale,
-                "sett": t.sett,
-                "forelder": t.forelder,
+                "oppgave": t.task(),
+                "samtale": c.conversation,
+                "sett": t.labels.seen.map(Timestamp::millis),
+                "forelder": t.labels.parent,
             })
         })
         .collect();
     json!({ "versjon": VERSJON, "sesjoner": sesjoner })
 }
 
-fn samtaler_json(samtaler: &[Samtale]) -> Value {
+fn samtaler_json(samtaler: &[Conversation]) -> Value {
     let samtaler: Vec<_> = samtaler
         .iter()
-        .map(|s| json!({ "id": s.id, "mappe": s.mappe, "tittel": s.tittel, "endret": ms(s.endret) }))
+        .map(|s| json!({ "id": s.id, "mappe": s.folder, "tittel": s.title, "endret": s.changed.millis() }))
         .collect();
     json!({ "versjon": VERSJON, "samtaler": samtaler })
 }
@@ -287,8 +304,8 @@ fn samtaler_json(samtaler: &[Samtale]) -> Value {
 fn ny_json(t: &Terminal, mappe: &Path, navn: Option<&str>) -> Value {
     json!({
         "versjon": VERSJON,
-        "sesjon": t.sesjonsnavn,
-        "sesjon_id": t.sesjon,
+        "sesjon": t.session_name,
+        "sesjon_id": t.session,
         "pane": t.id,
         "terminal": t.id,
         "mappe": mappe,
@@ -296,65 +313,40 @@ fn ny_json(t: &Terminal, mappe: &Path, navn: Option<&str>) -> Value {
     })
 }
 
-/// Verdiene står i JSON og endres ikke, så `Spør` er fortsatt «venter» her.
-fn tilstand(t: Tilstand) -> &'static str {
+/// Verdiene står i JSON og endres ikke, så `Asking` er fortsatt «venter» her.
+fn tilstand(t: ClaudeState) -> &'static str {
     match t {
-        Tilstand::Spør => "venter",
-        Tilstand::Jobber => "jobber",
-        Tilstand::Klar => "klar",
-        Tilstand::Feil => "feil",
+        ClaudeState::Asking => "venter",
+        ClaudeState::Working => "jobber",
+        ClaudeState::Ready => "klar",
+        ClaudeState::Failed => "feil",
+    }
+}
+
+/// Står i JSON fra `nerdr liste`, og endres ikke.
+fn merke(b: Badge) -> &'static str {
+    match b {
+        Badge::Asking => "spør",
+        Badge::Failed => "feil",
+        Badge::Unread => "ulest",
+        Badge::Working => "jobber",
+        Badge::Seen => "sett",
+        Badge::Starting => "starter",
+    }
+}
+
+/// Står i JSON fra `nerdr liste`, og endres ikke.
+fn gruppe(g: Group) -> &'static str {
+    match g {
+        Group::Waiting => "venter",
+        Group::Working => "jobber",
+        Group::Done => "ferdig",
     }
 }
 
 #[cfg(test)]
 mod tester {
-    use std::time::{Duration, UNIX_EPOCH};
-
-    use nerdr_core_protocol::terminal::{State, Status};
-
     use super::*;
-
-    const UKJENT_REGISTER: &str = "/nonexistent/register";
-
-    fn terminal(id: &str, sesjon: &str) -> Terminal {
-        Terminal {
-            id: id.into(),
-            sesjon: format!("id-{sesjon}"),
-            sesjonsnavn: sesjon.into(),
-            tittel: "✳ Fiks testene".into(),
-            forgrunn: String::new(),
-            // Mappa er ikke i et git-repo, så `repo` blir `null`.
-            mappe: PathBuf::from("/nonexistent/nerdr"),
-            bredde: 80,
-            høyde: 24,
-            sett: Some(1_700_000_000_000),
-            fra_nerdr: true,
-            claude: true,
-            forelder: None,
-            avsluttet: None,
-            status: None,
-            startet: nå_ms(),
-            pid: 0,
-            diff: None,
-        }
-    }
-
-    fn claude(tilstand: Tilstand, endret: u64) -> Claude {
-        Claude {
-            tilstand: Some(tilstand),
-            endret,
-            samtale: Some("00000000-0000-0000-0000-000000000000".to_string()),
-        }
-    }
-
-    fn ny_oppføring<'a>(t: &'a Terminal, tilstand: Tilstand, endret: u64, sett: u64) -> Oppføring<'a> {
-        let claude = claude(tilstand, endret);
-        Oppføring { terminal: t, merke: Merke::fra(&claude, sett), siden: Some(endret), claude, vindu: 0 }
-    }
-
-    fn ider(kort: &[Terminal], oppføringer: &[Oppføring]) -> Vec<String> {
-        rader(kort, oppføringer).iter().filter_map(|r| oppføring(oppføringer, r)).map(|o| o.terminal.id.clone()).collect()
-    }
 
     fn nøkler(v: &Value) -> Vec<&str> {
         let mut nøkler: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
@@ -362,60 +354,13 @@ mod tester {
         nøkler
     }
 
-    #[test]
-    fn liste_json_har_kontraktens_felt() {
-        let t = terminal("t1", "nerdr");
-        let o = Oppføring { vindu: 2, ..ny_oppføring(&t, Tilstand::Spør, 1_700_000_000_000, 1_700_000_000_000) };
-
-        let v = liste_json(&[&o]);
-
-        assert_eq!(nøkler(&v), ["sesjoner", "versjon"]);
-        assert_eq!(v["versjon"], 1);
-        let s = &v["sesjoner"][0];
-        assert_eq!(
-            nøkler(s),
-            [
-                "branch", "endret", "forelder", "gruppe", "mappe", "merke", "oppgave", "pane", "repo", "samtale", "sesjon", "sesjon_id",
-                "sett", "terminal", "tilstand", "vindu",
-            ]
-        );
-        assert_eq!(s["pane"], "t1");
-        assert_eq!(s["terminal"], "t1");
-        assert_eq!(s["sesjon"], "nerdr");
-        assert_eq!(s["sesjon_id"], "id-nerdr");
-        assert_eq!(s["vindu"], "2");
-        assert_eq!(s["tilstand"], "venter");
-        assert_eq!(s["merke"], "spør");
-        assert_eq!(s["gruppe"], "venter");
-        assert_eq!(s["oppgave"], "Fiks testene");
-        assert_eq!(s["endret"], 1_700_000_000_000u64);
-        assert_eq!(s["sett"], 1_700_000_000_000u64);
-        assert!(s["repo"].is_null());
-        assert!(s["branch"].is_null());
-        assert!(s["forelder"].is_null());
-    }
-
-    #[test]
-    fn bare_levende_claude_er_med() {
-        let claude_t = terminal("t1", "a");
-        let skall = Terminal { claude: false, ..terminal("t2", "a") };
-        let ferdig = Terminal {
-            avsluttet: Some(nerdr_core_protocol::terminal::Exit { code: Some(0), signal: None }),
-            ..terminal("t3", "b")
-        };
-        let alle = [claude_t, skall, ferdig];
-
-        let ider: Vec<&str> = oppføringer(&alle, Path::new(UKJENT_REGISTER)).iter().map(|o| o.terminal.id.as_str()).collect();
-
-        assert_eq!(ider, ["t1"]);
-    }
-
-    #[test]
-    fn en_claude_ingen_nerdr_har_vært_inne_i_regnes_som_sett() {
-        let t = terminal("t1", "a");
-        let utenfra = Terminal { fra_nerdr: false, ..t };
-
-        assert_eq!(oppføringer(&[utenfra], Path::new(UKJENT_REGISTER))[0].merke, Merke::Sett);
+    fn terminal(id: &str, sesjon: &str) -> Terminal {
+        let kjerne: CoreTerminal = serde_json::from_value(json!({
+            "id": id, "session": format!("id-{sesjon}"), "command": ["claude"], "cwd": "/nonexistent/nerdr",
+            "start_cwd": "/nonexistent/nerdr", "pid": 1, "cols": 80, "rows": 24, "started": 0, "labels": {}
+        }))
+        .unwrap();
+        Terminal::from_core(&kjerne, &[nerdr_core_protocol::session::Session { id: format!("id-{sesjon}"), name: sesjon.into() }])
     }
 
     #[test]
@@ -428,61 +373,12 @@ mod tester {
     }
 
     #[test]
-    fn aktive_før_ledige_og_nyest_først() {
-        let kort = ["t1", "t2", "t3", "t4"].map(|id| terminal(id, id));
-        let [a, b, c, d] = &kort;
-        // Ledig: ferdig og sett. Aktiv: spør, og ferdig som ikke er sett.
-        let oppføringer = [
-            ny_oppføring(a, Tilstand::Klar, 10, u64::MAX),
-            ny_oppføring(b, Tilstand::Spør, 20, 0),
-            ny_oppføring(c, Tilstand::Klar, 30, 0),
-            ny_oppføring(d, Tilstand::Klar, 40, u64::MAX),
-        ];
-
-        assert_eq!(ider(&kort, &oppføringer), ["t3", "t2", "t4", "t1"]);
-    }
-
-    #[test]
-    fn en_som_starter_står_øverst_blant_de_aktive() {
-        let starter = terminal("t1", "a");
-        let spør = Terminal {
-            status: Some(Status { state: State::Blocked, kind: None, message: None, title: None, app: None, changed: 20 }),
-            ..terminal("t2", "b")
-        };
-        let alle = [spør, starter];
-
-        let oppføringer = oppføringer(&alle, Path::new(UKJENT_REGISTER));
-
-        assert_eq!(oppføringer[1].merke, Merke::Starter);
-        assert_eq!(ider(&alle, &oppføringer), ["t1", "t2"]);
-    }
-
-    #[test]
-    fn samtale_i_registeret_på_pid_kjører() {
-        let katalog = std::env::temp_dir().join(format!("nerdr-kommandoer-{}", std::process::id()));
-        fs::create_dir_all(&katalog).unwrap();
-        fs::write(katalog.join("5.json"), r#"{"sessionId":"abc","updatedAt":1}"#).unwrap();
-        let t = Terminal { pid: 5, ..terminal("t1", "a") };
-        let ferdig = Terminal {
-            pid: 5,
-            avsluttet: Some(nerdr_core_protocol::terminal::Exit { code: Some(0), signal: None }),
-            ..terminal("t2", "b")
-        };
-
-        assert_eq!(kjørende_samtaler(std::slice::from_ref(&t), &katalog), HashSet::from(["abc".to_string()]));
-        assert_eq!(terminal_med_samtale(&[t], &katalog, "abc").map(|t| t.id.as_str()), Some("t1"));
-        assert!(terminal_med_samtale(std::slice::from_ref(&ferdig), &katalog, "abc").is_none());
-        assert!(kjørende_samtaler(&[ferdig], &katalog).is_empty());
-        fs::remove_dir_all(katalog).unwrap();
-    }
-
-    #[test]
     fn samtaler_json_har_kontraktens_felt() {
-        let s = Samtale {
-            id: "00000000-0000-0000-0000-000000000000".to_string(),
-            mappe: PathBuf::from("/nonexistent/nerdr"),
-            tittel: "Fiks testene".to_string(),
-            endret: UNIX_EPOCH + Duration::from_millis(1_700_000_000_000),
+        let s = Conversation {
+            id: ConversationId::parse("00000000-0000-0000-0000-000000000000").unwrap(),
+            folder: PathBuf::from("/nonexistent/nerdr"),
+            title: "Fiks testene".to_string(),
+            changed: Timestamp::from_millis(1_700_000_000_000),
         };
 
         let v = samtaler_json(&[s]);

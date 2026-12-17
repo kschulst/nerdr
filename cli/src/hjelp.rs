@@ -1,41 +1,31 @@
 //! `nerdr --help`.
 
-use nerdr_kjerne::grupper::{MERKER, glyf};
-use nerdr_kjerne::ny;
-use nerdr_kjerne::prefiks::{PREFIKS_VARIABEL, Prefiks};
+use nerdr_client::agent::Badge;
+use nerdr_client::search::ROOTS_VARIABLE;
 
-pub const OM: &str = "Claude-sesjonene dine i nerdr-core. Den du velger i agentlista, vises til høyre, \
-og du kan gå inn i den og skrive.";
+pub const OM: &str = "Claude-sesjonene dine i nerdr-core. nerdr-app viser dem som kort ved siden av hverandre, \
+og du kan gå inn i dem og skrive.";
 
-/// I agentlista. Alt annet er etter prefikset, eller en knapp.
-pub const TASTER: [(&str, &str); 6] = [
-    ("↑↓  k j", "flytt i agentlista"),
-    ("⏎", "vis sesjonen og gå inn i den"),
-    ("←→  h l", "brett prosjektet sammen og ut"),
-    ("esc", "tilbake dit du var"),
-    ("klikk", "gå inn"),
-    ("C-c", "avslutt"),
+/// Merkene i agentlista, i appen og i `nerdr liste`.
+pub const MERKER: [(Badge, &str); 5] = [
+    (Badge::Asking, "spør om noe"),
+    (Badge::Unread, "ferdig, og venter på deg"),
+    (Badge::Working, "jobber"),
+    (Badge::Seen, "ledig, du har gått ut av den"),
+    (Badge::Starting, "starter"),
 ];
 
-/// Etter prefikset, fra lista og fra panen.
-pub const PREFIKSTASTER: [(&str, &str); 17] = [
-    (":", "handlinger: alt nerdr kan gjøre"),
-    ("f", "ny sesjon"),
-    ("F", "ny chat, uten prosjekt"),
-    ("r", "hent samtale"),
-    ("c", "ny fane med skall"),
-    ("n p", "neste og forrige fane"),
-    ("0-9", "fanen med det nummeret"),
-    ("l", "siste fane"),
-    ("&", "stopp fanen"),
-    ("[", "kopimodus: hjkl w b e, v og V marker, y kopier"),
-    ("( )", "forrige og neste sesjon"),
-    ("$", "nytt navn på sesjonen"),
-    ("b", "agentlista som stripe, og tilbake"),
-    ("u", "innstillinger"),
-    ("w s", "tilbake til agentlista"),
-    ("d", "avslutt"),
-    ("?", "hjelp"),
+/// Det viktigste i appen. Alle tastene står under Cmd+? der.
+pub const APPTASTER: [(&str, &str); 9] = [
+    ("Cmd+N", "ny Claude i en mappe"),
+    ("Cmd+Shift+N", "ny chat, uten prosjekt"),
+    ("Cmd+R", "fortsett en tidligere samtale"),
+    ("Cmd+E", "søk i sesjonene"),
+    ("Cmd+T", "nytt skall ved siden av Claude-en"),
+    ("Cmd+D", "diffen til mappa"),
+    ("Cmd+S", "skjul eller vis agentlista"),
+    ("Cmd+1–9", "kort nummer 1–9"),
+    ("Cmd+?", "alle tastene"),
 ];
 
 /// Branchen bygget er fra, når det ikke er main.
@@ -51,10 +41,6 @@ pub fn versjon() -> String {
 }
 
 pub const BARE_KJERNEN: &str = "Bare Claude som kjører i nerdr-core, vises.";
-
-pub fn mapper() -> String {
-    format!("Mappene er de du har brukt, og de under {} ({}).", ny::mapper(), ny::MAPPER_VARIABEL)
-}
 
 pub fn tekst() -> String {
     let mut ut = format!(
@@ -76,28 +62,19 @@ pub fn tekst() -> String {
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
          -h, --help     denne hjelpen\n  \
          -v, --version  versjonen\n\n\
-         I agentlista i TUI-et:\n",
+         I nerdr-app:\n",
         versjon()
     );
-    for (tast, hva) in TASTER {
-        ut += &format!("  {tast:<9}{hva}\n");
+    for (tast, hva) in APPTASTER {
+        ut += &format!("  {tast:<12}{hva}\n");
     }
-    ut += &match Prefiks::fra_miljø() {
-        Some(prefiks) => format!("\nEtter prefikset, {} fra {PREFIKS_VARIABEL}:\n", prefiks.navn()),
-        None => format!("\nEtter prefikset, C-b eller fra {PREFIKS_VARIABEL}:\n"),
-    };
-    for (tast, hva) in PREFIKSTASTER {
-        ut += &format!("  {tast:<9}{hva}\n");
-    }
-    ut += "\nI en terminal går alle taster, også esc og C-c, til programmet. Prefikset og w tar deg\nut, og prefikset to ganger sender prefikset.\n";
+    ut += "\nTastene i TUI-et står i `nerdr-tui --help` og under ? i TUI-et.\n";
     ut += "\nMerker:\n";
     for (merke, hva) in MERKER {
-        ut += &format!("  {}  {hva}\n", glyf(merke));
+        ut += &format!("  {}  {hva}\n", merke.glyph());
     }
     ut += &format!(
-        "\n{BARE_KJERNEN}\n{}\nFlere mapper settes kolonseparert, som {}=~/git:~/kode.\n",
-        mapper(),
-        ny::MAPPER_VARIABEL
+        "\n{BARE_KJERNEN}\nMappene er de du har brukt, og de under ~ ({ROOTS_VARIABLE}). Flere mapper settes kolonseparert, som {ROOTS_VARIABLE}=~/git:~/kode.\n"
     );
     ut
 }

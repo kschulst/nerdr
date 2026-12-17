@@ -1,11 +1,11 @@
 AKTIVE
 ◌  t4     starter  api
 ✕  t11    api-2  api  Hent token
-◐  t3     Fiks reconnect  nerdr › main  Koble til på nytt
-◆  t2     api  api  Skriv dokumentasjonen
 ●  t1     nerdr  nerdr › main  Fiks testene
+  ◐  t3     Fiks reconnect  nerdr › main  Koble til på nytt
+◆  t2     api  api  Skriv dokumentasjonen
 
-LEDIGE
-○  t10    ny-status  nerdr › main  Prøv noe nytt
+FERDIGE
 ○  t9     nerdr  nerdr › main  Rydd i README
 ○  t6     utenfra  nerdr › main  Se over PR-en
+○  t10    ny-status  nerdr › main  Prøv noe nytt

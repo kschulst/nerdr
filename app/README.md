@@ -108,7 +108,7 @@ bundelen.
 - `help.rs`: taster (Cmd+?), som må følge tabellen over.
 - `settings.rs`: innstillinger (Cmd+,) og fila de lagres i.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
-- `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `kjerne::ny`, det
+- `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `nerdr_client::search`, det
   samme som i TUI-en.
 - `links.rs`: lenkene på skjermen, både OSC 8 og URL-er i teksten.
 - `keys.rs`: fra GPUI-tastetrykk til `terminal.input`.

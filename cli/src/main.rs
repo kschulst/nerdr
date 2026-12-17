@@ -10,7 +10,7 @@ mod tui;
 
 use std::env;
 
-use nerdr_kjerne::start;
+use kommandoer::Valg;
 
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
@@ -22,7 +22,7 @@ fn main() {
     let chat = ta_flagg(&mut args, "--chat");
     let ja = ta_flagg(&mut args, "--ja");
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let valg = start::Valg {
+    let valg = Valg {
         samtale: fortsett.as_deref(),
         navn: navn.as_deref().filter(|n| !n.is_empty()),
         prompt: prompt.as_deref().filter(|p| !p.is_empty()),

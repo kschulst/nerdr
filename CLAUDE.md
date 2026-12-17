@@ -9,13 +9,12 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
 
 - `core/` er nerdr-core. Den er på engelsk og har sin egen `CLAUDE.md` og
   `docs/design.md`. Første bygg trenger Zig og `core/scripts/fetch-ghostty.sh`.
-- `kjerne/` vet ikke hvordan noe vises: tilkoblingen til nerdr-core
-  (`kobling`), terminalene slik nerdr ser dem (`terminaler`), registeret
-  (`register`), hvilke terminaler som får kort (`agent`), hva som venter på
-  deg (`merke`), hva som ryddes bort (`rydd`), tidligere samtaler
-  (`samtaler`), repoet og branchen (`git`), velgeren for ny sesjon (`ny`),
-  å starte en Claude (`start`), rekkefølgen i lista (`grupper`) og prefikset i
-  TUI-et (`prefiks`). Kommandoene, TUI-et og appen bruker den.
+- `client/` er nerdr-client, på engelsk. Den vet ikke hvordan noe vises: tilkoblingen
+  til nerdr-core (`link`), terminalene (`terminal`, `roster`), Claude-ene og hva som
+  venter på deg (`agent`), rekkefølgen i lista (`list`), hva som ryddes bort
+  (`cleanup`), tidligere samtaler og registeret (`claude_code`), søket i velgeren
+  (`search`), repoet og branchen (`repo`) og å starte en Claude (`launch`).
+  Kommandoene, TUI-et og appen bruker den.
 - `cli/` er binæren `nerdr`, med kommandoene Claude-ene og skillen bruker.
   Uten argumenter åpner den appen, og `nerdr --tui` starter `nerdr-tui`.
   Kommandoene og teksten deres er en kontrakt, så de har sitt eget krat.
@@ -62,12 +61,12 @@ om `nerdr oppgrader`.
 
 ## Konvensjoner
 
-- Norsk i `kjerne/`, `cli/` og `tui/`: navn, kommentarer og tekst i TUI-en, med æ, ø og
-  å. `core/` er på engelsk. I `app/` er navn og kommentarer på engelsk, men
+- Norsk i `cli/` og `tui/`: navn, kommentarer og tekst i TUI-en, med æ, ø og
+  å. `core/` og `client/` er på engelsk. I `app/` er navn og kommentarer på engelsk, men
   teksten i vinduet er norsk. Commit-meldinger er norske overalt.
 - Kommentarer forklarer hvorfor, ikke hva.
 - Få avhengigheter og ingen automatisk oppdatering. Det eneste nettverkskallet er
-  `kjerne::oppdatering`, som appen gjør én gang i timen når brukeren har sagt ja.
+  `update.rs` i appen, som den gjør én gang i timen når brukeren har sagt ja.
 - JSON fra kommandoene har `versjon`. Felt legges til, men endres ikke.
 
 ## Formatene til Claude Code

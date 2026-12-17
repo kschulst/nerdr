@@ -2,18 +2,20 @@
 //! terminalen kommandoen kjører i, så kommentarene i diffen går til Claude-en
 //! der.
 
-use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use nerdr_kjerne::kobling::forbindelse;
-use nerdr_kjerne::terminaler::{DIFF, DIFF_BEDT, DIFF_PR};
-use nerdr_kjerne::{git, nå_ms, ny};
+use nerdr_client::id::TerminalId;
+use nerdr_client::link::IfDown;
+use nerdr_client::repo::Repo;
+use nerdr_client::search::{ROOTS_VARIABLE, Roots};
+use nerdr_client::terminal::ask_diff;
+use nerdr_client::time::Timestamp;
 use serde_json::json;
 
-use crate::kommandoer::{kjernefeil, skriv};
+use crate::kommandoer::{kjernefeil, koble, skriv};
 
 pub fn diff(kilde: Option<&str>) -> io::Result<()> {
     let terminal = env::var("NERDR_CORE_TERMINAL")
@@ -23,7 +25,7 @@ pub fn diff(kilde: Option<&str>) -> io::Result<()> {
         Some(url) if url.starts_with("https://") => {
             let slug = pr_slug(url).ok_or_else(|| io::Error::other(format!("{url} er ikke en lenke til en PR på GitHub")))?;
             let mappe = klone(&slug, &her).ok_or_else(|| {
-                io::Error::other(format!("fant ingen klone av {slug} her eller i {}", ny::MAPPER_VARIABEL))
+                io::Error::other(format!("fant ingen klone av {slug} her eller i {}", ROOTS_VARIABLE))
             })?;
             (mappe, Some(url))
         }
@@ -32,23 +34,13 @@ pub fn diff(kilde: Option<&str>) -> io::Result<()> {
         }
         None => (her, None),
     };
-    if git::les(&mappe).is_none() {
+    if Repo::read(&mappe).is_none() {
         return Err(io::Error::other(format!("{} er ikke i et git-repo", mappe.display())));
     }
 
-    let mut c = forbindelse(false)?.ok_or_else(|| io::Error::other("fikk ikke kontakt med kjernen"))?;
-    let mut set = BTreeMap::from([
-        (DIFF.to_string(), mappe.display().to_string()),
-        (DIFF_BEDT.to_string(), nå_ms().to_string()),
-    ]);
-    let mut remove = Vec::new();
-    match pr {
-        Some(url) => {
-            set.insert(DIFF_PR.to_string(), url.to_string());
-        }
-        None => remove.push(DIFF_PR.to_string()),
-    }
-    c.request("terminal.label", json!({ "id": terminal, "set": set, "remove": remove })).map_err(kjernefeil)?;
+    let mut c = koble(IfDown::Leave)?.ok_or_else(|| io::Error::other("fikk ikke kontakt med kjernen"))?;
+    let etikett = ask_diff(&TerminalId::from(terminal), &mappe, pr, Timestamp::now());
+    c.request("terminal.label", json!(etikett)).map_err(kjernefeil)?;
 
     let hva = pr.map_or_else(|| format!("endringene i {}", mappe.display()), |url| format!("{url} fra {}", mappe.display()));
     skriv(&format!(
@@ -66,15 +58,13 @@ fn pr_slug(url: &str) -> Option<String> {
 
 /// Repoet du står i går først, så et worktree av klonen brukes framfor klonen.
 fn klone(slug: &str, her: &Path) -> Option<PathBuf> {
-    let er_klonen = |rot: &Path| git::github(rot).is_some_and(|s| s.eq_ignore_ascii_case(slug));
-    if let Some(repo) = git::les(her)
-        && er_klonen(&repo.rot)
+    let er_klonen = |rot: &Path| Repo::read(rot).and_then(|r| r.github()).is_some_and(|s| s.eq_ignore_ascii_case(slug));
+    if let Some(repo) = Repo::read(her)
+        && er_klonen(&repo.root)
     {
         return Some(her.to_path_buf());
     }
-    let hjem = PathBuf::from(env::var("HOME").unwrap_or_default());
-    let røtter = ny::røtter(&ny::mapper(), &hjem);
-    røtter.iter().find_map(|rot| {
+    Roots::from_env().as_slice().iter().find_map(|rot| {
         let barn = fs::read_dir(rot).ok()?.flatten().map(|e| e.path());
         std::iter::once(rot.clone()).chain(barn).find(|m| m.join(".git").is_dir() && er_klonen(m))
     })

@@ -1,5 +1,4 @@
-//! `nerdr-tui --help`: tastene og merkene i TUI-et. `nerdr --help` har dem
-//! også til 11.
+//! `nerdr-tui --help`: tastene og merkene i TUI-et.
 
 use crate::grupper::MERKER;
 use crate::prefiks::{PREFIKS_VARIABEL, Prefiks};

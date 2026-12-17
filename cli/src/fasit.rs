@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use nerdr_core_protocol::terminal::ListResult;
-use nerdr_kjerne::terminaler::{self, Terminal};
+use nerdr_client::claude_code::ClaudeCode;
+use nerdr_client::roster::Roster;
+use nerdr_client::time::Timestamp;
 use serde_json::Value;
 
 use crate::kommandoer::{liste_ut, samtaler_ut};
@@ -17,7 +19,7 @@ const ROT: &str = "$ROT";
 
 struct Fixture {
     rot: PathBuf,
-    terminaler: Vec<Terminal>,
+    roster: Roster,
 }
 
 impl Fixture {
@@ -31,10 +33,8 @@ impl Fixture {
 
         let mut liste: ListResult = serde_json::from_value(fixture["terminal_list"].clone()).unwrap();
         for t in liste.terminals.iter_mut().filter(|t| t.started == 0) {
-            t.started = nerdr_kjerne::nå_ms();
+            t.started = Timestamp::now().millis();
         }
-        let terminaler = liste.terminals.iter().map(|t| terminaler::fra_kjernen(t, &liste.sessions)).collect();
-
         let registeret = rot.join("claude/sessions");
         fs::create_dir_all(&registeret).unwrap();
         for (pid, oppføring) in fixture["registry"].as_object().unwrap() {
@@ -57,11 +57,14 @@ impl Fixture {
         for mappe in fixture["folders"].as_array().unwrap() {
             fs::create_dir_all(mappe.as_str().unwrap()).unwrap();
         }
-        Fixture { rot, terminaler }
+        let claude_code = ClaudeCode::at(rot.join("claude"));
+        let mut roster = Roster::default();
+        roster.replace(&liste, &|pid| claude_code.registered(pid));
+        Fixture { rot, roster }
     }
 
-    fn konfig(&self) -> PathBuf {
-        self.rot.join("claude")
+    fn claude_code(&self) -> ClaudeCode {
+        ClaudeCode::at(self.rot.join("claude"))
     }
 
     fn uten_rot(&self, ut: &str) -> String {
@@ -96,19 +99,19 @@ fn sjekk(fil: &str, ut: &str) {
 #[test]
 fn liste_er_lik_fasiten() {
     let f = Fixture::bygg("liste");
-    sjekk("liste.txt", &f.uten_rot(&liste_ut(&f.terminaler, &f.konfig().join("sessions"), false)));
+    sjekk("liste.txt", &f.uten_rot(&liste_ut(&f.roster, false)));
 }
 
 #[test]
 fn liste_json_er_lik_fasiten() {
     let f = Fixture::bygg("liste-json");
-    let ut: Value = serde_json::from_str(&f.uten_rot(&liste_ut(&f.terminaler, &f.konfig().join("sessions"), true))).unwrap();
+    let ut: Value = serde_json::from_str(&f.uten_rot(&liste_ut(&f.roster, true))).unwrap();
     sjekk("liste.json", &format!("{}\n", serde_json::to_string_pretty(&ut).unwrap()));
 }
 
 #[test]
 fn samtaler_json_er_lik_fasiten() {
     let f = Fixture::bygg("samtaler-json");
-    let ut: Value = serde_json::from_str(&f.uten_rot(&samtaler_ut(&f.terminaler, &f.konfig(), true))).unwrap();
+    let ut: Value = serde_json::from_str(&f.uten_rot(&samtaler_ut(&f.roster, &f.claude_code(), true))).unwrap();
     sjekk("samtaler.json", &format!("{}\n", serde_json::to_string_pretty(&ut).unwrap()));
 }
