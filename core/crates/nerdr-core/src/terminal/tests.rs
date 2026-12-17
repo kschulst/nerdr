@@ -33,7 +33,7 @@ fn start_costly(argv: &[&str], env: &[(&str, &str)], screen_cost: Duration) -> R
     .unwrap();
     let pid = spawned.pid;
     let (tx, events) = mpsc::channel();
-    let handle = start("t", spawned, 80, 24, &Display::default(), move |e| {
+    let handle = start("t", spawned, 80, 24, &Display::default(), None, move |e| {
         if matches!(e, Event::Screen(_)) {
             std::thread::sleep(screen_cost);
         }

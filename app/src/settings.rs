@@ -67,11 +67,21 @@ fn copy_old(new: &Path) {
     }
 }
 
+/// What `save_settings` writes. A line with another key is kept, so a setting from a newer
+/// build is still there after an older one has saved.
+const KEYS: [&str; 11] = ["theme", "groups", "look", "said", "batches", "folded", "updates", "restore", "skipped", "font", "font_size"];
+
 pub fn save(text: &str) {
     if let Some(file) = file() {
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-        let _ = std::fs::write(file, text);
+        let _ = std::fs::write(file, with_unknown(text, &old));
     }
+}
+
+fn with_unknown(text: &str, old: &str) -> String {
+    let unknown = old.lines().filter(|l| !l.trim().is_empty() && !l.split_once('=').is_some_and(|(k, _)| KEYS.contains(&k.trim())));
+    unknown.fold(text.to_string(), |text, line| text + line + "\n")
 }
 
 /// The installed fonts with every glyph as wide as the next. Loading each one takes a while,
@@ -110,15 +120,17 @@ enum Row {
     Groups,
     Batches,
     Updates,
+    Restore,
 }
 
-const ROWS: [Row; 8] = [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates];
+const ROWS: [Row; 9] = [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates, Row::Restore];
 
 /// In the order of `ROWS`, so moving up and down goes from one to the next.
-const SECTIONS: [(&str, &[Row]); 3] = [
+const SECTIONS: [(&str, &[Row]); 4] = [
     ("Skrift", &[Row::Font, Row::Size]),
     ("Visning", &[Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches]),
     ("Oppdateringer", &[Row::Updates]),
+    ("Oppstart", &[Row::Restore]),
 ];
 
 impl TerminalView {
@@ -190,6 +202,10 @@ impl TerminalView {
             Row::Groups => self.toggle_groups(),
             Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
+            Row::Restore => {
+                self.restore = !self.restore;
+                self.save_settings();
+            }
         }
     }
 
@@ -204,6 +220,7 @@ impl TerminalView {
             Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
             Row::Batches => on(self.batches),
             Row::Updates => on(self.updates == Some(true)),
+            Row::Restore => on(self.restore),
         }
     }
 }
@@ -218,6 +235,7 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
         Row::Groups => ("Grupper", None),
         Row::Batches => ("Kull", None),
         Row::Updates => ("Se etter oppdateringer", None),
+        Row::Restore => ("Åpne sesjoner igjen etter omstart", None),
     }
 }
 
@@ -311,7 +329,13 @@ fn home_as_tilde(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{parse, with_unknown};
+
+    #[test]
+    fn keeps_the_lines_it_does_not_write() {
+        let old = "look=flat\nrestore=on\nlater=1\n# mine\n";
+        assert_eq!(with_unknown("look=color\n", old), "look=color\nlater=1\n# mine\n");
+    }
 
     #[test]
     fn reads_lines_with_and_without_spaces_and_skips_comments() {

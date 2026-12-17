@@ -157,6 +157,10 @@ pub struct TerminalView {
     pub checking: bool,
     /// The release the card was shown for, so «Senere» and «Lukk» do not bring it back.
     pub announced: Option<String>,
+    /// Start what the previous core ran, when the core has just started.
+    pub restore: bool,
+    /// Until it is done, an empty list is not a reason to start a shell.
+    restoring: bool,
     /// The link under the mouse while Cmd is held, and the pane it is in.
     link: Option<(usize, links::Link)>,
     _picker_reader: Option<gpui::Task<()>>,
@@ -239,6 +243,8 @@ impl TerminalView {
             skipped: saved.get("skipped").map(str::to_string),
             checking: false,
             announced: None,
+            restore: saved.get("restore") == Some("on"),
+            restoring: false,
             link: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
@@ -277,6 +283,9 @@ impl TerminalView {
             }),
         };
         crate::update::start(&mut view, cx);
+        if view.restore {
+            view.restore_previous(cx);
+        }
         match target {
             Target::Existing(id) => view.show(vec![id.clone()], &id, window),
             Target::New => view.choosing = true,
@@ -608,6 +617,32 @@ impl TerminalView {
         self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some()
     }
 
+    /// With a connection of its own, since each start waits for the one before it.
+    fn restore_previous(&mut self, cx: &mut Context<Self>) {
+        self.restoring = true;
+        cx.spawn(async move |this, cx| {
+            let done = cx.background_executor().spawn(async { nerdr_client::restore::restore_all(&shell_env::vars()) }).await;
+            let _ = this.update(cx, |view, cx| {
+                view.restoring = false;
+                match done {
+                    Ok(o) if !o.failed.is_empty() => {
+                        eprintln!("nerdr-app: {:?}", o.failed);
+                        let names: Vec<&str> = o.failed.iter().map(|f| f.session_name.as_str()).collect();
+                        view.error = Some(format!("Fikk ikke åpnet igjen: {}", names.join(", ")));
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!("nerdr-app: {e:?}");
+                        view.error = Some("Fikk ikke åpnet sesjonene igjen".into());
+                    }
+                }
+                view.refresh_list();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn save_settings(&self) {
         let groups = if self.by_state { "state" } else { "done" };
         let look = if self.color { "color" } else { "flat" };
@@ -619,6 +654,7 @@ impl TerminalView {
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
+        text += &format!("restore={}\n", if self.restore { "on" } else { "off" });
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");
         }

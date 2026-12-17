@@ -12,6 +12,7 @@ pub mod launch;
 pub mod link;
 pub mod list;
 pub mod repo;
+pub mod restore;
 pub mod roster;
 pub mod search;
 pub mod terminal;

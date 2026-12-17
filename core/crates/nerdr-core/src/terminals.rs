@@ -2,6 +2,7 @@ use crate::env;
 use crate::events::Subscribers;
 use crate::hub::{ConnId, HubMsg, Outgoing, Responder};
 use crate::outlet::Outlet;
+use crate::restore::{Item, Saver};
 use crate::screen::Frame;
 use crate::sessions::Sessions;
 use crate::terminal::display::Display;
@@ -20,6 +21,7 @@ use nerdr_core_protocol::methods::{
     Empty, EventBell, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved,
     EventSession, EventSessionRemoved, EventSize, EventStarted, EventStatus, EventTitle,
 };
+use nerdr_core_protocol::restore::Previous;
 use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
 use nerdr_core_protocol::session::{RenameParams, Session, SessionListResult};
 use nerdr_core_protocol::terminal::{
@@ -52,6 +54,7 @@ struct Entry {
     /// so a status tagged with this number came after the latest input.
     inputs: u64,
     status_after_inputs: u64,
+    ended: Option<Instant>,
 }
 
 pub struct Terminals {
@@ -67,12 +70,13 @@ pub struct Terminals {
     waits: Waits<Responder>,
     socket: PathBuf,
     hub: Sender<HubMsg>,
+    saver: Saver,
 }
 
 impl Terminals {
     /// The core removes `NERDR_CORE_SOCKET` from its own environment, so the
     /// path comes from the caller.
-    pub fn new(socket: PathBuf, hub: Sender<HubMsg>) -> Terminals {
+    pub fn new(socket: PathBuf, hub: Sender<HubMsg>, saver: Saver) -> Terminals {
         Terminals {
             entries: BTreeMap::new(),
             sessions: Sessions::default(),
@@ -85,6 +89,7 @@ impl Terminals {
             waits: Waits::default(),
             socket,
             hub,
+            saver,
         }
     }
 
@@ -148,10 +153,21 @@ impl Terminals {
             foreground: None,
             status: None,
         };
+        let replay = params
+            .replay
+            .and_then(|old| self.saver.previous_screen(&old));
         let hub = self.hub.clone();
-        let handle = terminal::start(&id, spawned, cols, rows, &self.display, move |event| {
-            let _ = hub.send(HubMsg::Terminal { id: number, event });
-        });
+        let handle = terminal::start(
+            &id,
+            spawned,
+            cols,
+            rows,
+            &self.display,
+            replay,
+            move |event| {
+                let _ = hub.send(HubMsg::Terminal { id: number, event });
+            },
+        );
         self.entries.insert(
             number,
             Entry {
@@ -164,8 +180,12 @@ impl Terminals {
                 display: self.display.clone(),
                 inputs: 0,
                 status_after_inputs: 0,
+                ended: None,
             },
         );
+        self.saver.changed();
+        // From now on the list is older than what this core runs.
+        self.saver.take();
         if let Some(created) = created {
             self.subscribers.emit::<EventSession>(&created);
         }
@@ -189,6 +209,7 @@ impl Terminals {
         };
         let (session, changed) = self.sessions.rename(&id, &params.name)?;
         if changed {
+            self.saver.changed();
             self.subscribers.emit::<EventSession>(&session);
         }
         Ok(session)
@@ -203,6 +224,7 @@ impl Terminals {
         let (_, entry) = entry_mut(&mut self.entries, &params.id)?;
         let changed = apply_labels(&mut entry.info.labels, params.set, &params.remove)?;
         if changed {
+            self.saver.changed();
             self.subscribers.emit::<EventLabels>(&LabelsEvent {
                 id: params.id,
                 labels: entry.info.labels.clone(),
@@ -351,10 +373,27 @@ impl Terminals {
         }
     }
 
+    /// The list is written before anything stops, and not after, so it has what ran.
     pub fn shut_down(&mut self) {
+        self.save(Instant::now());
         self.shutting_down = true;
         for entry in self.entries.values() {
+            if let Some(path) = self.saver.screen_path(&entry.info.id) {
+                entry.handle.send(Command::Save(path));
+            }
             entry.handle.send(Command::Stop);
+        }
+    }
+
+    pub fn take_previous(&mut self) -> Option<Previous> {
+        self.saver.take()
+    }
+
+    pub fn save(&mut self, now: Instant) {
+        if !self.shutting_down && self.saver.due(now) {
+            let sessions = self.sessions.list();
+            let items = self.entries.values().filter_map(|e| item(e, &sessions));
+            self.saver.save(items.collect(), now);
         }
     }
 
@@ -463,7 +502,8 @@ impl Terminals {
     }
 
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.waits.next_deadline()
+        let resave = self.saver.next_deadline();
+        self.waits.next_deadline().into_iter().chain(resave).min()
     }
 
     pub fn expire(&mut self, now: Instant) {
@@ -497,6 +537,9 @@ impl Terminals {
             let Some(entry) = self.entries.remove(&number) else {
                 return;
             };
+            if let Some(item) = item(&entry, &self.sessions.list()) {
+                self.saver.departed(item, Instant::now());
+            }
             for reply in self.waits.take_terminal(number) {
                 reply.fail(exited_before(&entry.info, &[]));
             }
@@ -532,6 +575,12 @@ impl Terminals {
                     });
                 }
                 entry.info.exit = Some(exit.clone());
+                entry.ended = Some(Instant::now());
+                self.saver.changed();
+                // Clients stop a terminal once it ended, so the screen is saved before they hear.
+                if let Some(path) = self.saver.screen_path(&entry.info.id) {
+                    entry.handle.send(Command::Save(path));
+                }
                 self.subscribers.emit::<EventExited>(&ExitedEvent {
                     id: entry.info.id.clone(),
                     exit,
@@ -590,6 +639,7 @@ impl Terminals {
             Event::Cwd(cwd) => {
                 if entry.info.cwd != cwd {
                     entry.info.cwd = cwd.clone();
+                    self.saver.changed();
                     self.subscribers.emit::<EventCwd>(&CwdEvent {
                         id: entry.info.id.clone(),
                         cwd,
@@ -623,6 +673,15 @@ impl Terminals {
             .map(|e| (number, e))
             .ok_or_else(|| not_found(id))
     }
+}
+
+fn item(entry: &Entry, sessions: &[Session]) -> Option<Item> {
+    let session = sessions.iter().find(|s| s.id == entry.info.session)?;
+    Some(Item {
+        terminal: entry.info.clone(),
+        session: session.clone(),
+        ended: entry.ended,
+    })
 }
 
 fn answer_reached(waits: &mut Waits<Responder>, number: u64, info: &Terminal, after_input: bool) {

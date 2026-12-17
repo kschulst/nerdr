@@ -44,6 +44,8 @@ pub enum Command {
     Display(Arc<Display>),
     /// Make a `Frame` per tick while someone watches, and none otherwise.
     Watch(bool),
+    /// Write history and screen to the file, for the next core.
+    Save(std::path::PathBuf),
     Stop,
     Exited(Exit),
 }
@@ -116,6 +118,7 @@ pub fn start(
     cols: u16,
     rows: u16,
     display: &Display,
+    replay: Option<Vec<u8>>,
     notify: impl FnMut(Event) + Send + 'static,
 ) -> Handle {
     let mut ends = [0; 2];
@@ -146,7 +149,7 @@ pub fn start(
         .spawn(move || {
             thread::run(
                 spawned.master,
-                vt::Vt::new(cols, rows, &display),
+                replayed(vt::Vt::new(cols, rows, &display), replay),
                 (cols, rows, display.cell_px),
                 rx,
                 wake_rx,
@@ -156,6 +159,16 @@ pub fn start(
         })
         .expect("spawn terminal thread");
     handle
+}
+
+/// Before the program's output, which then starts on a line of its own below it.
+fn replayed(mut vt: vt::Vt, replay: Option<Vec<u8>>) -> vt::Vt {
+    if let Some(bytes) = replay {
+        vt.feed(&bytes).clear();
+        vt.feed(b"\x1b[0m\r\n").clear();
+        vt.take_events();
+    }
+    vt
 }
 
 #[cfg(test)]

@@ -13,7 +13,8 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
   til nerdr-core (`link`), terminalene (`terminal`, `roster`), Claude-ene og hva som
   venter på deg (`agent`), rekkefølgen i lista (`list`), hva som ryddes bort
   (`cleanup`), tidligere samtaler og registeret (`claude_code`), søket i velgeren
-  (`search`), repoet og branchen (`repo`) og å starte en Claude (`launch`).
+  (`search`), repoet og branchen (`repo`), å starte en Claude (`launch`) og å åpne
+  igjen det forrige kjernen kjørte (`restore`).
   Kommandoene, TUI-et og appen bruker den.
 - `cli/` er binæren `nerdr`, med kommandoene Claude-ene og skillen bruker.
   Uten argumenter åpner den appen, og `nerdr --tui` starter `nerdr-tui`.

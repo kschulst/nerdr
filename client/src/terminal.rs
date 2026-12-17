@@ -7,7 +7,7 @@ use std::time::Duration;
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::terminal::{self as proto, Exit, LabelParams, Process, Status};
 
-use crate::id::{SessionId, TerminalId};
+use crate::id::{ConversationId, SessionId, TerminalId};
 use crate::time::Timestamp;
 
 /// Nothing else writes these keys, so the parsing and the writing stay together.
@@ -17,7 +17,9 @@ const FOR_CLAUDE: &str = "nerdr.claude";
 const DIFF: &str = "nerdr.diff";
 const DIFF_PR: &str = "nerdr.diff.pr";
 const DIFF_ASKED: &str = "nerdr.diff.bedt";
-const PARENT: &str = "nerdr.forelder";
+pub(crate) const PARENT: &str = "nerdr.forelder";
+/// The conversation a Claude runs, so it can continue after a restart.
+const CONVERSATION: &str = "nerdr.samtale";
 
 const CLAUDE_CODE: &str = "claude-code";
 
@@ -97,6 +99,7 @@ pub struct Labels {
     /// can be shown together.
     pub parent: Option<TerminalId>,
     pub diff: Option<DiffRequest>,
+    pub conversation: Option<ConversationId>,
 }
 
 /// What `nerdr diff` last asked the app to show in the terminal.
@@ -121,6 +124,7 @@ impl Labels {
                 pr: labels.get(DIFF_PR).cloned(),
                 asked: Timestamp::from_millis(labels.get(DIFF_ASKED).and_then(|s| s.parse().ok()).unwrap_or(0)),
             }),
+            conversation: labels.get(CONVERSATION).and_then(|c| ConversationId::parse(c)),
         }
     }
 
@@ -143,6 +147,15 @@ impl Labels {
 /// For `terminal.label`: you were inside the terminal at `at`.
 pub fn mark_seen(id: &TerminalId, at: Timestamp) -> LabelParams {
     LabelParams { id: id.to_string(), set: BTreeMap::from([(SEEN.into(), at.millis().to_string())]), remove: Vec::new() }
+}
+
+/// For `terminal.label`: the conversation the terminal runs, or none.
+pub fn mark_conversation(id: &TerminalId, conversation: Option<&ConversationId>) -> LabelParams {
+    let (set, remove) = match conversation {
+        Some(c) => (BTreeMap::from([(CONVERSATION.into(), c.to_string())]), Vec::new()),
+        None => (BTreeMap::new(), vec![CONVERSATION.into()]),
+    };
+    LabelParams { id: id.to_string(), set, remove }
 }
 
 /// For `terminal.label`: show the diff of `folder`, or of `pr` in it.

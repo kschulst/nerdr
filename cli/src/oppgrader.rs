@@ -141,6 +141,9 @@ fn bytt(binær: &Path, flytt: &[Flytt]) -> io::Result<()> {
     skriv("Den gamle kjernen er stoppet.\n")?;
 
     let mut c = connect_blocking_with(binær, IfDown::Start).map_err(norsk_tilkoblingsfeil)?.map(|(c, _)| c).ok_or_else(|| io::Error::other("den nye kjernen startet ikke"))?;
+    // Claude-ene startes her, så appen skal ikke åpne dem igjen fra lista den gamle kjernen lot etter seg.
+    // Går det ikke, er det ingen grunn til å la være å starte dem.
+    let _ = nerdr_client::restore::take(&mut c);
     let mut feil = 0;
     for f in flytt {
         // Uten `-n`, som ville gitt samtalen sesjonsnavnet som tittel.

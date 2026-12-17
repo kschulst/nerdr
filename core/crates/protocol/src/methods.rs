@@ -3,6 +3,7 @@ use crate::events::{
     CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent,
 };
 use crate::input::InputParams;
+use crate::restore::TakeResult;
 use crate::screen::{ScreenParams, ScrollbackParams, ScrollbackResult};
 use crate::session::{RenameParams, Session, SessionListResult};
 use crate::terminal::{
@@ -85,6 +86,8 @@ methods! {
     SessionList "session.list": Empty => SessionListResult;
     /// Give a session a new name. Replies with the session.
     SessionRename "session.rename": RenameParams => Session;
+    /// What the previous core of this session ran when it stopped, once: the first call gets it, and later calls get none, nor do calls after a terminal has started in this core. Start a terminal with `replay` to give it the screen and history one of them had.
+    RestoreTake "restore.take": Empty => TakeResult;
 }
 
 /// Messages the core sends without being asked. Like `methods!`, one line each.

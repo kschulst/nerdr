@@ -64,7 +64,7 @@ impl TerminalView {
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
-                        } else if self.choosing {
+                        } else if self.choosing && !self.restoring {
                             let new = std::mem::take(&mut self.choosing);
                             self.pick_first(new, window, cx);
                         }
@@ -181,6 +181,9 @@ impl TerminalView {
     /// The cards are built from the roster, so this is all an event or a changed setting needs.
     pub(super) fn rebuild_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cards_stale = false;
+        for label in nerdr_client::restore::conversation_labels(&self.roster) {
+            self.core.call::<TerminalLabel>(label, None);
+        }
         let current = self.current().cloned();
         self.terminals =
             cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
