@@ -17,3 +17,10 @@ gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "r
 nerdr-core-protocol = { path = "../core/crates/protocol" }
 nerdr-kjerne = { path = "../kjerne" }
 serde_json = "1"
+
+# Without a backend GPUI runs headless on Linux and opens no window.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "wayland", "x11"] }
+# xattr 0.2, which gpui 0.2 pulls in, uses libc::ENOATTR, which libc 0.2.190 removed on Linux.
+# gpui 0.3 no longer depends on xattr, so the pin goes with that upgrade.
+libc = "=0.2.189"
