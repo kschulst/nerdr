@@ -8,6 +8,7 @@ use gpui::{
 use crate::scale::px;
 use crate::shortcuts::{self, Command};
 use nerdr_client::agent::{Activity, Badge};
+use nerdr_client::id::TerminalId;
 use nerdr_client::time::Timestamp;
 use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
 
@@ -193,13 +194,13 @@ fn sections(view: &TerminalView) -> Vec<(Section, Vec<Entry<'_>>)> {
 
 /// The one you are in stays when its section is folded, so folding does not hide where you are.
 fn shown(view: &TerminalView, key: &str, e: &Entry) -> bool {
-    !view.folded.contains(key) || view.current().is_some_and(|id| e.has(id))
+    !view.folded.contains(key) || view.current().is_some_and(|id| e.has(id.as_str()))
 }
 
 /// A batch opens while you are in it, as the shells of a card do, or when you have opened it.
 pub fn open(view: &TerminalView, b: &Batch) -> bool {
-    view.open_batches.contains(b.id.as_str())
-        || view.current().is_some_and(|id| b.lead.is_some_and(|l| l.has(id)) || b.cards.iter().any(|c| c.has(id)))
+    view.open_batches.contains(&b.id)
+        || view.current().is_some_and(|id| b.lead.is_some_and(|l| l.has(id.as_str())) || b.cards.iter().any(|c| c.has(id.as_str())))
 }
 
 /// The cards with a row, top to bottom.
@@ -221,12 +222,12 @@ pub fn listed(view: &TerminalView) -> Vec<&Card> {
 
 /// The rows top to bottom, with the shells of the agent you are in. A folded batch with
 /// nothing on show has the first of it, so the arrows can go in and open it.
-pub fn rows(view: &TerminalView) -> Vec<String> {
+pub fn rows(view: &TerminalView) -> Vec<TerminalId> {
     let mut out = Vec::new();
     let mut add = |c: &Card| {
-        out.push(c.id.to_string());
+        out.push(c.id.clone());
         if view.in_space(c) {
-            out.extend(c.tabs.iter().map(|s| s.id.to_string()));
+            out.extend(c.tabs.iter().map(|s| s.id.clone()));
         }
     };
     for (section, entries) in sections(view) {
@@ -312,18 +313,18 @@ fn card_rows(
     cx: &mut Context<TerminalView>,
 ) -> Vec<AnyElement> {
     let current = view.current();
-    let shown = |id: &str| match current {
+    let shown = |id: &TerminalId| match current {
         Some(here) if here == id => Shown::Focused,
         _ if view.showing(id) => Shown::Beside,
         _ => Shown::No,
     };
     let in_space = view.in_space(c) && !c.tabs.is_empty();
-    let only = |id: &str| if !in_space || shown(id) == Shown::Focused { shown(id) } else { Shown::No };
-    let row = row_view(c, only(c.id.as_str()), !in_space && !c.tabs.is_empty(), one_line, fold.take(), hovered, look, now, cx);
-    let mut out = vec![on_click(row, c.id.as_str(), cx).into_any_element()];
+    let only = |id: &TerminalId| if !in_space || shown(id) == Shown::Focused { shown(id) } else { Shown::No };
+    let row = row_view(c, only(&c.id), !in_space && !c.tabs.is_empty(), one_line, fold.take(), hovered, look, now, cx);
+    let mut out = vec![on_click(row, &c.id, cx).into_any_element()];
     if in_space {
         for sh in &c.tabs {
-            out.push(on_click(shell_row(sh, only(sh.id.as_str()), look, cx), sh.id.as_str(), cx).into_any_element());
+            out.push(on_click(shell_row(sh, only(&sh.id), look, cx), &sh.id, cx).into_any_element());
         }
     }
     out
@@ -334,8 +335,8 @@ fn card_rows(
 /// folds it.
 fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Vec<AnyElement> {
     let open = open(view, b);
-    let locked = view.open_batches.contains(b.id.as_str());
-    let id = b.id.to_string();
+    let locked = view.open_batches.contains(&b.id);
+    let id = b.id.clone();
     let fold = div()
         .id(SharedString::from(format!("batch-{}", b.id)))
         .flex()
@@ -557,8 +558,8 @@ fn heading(text: impl Into<SharedString>, l: &Look) -> Div {
 }
 
 /// Closes at once, as a tab does. Over the time, which it hides on hover.
-fn close_button(id: &str, top: f32, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
-    let id = id.to_string();
+fn close_button(id: &TerminalId, top: f32, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let id = id.clone();
     div()
         .id(SharedString::from(format!("close-{id}")))
         .absolute()
@@ -596,8 +597,8 @@ enum Shown {
 }
 
 /// A click goes to the row's agent and gives the row the keys.
-fn on_click(row: Stateful<Div>, id: &str, cx: &mut Context<TerminalView>) -> Stateful<Div> {
-    let id = id.to_string();
+fn on_click(row: Stateful<Div>, id: &TerminalId, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let id = id.clone();
     row.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, _: &MouseDownEvent, window, cx| {
@@ -642,7 +643,7 @@ fn shell_row(s: &Tab, shown: Shown, l: &Look, cx: &mut Context<TerminalView>) ->
         .rounded(px(8.0))
         .child(div().flex_none().w(px(DOT + 6.0)).font_family(l.mono.clone()).text_size(px(10.5)).text_color(l.quiet).child("›_"))
         .child(line(s.program.clone()).flex_1().line_height(px(20.0)))
-        .child(close_button(s.id.as_str(), 5.5, l, cx));
+        .child(close_button(&s.id, 5.5, l, cx));
     surface(row, shown, l)
 }
 
@@ -687,7 +688,7 @@ fn row_view(
             .child(title)
             .children(fold)
             .child(time(c, folded, l, now));
-        return row.flex_col().child(top).children(said(DOT + 9.0)).child(close_button(c.id.as_str(), 8.5, l, cx));
+        return row.flex_col().child(top).children(said(DOT + 9.0)).child(close_button(&c.id, 8.5, l, cx));
     }
     let project = match c.badge {
         Some(Badge::Starting) => None,
@@ -711,7 +712,7 @@ fn row_view(
         )
         .child(own_row(title.font_weight(FontWeight::MEDIUM)))
         .children(said(0.0))
-        .child(close_button(c.id.as_str(), 7.0, l, cx))
+        .child(close_button(&c.id, 7.0, l, cx))
 }
 
 fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, zoom: f32) -> BoxShadow {

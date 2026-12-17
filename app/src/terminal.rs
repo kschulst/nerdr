@@ -8,7 +8,7 @@ use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEve
 use nerdr_core_protocol::methods::{DisplaySet, EventsSubscribe, Empty, TerminalInput, TerminalStart, TerminalStop};
 use nerdr_core_protocol::terminal::{IdParams, StartParams};
 use nerdr_client::claude_code::last_reply;
-use nerdr_client::id::{ConversationId, SessionId};
+use nerdr_client::id::{ConversationId, SessionId, TerminalId};
 use nerdr_client::link::Message;
 use nerdr_client::list::{Card, Pins};
 use nerdr_client::roster::Roster;
@@ -49,15 +49,15 @@ const SEEN_AFTER: Duration = Duration::from_millis(1500);
 
 /// What a session had on the screen when you left it, so it is there when you come back.
 struct Space {
-    panes: Vec<(String, bool)>,
-    focused: String,
+    panes: Vec<(TerminalId, bool)>,
+    focused: TerminalId,
     split: f32,
     zoomed: bool,
 }
 
 pub enum Target {
     New,
-    Existing(String),
+    Existing(TerminalId),
 }
 
 pub struct TerminalView {
@@ -81,15 +81,15 @@ pub struct TerminalView {
     /// The core session on the screen, and the key in `spaces`, so a Claude started in one of
     /// its shells stays in it with a card of its own. A new terminal not in the list yet has
     /// its id in its place.
-    space: Option<String>,
-    spaces: std::collections::HashMap<String, Space>,
+    space: Option<SessionId>,
+    spaces: std::collections::HashMap<SessionId, Space>,
     /// A shell is being started to go beside the ones shown.
     start_beside: bool,
     pub terminals: Vec<Card>,
     pins: Pins,
     pub(crate) roster: Roster,
     /// Asked to stop, so a terminal that exits does not hand over to one on its way out.
-    stopping: HashSet<String>,
+    stopping: HashSet<TerminalId>,
     listing: bool,
     list_stale: bool,
     replace_on_next_list: bool,
@@ -101,7 +101,7 @@ pub struct TerminalView {
     pub picker: Option<crate::picker::Picker>,
     claude_code: nerdr_client::claude_code::ClaudeCode,
     pub task: Option<crate::task::Task>,
-    pub search: Option<crate::search::Search>,
+    pub search: Option<crate::search::AgentSearch>,
     pub settings: Option<crate::settings::Panel>,
     pub help: Option<crate::help::Help>,
     /// The monospaced fonts for the settings, empty while they are read.
@@ -112,7 +112,7 @@ pub struct TerminalView {
     /// The size Cmd+0 goes back to, which the zoom is measured from.
     pub base_size: f32,
     /// By conversation: the file, when it was changed and the last reply in it.
-    replies: std::collections::HashMap<String, (std::path::PathBuf, std::time::SystemTime, Option<String>)>,
+    replies: std::collections::HashMap<ConversationId, (std::path::PathBuf, std::time::SystemTime, Option<String>)>,
     pub list_width: f32,
     pub list_hidden: bool,
     /// The keys move between the rows in the list instead of going to the terminal.
@@ -134,19 +134,19 @@ pub struct TerminalView {
     pub folded: std::collections::HashSet<String>,
     pub hovered_section: Option<String>,
     /// One per terminal, made the first time it is shown and kept, so the file and scroll stay.
-    diffs: std::collections::HashMap<String, (crate::diff::Source, crate::diff::Diff)>,
+    diffs: std::collections::HashMap<TerminalId, (crate::diff::Source, crate::diff::Diff)>,
     /// The terminals that show their diff, so it is there again when you come back.
-    diff_shown: HashSet<String>,
+    diff_shown: HashSet<TerminalId>,
     /// The terminal an editor opened from the diff goes back to, until the editor has started.
-    editor_from: Option<String>,
+    editor_from: Option<TerminalId>,
     /// The editor and the terminal it goes back to when it exits.
-    editor: Option<(String, String)>,
+    editor: Option<(TerminalId, TerminalId)>,
     /// Comments for a Claude that asks, sent when it no longer does.
-    queued_comments: std::collections::HashMap<String, Vec<String>>,
+    queued_comments: std::collections::HashMap<TerminalId, Vec<String>>,
     /// When `nerdr diff` last asked each terminal, `None` until the first list.
-    diff_asked: Option<std::collections::HashMap<String, u64>>,
+    diff_asked: Option<std::collections::HashMap<TerminalId, u64>>,
     /// Batches you opened, which stay open when you are not in them.
-    pub open_batches: HashSet<String>,
+    pub open_batches: HashSet<TerminalId>,
     /// Those a Claude started stand as a batch under it.
     pub batches: bool,
     pub update: Option<crate::update::Update>,
@@ -320,7 +320,7 @@ impl TerminalView {
         let mut kept = std::collections::HashMap::new();
         for c in &mut self.terminals {
             let Some(id) = self.roster.registered(&c.id).map(|r| r.conversation.clone()) else { continue };
-            let file = match self.replies.remove(id.as_str()) {
+            let file = match self.replies.remove(&id) {
                 Some((file, changed, said)) => Some((file, changed, said)),
                 None => self.claude_code.transcript(&id).map(|f| (f, std::time::UNIX_EPOCH, None)),
             };
@@ -328,7 +328,7 @@ impl TerminalView {
             let now = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(changed);
             let said = if now != changed { last_reply(&file) } else { said };
             c.said = said.clone();
-            kept.insert(id.to_string(), (file, now, said));
+            kept.insert(id, (file, now, said));
         }
         self.replies = kept;
     }
@@ -419,12 +419,12 @@ impl TerminalView {
         self.panes.get(self.focused)
     }
 
-    fn pane_of(&self, id: &str) -> Option<usize> {
-        self.panes.iter().position(|p| p.id == id)
+    fn pane_of(&self, id: &TerminalId) -> Option<usize> {
+        self.panes.iter().position(|p| p.id == *id)
     }
 
     /// On the screen now: with zoom only the one with the keys.
-    pub fn showing(&self, id: &str) -> bool {
+    pub fn showing(&self, id: &TerminalId) -> bool {
         self.pane_of(id).is_some_and(|i| !self.zoomed || i == self.focused)
     }
 
@@ -437,7 +437,7 @@ impl TerminalView {
     }
 
     pub fn in_space(&self, c: &Card) -> bool {
-        self.space.as_deref().is_some_and(|s| c.session == s || c.id == s)
+        self.space.as_ref().is_some_and(|s| c.session == *s || c.id == s.as_str())
     }
 
     /// Zoom on pane `i`, or back to all of them when it is the one zoomed.
@@ -492,12 +492,12 @@ impl TerminalView {
         self.metrics.cells_in(w, h)
     }
 
-    pub fn current(&self) -> Option<&str> {
-        self.pane().map(|p| p.id.as_str())
+    pub fn current(&self) -> Option<&TerminalId> {
+        self.pane().map(|p| &p.id)
     }
 
-    pub fn card_of(&self, id: &str) -> Option<&Card> {
-        self.terminals.iter().find(|c| c.has(id))
+    pub fn card_of(&self, id: &TerminalId) -> Option<&Card> {
+        self.terminals.iter().find(|c| c.has(id.as_str()))
     }
 
     /// The card whose session you are in.
@@ -594,9 +594,9 @@ impl TerminalView {
         self.refresh_list();
     }
 
-    pub fn toggle_batch(&mut self, id: &str) {
+    pub fn toggle_batch(&mut self, id: &TerminalId) {
         if !self.open_batches.remove(id) {
-            self.open_batches.insert(id.to_string());
+            self.open_batches.insert(id.clone());
         }
     }
 
@@ -632,12 +632,12 @@ impl TerminalView {
         self.diff_of(self.current()?)
     }
 
-    fn diff_of(&self, id: &str) -> Option<&crate::diff::Diff> {
+    fn diff_of(&self, id: &TerminalId) -> Option<&crate::diff::Diff> {
         self.diff_shown.contains(id).then(|| self.diffs.get(id).map(|(_, d)| d)).flatten()
     }
 
     pub(crate) fn toggle_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.current().map(str::to_string) else { return };
+        let Some(id) = self.current().cloned() else { return };
         if self.diff_shown.remove(&id) {
             // The next Cmd+D tries again, after a git init or once the PR can be fetched.
             if matches!(self.diffs.get(&id), Some((_, Err(_)))) {
@@ -656,8 +656,8 @@ impl TerminalView {
     /// What `nerdr diff` asked for since the last list. What it asked before the app
     /// started, waits for Cmd+D.
     pub(super) fn show_asked_diffs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let asked: std::collections::HashMap<String, u64> =
-            self.terminals.iter().filter_map(|c| Some((c.id.to_string(), c.diff.as_ref()?.asked.millis()))).collect();
+        let asked: std::collections::HashMap<TerminalId, u64> =
+            self.terminals.iter().filter_map(|c| Some((c.id.clone(), c.diff.as_ref()?.asked.millis()))).collect();
         let Some(seen) = self.diff_asked.replace(asked.clone()) else { return };
         for (id, _) in asked.into_iter().filter(|(id, bedt)| seen.get(id) != Some(bedt)) {
             self.open_diff(&id, window, cx);
@@ -666,13 +666,13 @@ impl TerminalView {
     }
 
     /// The source `nerdr diff` asked for in the terminal, or else its folder.
-    fn open_diff(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_diff(&mut self, id: &TerminalId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.card_of(id) else { return };
         let asked = card.diff.as_ref().map(|d| d.asked);
         let source = agents::diff_source(card);
         let waiting = source.pr.as_ref().map_or_else(|| "Leser diffen …".to_string(), |url| format!("Henter {url} …"));
-        self.diffs.insert(id.to_string(), (source.clone(), Err(waiting)));
-        let terminal = id.to_string();
+        self.diffs.insert(id.clone(), (source.clone(), Err(waiting)));
+        let terminal = id.clone();
         cx.spawn_in(window, async move |this, cx| {
             let (folder, pr) = (source.folder.clone(), source.pr.clone());
             let read = cx.background_executor().spawn(async move { crate::diff::read(&folder, pr.as_deref()) }).await;
@@ -692,7 +692,7 @@ impl TerminalView {
         .detach();
     }
 
-    fn set_diff(&mut self, id: String, source: crate::diff::Source, diff: crate::diff::Diff, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_diff(&mut self, id: TerminalId, source: crate::diff::Source, diff: crate::diff::Diff, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(view) = &diff {
             cx.subscribe_in(view, window, |v, _, e: &jetdiff_ui::OpenSource, window, cx| v.open_editor(e, window, cx)).detach();
             let terminal = id.clone();
@@ -701,7 +701,7 @@ impl TerminalView {
         self.diffs.insert(id, (source, diff));
     }
 
-    fn send_comment(&mut self, terminal: &str, e: &jetdiff_ui::CommentWritten) {
+    fn send_comment(&mut self, terminal: &TerminalId, e: &jetdiff_ui::CommentWritten) {
         // Enter in a shell would run the comment.
         let Some(card) = self.terminals.iter().find(|c| c.id == *terminal && c.claude_pid.is_some()) else { return };
         let Some((source, _)) = self.diffs.get(terminal) else { return };
@@ -716,14 +716,14 @@ impl TerminalView {
         let text = format!("Kommentar på {pr}{}:{} ({version}), `{}`:\n{}", path.display(), e.line, e.code.trim(), e.text);
         // In a question, Enter would pick what is selected, often Yes.
         if agents::asks(card) {
-            self.queued_comments.entry(terminal.to_string()).or_default().push(text);
+            self.queued_comments.entry(terminal.clone()).or_default().push(text);
         } else {
             self.submit(terminal, text);
         }
     }
 
     /// Pasted and then Enter, as a message is, so Claude reads it at once or after what it is doing.
-    fn submit(&mut self, terminal: &str, text: String) {
+    fn submit(&mut self, terminal: &TerminalId, text: String) {
         let enter = KeyEvent { key: Key::Enter, mods: Vec::new(), action: KeyAction::Press, text: None, unshifted: None };
         let events = vec![InputEvent::Paste { text, allow_unsafe: true }, InputEvent::Key(enter)];
         self.core.call::<TerminalInput>(InputParams { id: terminal.to_string(), events }, None);
@@ -733,7 +733,7 @@ impl TerminalView {
     pub(super) fn send_queued_comments(&mut self) {
         let queued = std::mem::take(&mut self.queued_comments);
         for (terminal, texts) in queued {
-            match self.terminals.iter().find(|c| c.id == terminal.as_str()) {
+            match self.terminals.iter().find(|c| c.id == terminal) {
                 Some(card) if agents::asks(card) => {
                     self.queued_comments.insert(terminal, texts);
                 }
@@ -745,7 +745,7 @@ impl TerminalView {
 
     /// Neovim beside the diff, in the agent's session, and back to the diff when it exits.
     fn open_editor(&mut self, e: &jetdiff_ui::OpenSource, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(from) = self.current().map(str::to_string) else { return };
+        let Some(from) = self.current().cloned() else { return };
         let Some(card) = self.card_of(&from) else { return };
         let params = StartParams {
             command: vec!["nvim".into(), format!("+{}", e.line), e.path.display().to_string()],
@@ -761,26 +761,26 @@ impl TerminalView {
 
     /// Cmd+W, as `×` on the card: not on the agent, so it does not stop the Claude.
     pub fn close_focused(&mut self) {
-        let Some(id) = self.current().map(str::to_string) else { return };
+        let Some(id) = self.current().cloned() else { return };
         if !self.is_agent(&id) {
             self.close(&id);
         }
     }
 
     /// The agent of a space, as against a terminal beside it.
-    pub fn is_agent(&self, id: &str) -> bool {
-        self.terminals.iter().any(|c| c.id == id) || self.space.as_deref() == Some(id)
+    pub fn is_agent(&self, id: &TerminalId) -> bool {
+        self.terminals.iter().any(|c| c.id == *id) || self.space.as_ref().is_some_and(|s| s.as_str() == id.as_str())
     }
 
     /// A card takes its shells with it; a shell goes alone.
-    pub fn close(&mut self, id: &str) {
-        let mut ids = vec![id.to_string()];
-        if let Some(c) = self.terminals.iter().find(|c| c.id == id) {
-            ids.extend(c.tabs.iter().map(|s| s.id.to_string()));
+    pub fn close(&mut self, id: &TerminalId) {
+        let mut ids = vec![id.clone()];
+        if let Some(c) = self.terminals.iter().find(|c| c.id == *id) {
+            ids.extend(c.tabs.iter().map(|s| s.id.clone()));
         }
         for id in ids {
             self.stopping.insert(id.clone());
-            self.core.call::<TerminalStop>(IdParams { id }, None);
+            self.core.call::<TerminalStop>(IdParams { id: id.to_string() }, None);
         }
     }
 }

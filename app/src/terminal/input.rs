@@ -230,7 +230,7 @@ impl TerminalView {
         let order = order.or_else(|| selected.and_then(|lines| pane.history.order(lines, top, 0)));
         if let Some((from, count)) = order {
             let id = pane.id.clone();
-            self.core.call::<TerminalScrollback>(ScrollbackParams { id: id.clone(), from, count }, Some(Pending::Scrollback(id)));
+            self.core.call::<TerminalScrollback>(ScrollbackParams { id: id.to_string(), from, count }, Some(Pending::Scrollback(id)));
         }
     }
 
@@ -285,7 +285,7 @@ impl TerminalView {
             }
         };
         if let Some(id) = card.and_then(|i| crate::agents::listed(self).get(i).map(|c| c.id.clone())) {
-            self.switch_to(id.to_string(), window);
+            self.switch_to(id, window);
         }
     }
 

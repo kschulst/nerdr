@@ -57,7 +57,7 @@ fn main() {
             println!("nerdr-app [terminal-id]\n\nWithout an id, starts a shell in the current directory.");
             return;
         }
-        Some(id) => Target::Existing(id),
+        Some(id) => Target::Existing(id.into()),
     };
     let link = match core::connect() {
         Ok(c) => c,

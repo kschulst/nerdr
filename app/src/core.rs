@@ -3,6 +3,7 @@ use std::io;
 use std::sync::mpsc;
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use nerdr_client::id::TerminalId;
 use nerdr_core_protocol::Method;
 use nerdr_client::link::{self, CallId, Link, Message, VersionMismatch};
 
@@ -13,7 +14,7 @@ pub enum Pending {
     Attach,
     List,
     /// History rows for the terminal with this id.
-    Scrollback(String),
+    Scrollback(TerminalId),
 }
 
 pub struct Core {

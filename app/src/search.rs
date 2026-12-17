@@ -15,32 +15,32 @@ use crate::terminal::TerminalView;
 const ROWS: usize = 12;
 
 #[derive(Default)]
-pub struct Search {
+pub struct AgentSearch {
     pub text: String,
     pub chosen: usize,
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Step {
+pub enum AgentSearchStep {
     Close,
     Choose,
     Typed,
     Unused,
 }
 
-impl Search {
-    pub fn key(&mut self, k: &Keystroke, rows: usize) -> Step {
+impl AgentSearch {
+    pub fn key(&mut self, k: &Keystroke, rows: usize) -> AgentSearchStep {
         let ctrl = k.modifiers.control;
         match (k.key.as_str(), ctrl) {
-            ("escape", _) | ("c", true) => Step::Close,
-            ("enter", _) => Step::Choose,
+            ("escape", _) | ("c", true) => AgentSearchStep::Close,
+            ("enter", _) => AgentSearchStep::Choose,
             ("up", _) | ("k" | "p", true) => {
                 self.chosen = self.chosen.saturating_sub(1);
-                Step::Unused
+                AgentSearchStep::Unused
             }
             ("down", _) | ("j" | "n", true) => {
                 self.chosen = (self.chosen + 1).min(rows.saturating_sub(1));
-                Step::Unused
+                AgentSearchStep::Unused
             }
             ("backspace", _) if k.modifiers.alt => {
                 let kept = self.text.trim_end().rfind(char::is_whitespace).map_or(0, |i| i + 1);
@@ -60,9 +60,9 @@ impl Search {
                     self.text.extend(c.chars().filter(|c| !c.is_control()));
                     self.typed()
                 }
-                None => Step::Unused,
+                None => AgentSearchStep::Unused,
             },
-            _ => Step::Unused,
+            _ => AgentSearchStep::Unused,
         }
     }
 
@@ -71,9 +71,9 @@ impl Search {
         self.typed();
     }
 
-    fn typed(&mut self) -> Step {
+    fn typed(&mut self) -> AgentSearchStep {
         self.chosen = 0;
-        Step::Typed
+        AgentSearchStep::Typed
     }
 
     /// Only spaces is the same as empty, which has every agent.
@@ -97,7 +97,7 @@ impl TerminalView {
                 self.task = None;
                 self.settings = None;
                 self.help = None;
-                self.search = Some(Search { text: typed, chosen: 0 });
+                self.search = Some(AgentSearch { text: typed, chosen: 0 });
                 self.leave_list();
                 // The keys come here, also from the diff.
                 self.focus.focus(window);
@@ -124,26 +124,26 @@ impl TerminalView {
         let Some(s) = &mut self.search else { return };
         let hits = agents::hits(&self.terminals, s.query().unwrap_or_default()).len();
         match s.key(k, hits) {
-            Step::Close => self.search = None,
-            Step::Choose => {
+            AgentSearchStep::Close => self.search = None,
+            AgentSearchStep::Choose => {
                 // As `render` shows it, also when agents have gone while the popup was open.
                 let i = s.chosen.min(hits.saturating_sub(1));
                 self.choose(i, window);
             }
-            Step::Typed | Step::Unused => {}
+            AgentSearchStep::Typed | AgentSearchStep::Unused => {}
         }
     }
 
     fn choose(&mut self, i: usize, window: &mut Window) {
         let Some(s) = self.search.take() else { return };
-        let hit = agents::hits(&self.terminals, s.query().unwrap_or_default()).get(i).map(|h| h.card.id.to_string());
+        let hit = agents::hits(&self.terminals, s.query().unwrap_or_default()).get(i).map(|h| h.card.id.clone());
         if let Some(id) = hit {
             self.switch_to(id, window);
         }
     }
 }
 
-pub fn render(view: &TerminalView, s: &Search, window: &Window, cx: &mut Context<TerminalView>) -> Div {
+pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let l = Look::new(theme);
     let query = s.query();
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn the_arrows_stop_at_the_last_row_and_typing_goes_back_to_the_top() {
-        let mut s = Search::default();
+        let mut s = AgentSearch::default();
         for _ in 0..5 {
             s.key(&key("down"), 3);
         }
@@ -241,6 +241,6 @@ mod tests {
 
     #[test]
     fn only_spaces_is_no_search() {
-        assert_eq!(Search { text: "  ".into(), chosen: 0 }.query(), None);
+        assert_eq!(AgentSearch { text: "  ".into(), chosen: 0 }.query(), None);
     }
 }

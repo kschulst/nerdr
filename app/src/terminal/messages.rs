@@ -8,6 +8,7 @@ use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, Termin
 use nerdr_core_protocol::screen::ScrollbackResult;
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, Role, Terminal};
 use nerdr_client::agent::Unseen;
+use nerdr_client::id::{SessionId, TerminalId};
 use nerdr_client::event::Event;
 use nerdr_client::link::Message;
 use nerdr_client::list::cards;
@@ -27,13 +28,14 @@ impl TerminalView {
                 Message::Reply { id, result } => match (self.core.take(id), result) {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
                         Ok(t) => {
+                            let id = TerminalId::from(t.id);
                             if let Some(from) = self.editor_from.take() {
-                                self.editor = Some((t.id.clone(), from));
+                                self.editor = Some((id.clone(), from));
                             }
                             if std::mem::take(&mut self.start_beside) {
-                                self.add_beside(t.id, window);
+                                self.add_beside(id, window);
                             } else {
-                                self.switch_to(t.id, window);
+                                self.switch_to(id, window);
                             }
                         }
                         Err(e) => self.error = Some(format!("Uventet svar på terminal.start: {e}")),
@@ -41,7 +43,7 @@ impl TerminalView {
                     (Some(Pending::Attach), Ok(v)) => {
                         let Ok(t) = serde_json::from_value::<Terminal>(v) else { continue };
                         // A reply to an attach we have since switched away from.
-                        let Some(i) = self.pane_of(&t.id) else { continue };
+                        let Some(i) = self.pane_of(&TerminalId::from(t.id)) else { continue };
                         self.panes[i].attached = true;
                         self.set_title(i, &t.title, window);
                         let focused = i == self.focused && window.is_window_active();
@@ -50,17 +52,17 @@ impl TerminalView {
                     (Some(Pending::List), reply) => {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
-                            let current = self.current().map(str::to_string);
+                            let current = self.current().cloned();
                             let claude_code = &self.claude_code;
                             self.roster.replace(&list, &|pid| claude_code.registered(pid));
                             for t in self.roster.terminals().iter().filter(|t| t.exit().is_some() && t.labels.by_nerdr) {
                                 self.core.call::<TerminalStop>(IdParams { id: t.id.to_string() }, None);
                             }
                             self.terminals =
-                                cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_deref(), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
-                            let ids: HashSet<&str> = self.terminals.iter().flat_map(|c| std::iter::once(c.id.as_str()).chain(c.tabs.iter().map(|s| s.id.as_str()))).collect();
-                            self.diffs.retain(|id, _| ids.contains(id.as_str()));
-                            self.diff_shown.retain(|id| ids.contains(id.as_str()));
+                                cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
+                            let ids: HashSet<&TerminalId> = self.terminals.iter().flat_map(|c| std::iter::once(&c.id).chain(c.tabs.iter().map(|s| &s.id))).collect();
+                            self.diffs.retain(|id, _| ids.contains(id));
+                            self.diff_shown.retain(|id| ids.contains(id));
                             self.send_queued_comments();
                             self.show_asked_diffs(window, cx);
                             self.read_replies();
@@ -72,7 +74,7 @@ impl TerminalView {
                             let new = std::mem::take(&mut self.choosing);
                             self.replace_on_next_list = false;
                             match self.terminals.first() {
-                                Some(t) => self.switch_to(t.id.to_string(), window),
+                                Some(t) => self.switch_to(t.id.clone(), window),
                                 None if new => {
                                     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
                                     self.start_shell(cwd, None, window, cx);
@@ -124,11 +126,11 @@ impl TerminalView {
         }
         let (Event::Screen(_) | Event::Title { .. } | Event::Exited { .. } | Event::Removed(_)) = &event else { return };
         let id = match &event {
-            Event::Screen(update) => update.id.as_str(),
-            Event::Title { id, .. } | Event::Exited { id, .. } | Event::Removed(id) => id.as_str(),
+            Event::Screen(update) => TerminalId::from(update.id.as_str()),
+            Event::Title { id, .. } | Event::Exited { id, .. } | Event::Removed(id) => id.clone(),
             _ => return,
         };
-        let Some(i) = self.pane_of(id) else { return };
+        let Some(i) = self.pane_of(&id) else { return };
         match event {
             Event::Screen(update) => {
                 let top = self.panes[i].screen.top;
@@ -181,12 +183,12 @@ impl TerminalView {
 
     /// To `id`, as a click on its row does: only the focus moves when it is shown already,
     /// and otherwise it takes the place of the one with the focus.
-    pub fn switch_to(&mut self, id: String, window: &mut Window) {
-        if let Some(c) = self.terminals.iter().find(|c| c.has(&id)) {
+    pub fn switch_to(&mut self, id: TerminalId, window: &mut Window) {
+        if let Some(c) = self.terminals.iter().find(|c| c.has(id.as_str())) {
             self.pins.enter(&self.terminals, c);
         }
-        let space = self.card_of(&id).map_or_else(|| id.clone(), |c| c.session.to_string());
-        if self.space.as_deref() != Some(space.as_str()) {
+        let space = self.card_of(&id).map_or_else(|| SessionId::from(id.as_str()), |c| c.session.clone());
+        if self.space.as_ref() != Some(&space) {
             self.enter_space(space, window);
         }
         match self.pane_of(&id) {
@@ -199,17 +201,17 @@ impl TerminalView {
     }
 
     /// Every terminal in the session, in the order of the list.
-    fn members(&self, space: &str) -> Vec<String> {
+    fn members(&self, space: &SessionId) -> Vec<TerminalId> {
         let cards = self.terminals.iter().filter(|c| c.session == *space);
-        let ids: Vec<String> = cards.flat_map(|c| std::iter::once(c.id.to_string()).chain(c.tabs.iter().map(|s| s.id.to_string()))).collect();
-        if ids.is_empty() { vec![space.to_string()] } else { ids }
+        let ids: Vec<TerminalId> = cards.flat_map(|c| std::iter::once(c.id.clone()).chain(c.tabs.iter().map(|s| s.id.clone()))).collect();
+        if ids.is_empty() { vec![TerminalId::from(space.as_str())] } else { ids }
     }
 
     /// Leaves what is on the screen with the session it belongs to, and brings back the places
     /// `space` had its terminals in. One it did not have goes to the right.
-    fn enter_space(&mut self, space: String, window: &mut Window) {
+    fn enter_space(&mut self, space: SessionId, window: &mut Window) {
         if let Some(old) = self.space.take()
-            && let Some(focused) = self.current().map(str::to_string)
+            && let Some(focused) = self.current().cloned()
         {
             let panes = self.panes.iter().map(|p| (p.id.clone(), p.stacked)).collect();
             self.spaces.insert(old, Space { panes, focused, split: self.split, zoomed: self.zoomed });
@@ -219,7 +221,7 @@ impl TerminalView {
         let saved = self.spaces.remove(&space);
         let (mut panes, focus, split, zoomed) = match saved {
             Some(s) => (s.panes, s.focused, s.split, s.zoomed),
-            None => (Vec::new(), space.clone(), 0.5, false),
+            None => (Vec::new(), TerminalId::from(space.as_str()), 0.5, false),
         };
         panes.retain(|(p, _)| members.contains(p));
         for m in &members {
@@ -227,7 +229,7 @@ impl TerminalView {
                 panes.push((m.clone(), false));
             }
         }
-        let ids: Vec<String> = panes.iter().map(|(p, _)| p.clone()).collect();
+        let ids: Vec<TerminalId> = panes.iter().map(|(p, _)| p.clone()).collect();
         let focus = if ids.contains(&focus) { focus } else { ids[0].clone() };
         self.show(ids, &focus, window);
         for pane in &mut self.panes {
@@ -243,23 +245,23 @@ impl TerminalView {
     /// A terminal that has come in the session since goes on the screen to the right.
     pub(super) fn fit_space(&mut self, window: &mut Window) {
         let Some(mut space) = self.space.clone() else { return };
-        if !self.terminals.iter().any(|c| c.session == *space) {
-            let Some(session) = self.card_of(&space).map(|c| c.session.clone()) else { return };
-            self.space = Some(session.to_string());
-            space = session.to_string();
+        if !self.terminals.iter().any(|c| c.session == space) {
+            let Some(session) = self.card_of(&TerminalId::from(space.as_str())).map(|c| c.session.clone()) else { return };
+            self.space = Some(session.clone());
+            space = session;
         }
-        let new: Vec<String> = self.members(&space).into_iter().filter(|m| self.pane_of(m).is_none()).collect();
+        let new: Vec<TerminalId> = self.members(&space).into_iter().filter(|m| self.pane_of(m).is_none()).collect();
         if new.is_empty() {
             return;
         }
-        let Some(focus) = self.current().map(str::to_string) else { return };
-        let mut ids: Vec<String> = self.panes.iter().map(|p| p.id.clone()).collect();
+        let Some(focus) = self.current().cloned() else { return };
+        let mut ids: Vec<TerminalId> = self.panes.iter().map(|p| p.id.clone()).collect();
         ids.extend(new);
         self.show(ids, &focus, window);
     }
 
-    pub(super) fn add_beside(&mut self, id: String, window: &mut Window) {
-        let mut ids: Vec<String> = self.panes.iter().map(|p| p.id.clone()).collect();
+    pub(super) fn add_beside(&mut self, id: TerminalId, window: &mut Window) {
+        let mut ids: Vec<TerminalId> = self.panes.iter().map(|p| p.id.clone()).collect();
         ids.push(id.clone());
         self.zoomed = false;
         self.show(ids, &id, window);
@@ -315,24 +317,24 @@ impl TerminalView {
     }
 
     /// Keeps the panes that are in `ids` as they are, and attaches the rest.
-    pub(super) fn show(&mut self, ids: Vec<String>, focus: &str, window: &mut Window) {
+    pub(super) fn show(&mut self, ids: Vec<TerminalId>, focus: &TerminalId, window: &mut Window) {
         self.focus.focus(window);
-        let before = self.current().map(str::to_string);
+        let before = self.current().cloned();
         let mut old = std::mem::take(&mut self.panes);
-        let places: Vec<(String, bool)> = old.iter().map(|p| (p.id.clone(), p.stacked)).collect();
+        let places: Vec<(TerminalId, bool)> = old.iter().map(|p| (p.id.clone(), p.stacked)).collect();
         for pane in old.iter().filter(|p| !ids.contains(&p.id)) {
             if pane.since.elapsed() >= super::SEEN_AFTER {
                 self.mark_seen(&pane.id);
             }
             if pane.attached {
-                self.core.call::<TerminalDetach>(IdParams { id: pane.id.clone() }, None);
+                self.core.call::<TerminalDetach>(IdParams { id: pane.id.to_string() }, None);
             }
         }
         for (k, id) in ids.iter().enumerate() {
             let pane = match old.iter().position(|p| p.id == *id) {
                 Some(at) => old.swap_remove(at),
                 None => {
-                    self.core.call::<TerminalAttach>(AttachParams { id: id.clone(), role: Role::Control }, Some(Pending::Attach));
+                    self.core.call::<TerminalAttach>(AttachParams { id: id.to_string(), role: Role::Control }, Some(Pending::Attach));
                     // In the place of one that goes, it takes its place in the column too.
                     let stacked = places.get(k).is_some_and(|(was, stacked)| *stacked && !ids.contains(was));
                     Pane { stacked, ..Pane::new(id.clone()) }
@@ -344,7 +346,7 @@ impl TerminalView {
             first.stacked = false;
         }
         self.focused = self.pane_of(focus).unwrap_or(0);
-        if before.as_deref() != Some(focus) {
+        if before.as_ref() != Some(focus) {
             self.marked = None;
             if let Some(i) = before.and_then(|b| self.pane_of(&b)) {
                 self.send_to(i, vec![InputEvent::Focus { focused: false }]);
@@ -372,9 +374,9 @@ impl TerminalView {
 
     /// Where to go when the last terminal shown ends: from a shell back to the agent, and
     /// from the agent to a shell it leaves behind.
-    fn next_in_session(&self, id: &str) -> Option<String> {
+    fn next_in_session(&self, id: &TerminalId) -> Option<TerminalId> {
         let session = self.card_of(id)?.session.clone();
-        self.members(session.as_str()).into_iter().find(|other| other != id && !self.stopping.contains(other))
+        self.members(&session).into_iter().find(|other| other != id && !self.stopping.contains(other))
     }
 
     /// So passing a card on the way to another does not leave it read. The clock starts again
@@ -394,8 +396,8 @@ impl TerminalView {
     }
 
     /// The same label the TUI sets, so both agree on what you have seen.
-    pub(super) fn mark_seen(&mut self, id: &str) {
-        self.core.call::<TerminalLabel>(mark_seen(&id.into(), Timestamp::now()), None);
+    pub(super) fn mark_seen(&mut self, id: &TerminalId) {
+        self.core.call::<TerminalLabel>(mark_seen(id, Timestamp::now()), None);
     }
 
     pub(super) fn send(&mut self, events: Vec<InputEvent>) {
@@ -405,7 +407,7 @@ impl TerminalView {
     pub(super) fn send_to(&mut self, i: usize, events: Vec<InputEvent>) {
         if let Some(pane) = self.panes.get(i).filter(|p| p.attached) {
             let id = pane.id.clone();
-            self.core.call::<TerminalInput>(InputParams { id, events }, None);
+            self.core.call::<TerminalInput>(InputParams { id: id.to_string(), events }, None);
         }
     }
 
