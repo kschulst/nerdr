@@ -1,7 +1,7 @@
 //! The terminal view, and the screen without a terminal.
 
 use gpui::{
-    Context, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div,
+    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div,
     prelude::*, relative,
 };
 use nerdr_core_protocol::input::MouseAction;
@@ -179,7 +179,8 @@ impl Render for TerminalView {
             .children(self.task.as_ref().map(|t| crate::task::render_popup(self, t, cx)))
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
             .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
-            .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)));
+            .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
+            .child(file_drag_ended());
         frame::render(root, hsla(self.theme.ink(self.panel(), 0.15)), window)
     }
 }
@@ -212,7 +213,9 @@ impl TerminalView {
 
     fn pane_card(&self, i: usize, side: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let pane = &self.panes[i];
-        let content = match self.diff_of(&pane.id).cloned() {
+        let diff = self.diff_of(&pane.id).cloned();
+        let terminal = diff.is_none();
+        let content = match diff {
             Some(diff) => self.diff_content(i, diff, window, cx),
             None => self.terminal_content(i, cx),
         };
@@ -224,7 +227,8 @@ impl TerminalView {
             .when(side, |d| d.child(self.pane_title(i, cx)))
             .child(content)
             // The place it leaves stays, so the others do not jump while you move it.
-            .when(moving, |d| d.opacity(0.25));
+            .when(moving, |d| d.opacity(0.25))
+            .when(terminal, |d| d.child(self.file_drop(i, cx)));
         match self.dragging {
             Some(from) if from != i => card.child(self.drop_zones(i, cx)),
             _ => card,
@@ -281,8 +285,9 @@ impl TerminalView {
                 cx.notify();
             }))
             // The selection is dragged and let go in the whole window, so it is in `render`.
-            .on_mouse_up(MouseButton::Left, cx.listener(move |v, e: &MouseUpEvent, _, _| {
-                if !v.panes.get(i).is_some_and(|p| p.selecting) {
+            // A file dropped from Finder comes as a mouse up too.
+            .on_mouse_up(MouseButton::Left, cx.listener(move |v, e: &MouseUpEvent, _, cx| {
+                if !cx.has_active_drag() && !v.panes.get(i).is_some_and(|p| p.selecting) {
                     v.mouse(i, MouseAction::Release, Some(e.button), e.position, &e.modifiers);
                 }
             }))
@@ -290,7 +295,7 @@ impl TerminalView {
                 if shortcuts::opens_links(&e.modifiers) || v.link.is_some() {
                     cx.notify();
                 }
-                if e.pressed_button.is_none() || v.splitting || v.dragging.is_some() {
+                if e.pressed_button.is_none() || v.splitting || cx.has_active_drag() {
                     return;
                 }
                 if !v.panes.get(i).is_some_and(|p| p.selecting) {
@@ -458,6 +463,24 @@ impl TerminalView {
             }))
     }
 
+    /// Over the whole card, and lit while a file from outside is held over it.
+    fn file_drop(&self, i: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let accent = hsla(self.theme.accent);
+        div()
+            .id(("file-drop", i))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .rounded(px(11.0))
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_2().border_color(Hsla { a: 0.6, ..accent }).bg(Hsla { a: 0.08, ..accent }))
+            .on_drop(cx.listener(move |v, paths: &ExternalPaths, w, cx| {
+                v.drop_files(i, paths, w);
+                cx.notify();
+            }))
+    }
+
     /// The room between two columns, which is dragged to share the width between them.
     fn gap(&self, two: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let two = two && !self.zoomed;
@@ -567,4 +590,20 @@ impl Render for Ghost {
 
 fn pane_group(i: usize) -> gpui::SharedString {
     format!("pane-{i}").into()
+}
+
+/// GPUI draws nothing new when a file is dragged out of the window again, so the card would
+/// stay lit.
+fn file_drag_ended() -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        |_, _, window, _| {
+            window.on_mouse_event(|e: &FileDropEvent, _, window, _| {
+                if matches!(e, FileDropEvent::Exited) {
+                    window.refresh();
+                }
+            })
+        },
+    )
+    .absolute()
 }
