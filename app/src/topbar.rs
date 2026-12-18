@@ -1,25 +1,33 @@
-//! The bar along the top of the window: the traffic lights, the buttons for the list, a
-//! new session and the grouping of the cards, the name, and the title of the terminal you are in.
+//! The bar along the top of the window: the traffic lights, the buttons for the list, a new
+//! Claude, zoom, the settings and the help, the name, and the title of the terminal you are in.
 //! On Linux it is the window's title bar too, with the buttons for the window.
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use gpui::{
-    AssetSource, Context, Decorations, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
+    AnyView, App, AssetSource, Context, Decorations, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
     prelude::*, svg,
 };
 
+use crate::popup::{Look, Tab};
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 
 use crate::terminal::TerminalView;
 use crate::theme::{Theme, UI_FONT, hsla};
 
 pub const HEIGHT: f32 = 38.0;
 pub const TITLE_HEIGHT: f32 = 30.0;
-/// Clears the traffic lights at `traffic_light_position` in main.rs.
-const LEFT: f32 = if cfg!(target_os = "macos") { 82.0 } else { 12.0 };
 pub const RIGHT: f32 = 12.0;
+/// Clears the traffic lights at `traffic_light_position` in main.rs. They keep their size
+/// when the text is zoomed, so this does too.
+const LIGHTS_WIDTH: f32 = 82.0;
+/// Where the middle of the traffic lights is, the line the buttons beside them are put on.
+const LIGHTS_MIDDLE: f32 = 19.0;
+const BUTTON: f32 = 28.0;
+const GAP: f32 = 4.0;
+const LOGO: f32 = 52.0;
 
 /// The icons are built into the binary, so the app needs no files beside it.
 pub struct Icons;
@@ -29,8 +37,9 @@ impl AssetSource for Icons {
         let bytes: &'static [u8] = match path {
             "list-shown.svg" => include_bytes!("../icons/list-shown.svg"),
             "list-hidden.svg" => include_bytes!("../icons/list-hidden.svg"),
-            "groups-two.svg" => include_bytes!("../icons/groups-two.svg"),
-            "groups-three.svg" => include_bytes!("../icons/groups-three.svg"),
+            "new.svg" => include_bytes!("../icons/new.svg"),
+            "settings.svg" => include_bytes!("../icons/settings.svg"),
+            "help.svg" => include_bytes!("../icons/help.svg"),
             "panes-all.svg" => include_bytes!("../icons/panes-all.svg"),
             "panes-one.svg" => include_bytes!("../icons/panes-one.svg"),
             "search.svg" => include_bytes!("../icons/search.svg"),
@@ -77,6 +86,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
     let look = Button::look(view);
     let toggle = look
         .button("list", if view.list_hidden { "list-hidden.svg" } else { "list-shown.svg" })
+        .tooltip(tip(theme, if view.list_hidden { "Vis lista" } else { "Skjul lista" }, Command::ToggleList))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, window, cx| {
@@ -85,17 +95,37 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
                 cx.notify();
             }),
         );
-    let groups = look.button("groups", if view.by_state { "groups-three.svg" } else { "groups-two.svg" }).on_mouse_down(
+    let new = look.button("new", "new.svg").tooltip(tip(theme, "Ny Claude", Command::New)).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|view, _: &MouseDownEvent, window, cx| {
+            match &view.picker {
+                Some(p) if !p.search.conversations_mode => view.picker = None,
+                _ => view.open_tab(Tab::New, window, cx),
+            }
+            cx.stop_propagation();
+            cx.notify();
+        }),
+    );
+    let settings = look.button("settings", "settings.svg").tooltip(tip(theme, "Innstillinger", Command::Settings)).on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
-            view.toggle_groups();
+            view.toggle_settings(cx);
+            cx.stop_propagation();
+            cx.notify();
+        }),
+    );
+    let help = look.button("help", "help.svg").tooltip(tip(theme, "Hjelp", Command::Help)).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|view, _: &MouseDownEvent, _, cx| {
+            view.toggle_help();
             cx.stop_propagation();
             cx.notify();
         }),
     );
     // Shows only the card with the keys, or all of them again.
     let zoom = (view.split_panes()).then(|| {
-        look.button("zoom", if view.zoomed() { "panes-one.svg" } else { "panes-all.svg" }).on_mouse_down(
+        let text = if view.zoomed() { "Alle kortene" } else { "Bare dette kortet" };
+        look.button("zoom", if view.zoomed() { "panes-one.svg" } else { "panes-all.svg" }).tooltip(tip(theme, text, Command::Zoom)).on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, _, cx| {
                 view.toggle_zoom();
@@ -104,22 +134,34 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
             }),
         )
     });
+    let lights = lights(window);
+    let z = view.zoom();
+    let left = if lights { LIGHTS_WIDTH / z } else { RIGHT };
+    let buttons = 4 + usize::from(zoom.is_some());
+    let used = left + buttons as f32 * (BUTTON + GAP) + 18.0 + LOGO;
+    let logo = (!over_list || view.list_width >= used).then(|| logo(theme));
+    // The bar grows with the text, and its middle moves away from the traffic lights.
+    let off_middle = HEIGHT * z / 2.0 - LIGHTS_MIDDLE;
     div()
         .relative()
         .flex()
         .flex_none()
         .items_center()
         .h(px(HEIGHT))
-        .pl(px(LEFT))
+        .when(lights && off_middle > 0.0, |d| d.pb(gpui::px(2.0 * off_middle)))
+        .when(lights && off_middle < 0.0, |d| d.pt(gpui::px(-2.0 * off_middle)))
+        .pl(px(left))
         .pr(px(RIGHT))
-        .gap(px(4.0))
+        .gap(px(GAP))
         .font_family(UI_FONT)
         .text_size(px(12.5))
         .child(toggle)
-        .child(groups)
+        .child(new)
         .children(zoom)
+        .child(settings)
+        .child(help)
         .when(over_list, |d| d.pr(px(18.0)).child(div().flex_1()))
-        .child(logo(theme))
+        .children(logo)
         .when(over_list, |d| d.w(px(view.list_width)))
         .when(!over_list, |d| {
             d.child(
@@ -136,6 +178,51 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
             .children(build_tag(view))
             .children(window_buttons(view, window))
         })
+}
+
+/// What a button does and its keys, so the keys are learned from the button.
+fn tip(theme: &'static Theme, text: &'static str, command: Command) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |_, cx| cx.new(|_| Tip { theme, text, command }).into()
+}
+
+struct Tip {
+    theme: &'static Theme,
+    text: &'static str,
+    command: Command,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let look = Look::new(self.theme);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .py(px(5.0))
+            .pl(px(10.0))
+            .pr(px(6.0))
+            .rounded(px(8.0))
+            .bg(hsla(self.theme.raised))
+            .border_1()
+            .border_color(look.faint)
+            .shadow_md()
+            .font_family(UI_FONT)
+            .text_size(px(12.0))
+            .text_color(look.fg)
+            .child(self.text)
+            .child(
+                div()
+                    .flex()
+                    .gap(px(3.0))
+                    .text_color(look.dim)
+                    .children(shortcuts::keys(self.command).iter().map(|k| look.key(k))),
+            )
+    }
+}
+
+/// macOS hides them in full screen, and Linux has its buttons on the right.
+fn lights(window: &Window) -> bool {
+    cfg!(target_os = "macos") && !window.is_fullscreen()
 }
 
 /// The window draws its own frame, so the bar is the title bar.
@@ -199,7 +286,7 @@ impl Button {
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(28.0))
+            .size(px(BUTTON))
             .rounded(px(7.0))
             .hover(|s| s.bg(self.hover))
             .active(|s| s.bg(self.pressed))

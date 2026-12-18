@@ -1,6 +1,8 @@
 //! Keys, clipboard and mouse on their way to the core.
 
-use gpui::{ClipboardItem, Context, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollWheelEvent, Window};
+use std::path::PathBuf;
+
+use gpui::{ClipboardItem, Context, ExternalPaths, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollWheelEvent, Window};
 use nerdr_core_protocol::input::{InputEvent, Key, KeyAction, KeyEvent, MouseAction, MouseEvent};
 use nerdr_core_protocol::methods::TerminalScrollback;
 use nerdr_core_protocol::screen::ScrollbackParams;
@@ -18,13 +20,24 @@ use super::TerminalView;
 const WHEEL_ROWS: f32 = 3.0;
 
 impl TerminalView {
-    pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// nerdr's keys, before the diff gets them.
+    pub(super) fn shortcut_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         if self.in_list && !self.popup_open() && self.list_key(k, window) {
             cx.stop_propagation();
             cx.notify();
             return;
         }
+        // A comment in the diff takes Enter and Cmd+V itself.
+        if let Some(command) = shortcuts::command(k).filter(|c| !matches!(c, Command::Paste | Command::Zoom)) {
+            self.run(command, e.is_held, window, cx);
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
         if let Some(command) = shortcuts::command(k) {
             self.run(command, e.is_held, window, cx);
             cx.stop_propagation();
@@ -106,6 +119,19 @@ impl TerminalView {
         self.follow();
         // The user asked for this paste, as in any terminal.
         self.send(vec![InputEvent::Paste { text, allow_unsafe: true }]);
+    }
+
+    /// As in Ghostty and iTerm, so Claude Code makes a picture into `[Image #1]`.
+    pub(super) fn drop_files(&mut self, i: usize, paths: &ExternalPaths, window: &mut Window) {
+        if paths.paths().is_empty() {
+            return;
+        }
+        self.focus.focus(window);
+        self.leave_list();
+        self.focus_pane(i, window);
+        self.follow();
+        // A file name can hold a line break, and the core should refuse it rather than send Enter.
+        self.send(vec![InputEvent::Paste { text: dropped_paths(paths.paths()), allow_unsafe: false }]);
     }
 
     /// To the program when it tracks the mouse, unless Shift is held.
@@ -329,5 +355,57 @@ impl TerminalView {
             self.send(vec![InputEvent::Text { text: text.into() }]);
         }
         cx.notify();
+    }
+}
+
+/// Ghostty's escape: a backslash before each character a shell reads, which keeps the
+/// path one word and does not touch a name that needs none.
+fn dropped_paths(paths: &[PathBuf]) -> String {
+    let escaped = paths.iter().map(|p| {
+        let mut out = String::new();
+        for c in p.to_string_lossy().chars() {
+            if "\\ ()[]{}<>\"'`!#$&;|*?\t".contains(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    });
+    escaped.collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dropped(paths: &[&str]) -> String {
+        dropped_paths(&paths.iter().map(PathBuf::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_plain_path_is_left_as_it_is() {
+        assert_eq!(dropped(&["/tmp/Skjermbilde.png"]), "/tmp/Skjermbilde.png");
+        assert_eq!(dropped(&["/tmp/blåbær-ø.png"]), "/tmp/blåbær-ø.png");
+    }
+
+    #[test]
+    fn a_space_gets_a_backslash() {
+        assert_eq!(dropped(&["/tmp/Skjermbilde 2026-12-18 kl. 10.00.png"]), r"/tmp/Skjermbilde\ 2026-12-18\ kl.\ 10.00.png");
+    }
+
+    #[test]
+    fn every_character_a_shell_reads_gets_a_backslash() {
+        assert_eq!(dropped(&["\\ ()[]{}<>\"'`!#$&;|*?\t"]), "\\\\\\ \\(\\)\\[\\]\\{\\}\\<\\>\\\"\\'\\`\\!\\#\\$\\&\\;\\|\\*\\?\\\t");
+    }
+
+    #[test]
+    fn several_paths_are_split_by_a_space() {
+        assert_eq!(dropped(&["/tmp/a b.png", "/tmp/c.txt"]), r"/tmp/a\ b.png /tmp/c.txt");
+    }
+
+    /// The core refuses the paste then, as `allow_unsafe` is not set.
+    #[test]
+    fn a_line_break_is_left_in() {
+        assert_eq!(dropped(&["/tmp/a\nb"]), "/tmp/a\nb");
     }
 }
