@@ -253,7 +253,7 @@ pub fn rows(view: &TerminalView) -> Vec<TerminalId> {
 pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view, window.scale_factor());
     let now = Timestamp::now().millis();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, cx));
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, view.terminals.is_empty(), cx));
     for (kind, entries) in sections(view) {
         let (key, title) = (kind.key(), title_of(kind));
         let folded = view.folded.contains(key);
@@ -417,8 +417,14 @@ fn glow(color: nerdr_core_protocol::display::Rgb, strength: f32, reach: f32, zoo
 }
 
 /// The way into the popup for those who do not know the keys: the field opens it on the
-/// sessions, and + on a new one.
-fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+/// sessions, and + on a new one. With nothing in the list there is nothing to search, so
+/// the field starts a new one instead.
+fn search_field(l: &Look, empty: bool, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let (icon, text, command, tab) = if empty {
+        ("new.svg", "Start en Claude …", Command::New, crate::popup::Tab::New)
+    } else {
+        ("search.svg", "Søk eller start …", Command::Sessions, crate::popup::Tab::Sessions)
+    };
     let new = div()
         .id("new-session-button")
         .flex()
@@ -457,14 +463,14 @@ fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
         .text_color(l.quiet)
         .cursor_pointer()
         .hover(|s| s.bg(l.glass(0.06)))
-        .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.quiet))
-        .child(div().flex_1().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
-        .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(Command::Sessions)))
-        .child(new)
+        .child(svg().path(icon).flex_none().size(px(13.0)).text_color(l.quiet))
+        .child(div().flex_1().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child(text))
+        .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(command)))
+        .when(!empty, |d| d.child(new))
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.open_tab(crate::popup::Tab::Sessions, window, cx);
+            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                view.open_tab(tab, window, cx);
                 cx.stop_propagation();
                 cx.notify();
             }),
