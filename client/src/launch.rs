@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
+use nerdr_core_protocol::input::from_terminal;
 use nerdr_core_protocol::terminal::StartParams;
 
 use crate::dirs;
@@ -79,6 +80,7 @@ pub struct Launch<'a> {
     /// An earlier conversation that continues.
     pub conversation: Option<&'a ConversationId>,
     pub name: Option<&'a str>,
+    pub model: Option<&'a str>,
     /// The first message.
     pub prompt: Option<&'a str>,
     /// The terminal that started this one, for the batch.
@@ -105,7 +107,13 @@ fn command_in(shell: &str, launch: Launch) -> Vec<String> {
     if let Some(name) = launch.name {
         out.extend(["-n".into(), name.into()]);
     }
-    out.extend(launch.prompt.map(String::from));
+    if let Some(model) = launch.model {
+        out.extend(["--model".into(), model.into()]);
+    }
+    out.extend(launch.prompt.map(|prompt| match launch.parent {
+        Some(parent) => from_terminal(parent.as_str(), prompt),
+        None => prompt.into(),
+    }));
     out
 }
 
@@ -164,13 +172,19 @@ mod tests {
     fn command_gives_the_arguments_unchanged_to_claude() {
         let prompt = "it's $HOME, `ls` og \"to\"\nlinjer \\ ! *";
         let conversation = ConversationId::parse("abc").unwrap();
-        let launch = Launch { conversation: Some(&conversation), name: Some("ticket 11"), prompt: Some(prompt), parent: None };
+        let launch = Launch {
+            conversation: Some(&conversation),
+            name: Some("ticket 11"),
+            model: Some("sonnet"),
+            prompt: Some(prompt),
+            parent: None,
+        };
         let command = command_in("/bin/zsh", launch);
         assert_eq!(command[..4], ["/bin/zsh", "-l", "-i", "-c"]);
         let script = command[4].replacen("claude", r"printf '%s\0'", 1);
         let out = std::process::Command::new("sh").args(["-c", &script]).args(&command[5..]).output().unwrap();
         let args: Vec<String> = String::from_utf8(out.stdout).unwrap().split_terminator('\0').map(String::from).collect();
-        assert_eq!(args, ["--resume", "abc", "-n", "ticket 11", prompt]);
+        assert_eq!(args, ["--resume", "abc", "-n", "ticket 11", "--model", "sonnet", prompt]);
         assert_eq!(command_in("sh", Launch::default()).len(), 6);
     }
 
@@ -193,5 +207,14 @@ mod tests {
         let parent = TerminalId::from("t3");
         let c = claude(Path::new("/h/nerdr"), Launch { parent: Some(&parent), ..Launch::default() });
         assert_eq!(Labels::parse(&c.labels).parent, Some(parent));
+    }
+
+    #[test]
+    fn a_task_from_another_claude_is_marked() {
+        let parent = TerminalId::from("t3");
+        let from_claude = Launch { prompt: Some("push"), parent: Some(&parent), ..Launch::default() };
+        assert_eq!(command_in("sh", from_claude).last().map(String::as_str), Some("[nerdr from t3] push"));
+        let from_user = Launch { prompt: Some("push"), ..Launch::default() };
+        assert_eq!(command_in("sh", from_user).last().map(String::as_str), Some("push"));
     }
 }

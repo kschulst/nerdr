@@ -191,6 +191,7 @@ med et `versjon`-felt.
 | `nerdr ny --chat` | Start en Claude uten prosjekt, som prefikset og `F` |
 | `nerdr ny --fortsett <id>` | Fortsett en samtale i mappa den hørte til, som «hent samtale» |
 | `nerdr ny … --navn <navn> -- <prompt>` | Med et navn på sesjonen og i agentlista, og den første meldingen |
+| `nerdr ny … --modell <modell>` | Med en annen modell, som `claude --model`. Med `--fortsett` bytter den modell på en samtale |
 | `nerdr oppgrader` | Bytt til kjernen som kom med nerdr etter en oppdatering. Claude-ene startes på nytt med samtalen sin, og resten stoppes. Den spør først, eller ikke med `--ja`. |
 | `nerdr forklar` | Hvordan nerdr brukes, skrevet for en agent som skal forklare det eller gjøre noe for deg. `nerdr --help` viser til den. |
 

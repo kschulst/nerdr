@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+/// Text that one terminal sends to another, as `send` and `nerdr ny` write it. The mark is
+/// a contract: a hook looks for it to tell that the user did not type the message. A slash
+/// command is marked too, so it becomes a prompt: its arguments could carry an approval.
+pub fn from_terminal(sender: &str, text: &str) -> String {
+    format!("[nerdr from {sender}] {text}")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct InputParams {
@@ -307,6 +314,15 @@ keys! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slash_command_from_a_terminal_is_marked_too() {
+        assert_eq!(from_terminal("t3", "push"), "[nerdr from t3] push");
+        assert_eq!(
+            from_terminal("t3", "/model sonnet"),
+            "[nerdr from t3] /model sonnet"
+        );
+    }
 
     #[test]
     fn keys_are_named_as_in_the_browser() {

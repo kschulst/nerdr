@@ -18,11 +18,15 @@ Si fra til brukeren, og bruk ikke tmux.
   `~/.claude/projects/<mappe med / og . byttet til ->/<samtale>.jsonl`, og
   svaret står sist.
 - **Sende:** `nerdr-core send <terminal> "<tekst>" --enter`. Skriv på én linje,
-  for et linjeskift sender meldingen.
+  for et linjeskift sender meldingen. Mottakeren ser `[nerdr from <din terminal>]`
+  foran teksten, også på oppgaven fra `nerdr ny`. Det gjør `/kommandoer` til
+  vanlige meldinger, så de virker ikke.
 - **Starte:** `nerdr ny <mappe> --json --navn "<kort navn>" -- "<oppgaven>"`
   gir terminalen, med navnet i agentlista og oppgaven som første melding. Den
   får deg som `forelder`, og i nerdr-app står den under deg når kull er slått
   på. `nerdr ny --fortsett <id>` fortsetter en samtale fra `nerdr samtaler`.
+  `--modell <modell>` velger modellen, som `claude --model`. For å bytte modell
+  på en som kjører, spør brukeren, stopp den og fortsett samtalen med `--modell`.
 - **Diff:** `nerdr diff`, `nerdr diff <mappe>` eller `nerdr diff <lenke til en PR>`
   viser diffen i nerdr-app i terminalen din, og kommentarene brukeren skriver
   der, kommer til deg som meldinger. Bruk den når brukeren vil se over
