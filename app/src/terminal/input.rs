@@ -18,13 +18,24 @@ use super::TerminalView;
 const WHEEL_ROWS: f32 = 3.0;
 
 impl TerminalView {
-    pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// nerdr's keys, before the diff gets them.
+    pub(super) fn shortcut_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         if self.in_list && !self.popup_open() && self.list_key(k, window) {
             cx.stop_propagation();
             cx.notify();
             return;
         }
+        // A comment in the diff takes Enter and Cmd+V itself.
+        if let Some(command) = shortcuts::command(k).filter(|c| !matches!(c, Command::Paste | Command::Zoom)) {
+            self.run(command, e.is_held, window, cx);
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
         if let Some(command) = shortcuts::command(k) {
             self.run(command, e.is_held, window, cx);
             cx.stop_propagation();

@@ -95,6 +95,8 @@ impl Render for TerminalView {
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)
             .track_focus(&self.focus)
+            // jetdiff's keys have no Alt, so the diff would take Alt+D as d.
+            .capture_key_down(cx.listener(Self::shortcut_key))
             .on_key_down(cx.listener(Self::key_down))
             .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, _, cx| {
                 if !shortcuts::holds_list(&e.modifiers) {
