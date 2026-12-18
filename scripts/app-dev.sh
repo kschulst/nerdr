@@ -45,7 +45,7 @@ EOF
 # startes i hjemmemappa i stedet for /.
 cat > "$app/Contents/MacOS/nerdr" <<EOF
 #!/bin/sh
-cd ~ && exec env -u NERDR_CORE -u NERDR_CORE_SOCKET NERDR_CORE_SESSION=$kjerne "$program" "\$@"
+cd ~ && exec env -u NERDR_CORE -u NERDR_CORE_SOCKET NERDR_CORE_SESSION=$kjerne NERDR_APP_BUNDLE="$app" "$program" "\$@"
 EOF
 chmod +x "$app/Contents/MacOS/nerdr"
 

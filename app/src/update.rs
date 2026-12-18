@@ -200,7 +200,9 @@ fn run(
 
 /// The terminals live in the core, so the window can go and come back without them.
 fn relaunch(cx: &mut Context<TerminalView>) {
-    let mut command = match bundle() {
+    // Fork: bundlene fra app-dev.sh kjører bygget under target/ med exec, så bundle() finner dem ikke.
+    let wrapper = std::env::var_os("NERDR_APP_BUNDLE").map(PathBuf::from).filter(|p| p.is_dir());
+    let mut command = match wrapper.or_else(bundle) {
         Some(app) => {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", "sleep 1; open \"$0\""]).arg(app);
