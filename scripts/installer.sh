@@ -111,11 +111,18 @@ appen=
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 if [ -n "$linux" ]; then
   # Exec må ha full sti, siden appmenyen ikke leser PATH fra skallet. Ikonet
-  # er 1024 px, og en hicolor-mappe med den størrelsen er gyldig.
-  if [ -f "$tmp/nerdr.png" ]; then
+  # blir bare funnet i mappene index.theme til hicolor lister, og 1024x1024 er
+  # ikke blant dem. Eldre releaser har bare PNG-en.
+  ikon=
+  if [ -f "$tmp/nerdr.svg" ]; then
+    ikon=scalable/apps/nerdr.svg
+  elif [ -f "$tmp/nerdr.png" ]; then
+    ikon=1024x1024/apps/nerdr.png
+  fi
+  if [ -n "$ikon" ]; then
     appen=1
-    mkdir -p "$data/icons/hicolor/1024x1024/apps" "$data/applications"
-    cp "$tmp/nerdr.png" "$data/icons/hicolor/1024x1024/apps/nerdr.png"
+    mkdir -p "$data/icons/hicolor/${ikon%/*}" "$data/applications"
+    cp "$tmp/${ikon##*/}" "$data/icons/hicolor/$ikon"
     cat > "$data/applications/nerdr.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application

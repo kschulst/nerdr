@@ -49,7 +49,8 @@ fi
 
 if [ "$(uname -s)" = Linux ]; then
   delt=${XDG_DATA_HOME:-$HOME/.local/share}
-  for fil in "$delt/applications/nerdr.desktop" "$delt/icons/hicolor/1024x1024/apps/nerdr.png"; do
+  for fil in "$delt/applications/nerdr.desktop" "$delt/icons/hicolor/scalable/apps/nerdr.svg" \
+    "$delt/icons/hicolor/1024x1024/apps/nerdr.png"; do
     if [ -f "$fil" ] && [ ! -L "$fil" ]; then fjern "$fil"; fi
   done
 fi

@@ -15,11 +15,13 @@ navn=nerdr-$maal.tar.gz
 pakke=$(mktemp -d)
 trap 'rm -rf "$pakke"' EXIT
 cp "$bygg/nerdr" "$bygg/nerdr-core" "$bygg/nerdr-tui" "$bygg/nerdr-app" "$pakke/"
-# Ikonet til .desktop-filen som installer.sh lager.
+# Ikonet til .desktop-filen som installer.sh lager. PNG-en er for installer.sh
+# fra eldre releaser, som bare kjenner den.
+cp "$rot/app/ikon.svg" "$pakke/nerdr.svg"
 cp "$rot/app/ikon.png" "$pakke/nerdr.png"
 cp "$rot/app/fonts/OFL.txt" "$pakke/JetBrainsMono-OFL.txt"
 
 mkdir -p "$ut"
-tar -czf "$ut/$navn" -C "$pakke" nerdr nerdr-core nerdr-tui nerdr-app nerdr.png JetBrainsMono-OFL.txt
+tar -czf "$ut/$navn" -C "$pakke" nerdr nerdr-core nerdr-tui nerdr-app nerdr.svg nerdr.png JetBrainsMono-OFL.txt
 (cd "$ut" && sha256sum "$navn" > "$navn.sha256")
 echo "Laget $ut/$navn."
