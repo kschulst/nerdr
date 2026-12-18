@@ -474,7 +474,13 @@ impl TerminalView {
             .left_0()
             .right_0()
             .rounded(px(11.0))
-            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_2().border_color(Hsla { a: 0.6, ..accent }).bg(Hsla { a: 0.08, ..accent }))
+            // On X11 text dragged from another program comes as a drop without paths.
+            .drag_over::<ExternalPaths>(move |s, paths, _, _| {
+                if paths.paths().is_empty() {
+                    return s;
+                }
+                s.border_2().border_color(Hsla { a: 0.6, ..accent }).bg(Hsla { a: 0.08, ..accent })
+            })
             .on_drop(cx.listener(move |v, paths: &ExternalPaths, w, cx| {
                 v.drop_files(i, paths, w);
                 cx.notify();

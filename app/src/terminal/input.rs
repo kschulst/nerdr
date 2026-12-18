@@ -123,6 +123,9 @@ impl TerminalView {
 
     /// As in Ghostty and iTerm, so Claude Code makes a picture into `[Image #1]`.
     pub(super) fn drop_files(&mut self, i: usize, paths: &ExternalPaths, window: &mut Window) {
+        if paths.paths().is_empty() {
+            return;
+        }
         self.focus.focus(window);
         self.leave_list();
         self.focus_pane(i, window);
