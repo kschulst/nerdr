@@ -177,8 +177,11 @@ fn run(
                     Some((o, e)) => (Stdio::from(o), Stdio::from(e)),
                     None => (Stdio::null(), Stdio::null()),
                 };
+                // An app started from a terminal in the core has its id without being in it,
+                // and `nerdr oppgrader` would then go on in the background while the app restarts.
+                command.envs(crate::shell_env::vars()).env_remove("NERDR_CORE_TERMINAL");
                 // Its own group, so quitting the app on the way does not stop it.
-                command.envs(crate::shell_env::vars()).stdin(Stdio::null()).stdout(stdout).stderr(stderr).process_group(0).status()
+                command.stdin(Stdio::null()).stdout(stdout).stderr(stderr).process_group(0).status()
             })
             .await;
         let _ = this.update(cx, |view, cx| {
@@ -234,12 +237,15 @@ fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
 }
 
 fn swap_core(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    let Some(Update::CoreNeeded { core, .. }) = &view.update else { return };
+    // Another app on the same core may have swapped it since this one asked.
+    let from = core.clone();
     let n = claudes(view).len();
     view.update = Some(Update::SwappingCore);
     match mock() {
         Mock::No => {
             let mut c = Command::new(nerdr_beside(std::env::current_exe().ok().as_deref()));
-            c.args(["oppgrader", "--ja"]);
+            c.args(["oppgrader", "--ja", "--fra", &from]);
             run(cx, c, "oppgrader.log", |_, cx| relaunch(cx));
         }
         _ => later(cx, 3, move |view, cx| done(view, cx, format!("Kjernen er byttet, og {n} Claude-er er startet igjen"))),

@@ -18,12 +18,13 @@ use nerdr_client::claude_code::ClaudeCode;
 use nerdr_client::dirs;
 use nerdr_client::id::ConversationId;
 use nerdr_client::launch::{self, Launch};
-use nerdr_client::link::{IfDown, bundled_binary, connect_blocking_with};
+use nerdr_client::link::{IfDown, bundled_binary, connect_blocking, connect_blocking_with};
+use nerdr_core_protocol::CORE_VERSION;
 use nerdr_client::terminal::Terminal;
 use nerdr_client::text::with_tilde;
 use serde_json::json;
 
-use crate::kommandoer::{kjernefeil, koble, norsk_tilkoblingsfeil, roster_fra, skriv};
+use crate::kommandoer::{kjernefeil, norsk_tilkoblingsfeil, roster_fra, skriv};
 
 /// Kjernen stopper hver terminal med en frist på 2 sekunder, alle samtidig.
 const VENT_PÅ_STOPP: Duration = Duration::from_secs(15);
@@ -35,10 +36,21 @@ struct Flytt {
     opptatt: bool,
 }
 
-pub fn oppgrader(ja: bool) -> io::Result<()> {
-    let Some(mut c) = koble(IfDown::Leave)? else {
+/// `fra` er versjonen kjernen hadde da byttet ble bestilt. Er den byttet siden, gjelder
+/// ikke bestillingen.
+pub fn oppgrader(ja: bool, fra: Option<&str>) -> io::Result<()> {
+    let i_kjernen = env::var_os("NERDR_CORE_TERMINAL").is_some();
+    // Det løsrevne byttet tar låsen selv.
+    let _lås = if i_kjernen { None } else { Some(lås(&låsfil()?)?) };
+    let Some((mut c, ulik)) = connect_blocking(IfDown::Leave).map_err(norsk_tilkoblingsfeil)? else {
         return skriv("Ingen kjerne kjører, så det er ingenting å oppgradere.\n");
     };
+    let kjører = ulik.map_or_else(|| CORE_VERSION.to_string(), |u| u.core);
+    if let Some(fra) = fra
+        && fra != kjører
+    {
+        return skriv(&format!("Kjernen er byttet siden, og er nå {kjører}. Ingenting er endret.\n"));
+    }
     let claude_code = ClaudeCode::from_env();
     let roster = roster_fra(&mut c, &claude_code)?;
     drop(c);
@@ -85,8 +97,8 @@ pub fn oppgrader(ja: bool) -> io::Result<()> {
         return skriv("Avbrutt. Ingenting er endret.\n");
     }
     // Kommandoen kjører i en terminal i kjernen den skal stoppe, og ville dø med den.
-    if env::var_os("NERDR_CORE_TERMINAL").is_some() {
-        return fortsett_løsrevet();
+    if i_kjernen {
+        return fortsett_løsrevet(fra);
     }
     bytt(&binær, &flytt)
 }
@@ -103,13 +115,42 @@ fn spør_om_lov() -> io::Result<bool> {
     Ok(matches!(svar.trim(), "j" | "J" | "ja" | "y"))
 }
 
-fn fortsett_løsrevet() -> io::Result<()> {
+/// Et nytt bytte mens det forrige starter Claude-ene, finner dem uten registrert samtale,
+/// og da kommer de ikke tilbake.
+fn lås(sti: &Path) -> io::Result<File> {
+    use std::os::fd::AsRawFd;
+    let fil = File::options().create(true).truncate(false).write(true).open(sti)?;
+    // SAFETY: fila lever gjennom kallet, og låsen slippes når den lukkes.
+    if unsafe { libc::flock(fil.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let feil = io::Error::last_os_error();
+        if feil.kind() == io::ErrorKind::WouldBlock {
+            return Err(io::Error::other("et annet kjernebytte pågår. Vent til det er ferdig, og prøv igjen"));
+        }
+        return Err(feil);
+    }
+    Ok(fil)
+}
+
+/// Én per kjerne, så et bytte i en testkjerne ikke venter på `default`.
+fn låsfil() -> io::Result<PathBuf> {
+    let socket = paths::socket_path().map_err(io::Error::other)?;
+    let sesjon = socket.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let mappe = dirs::data_dir().ok_or_else(|| io::Error::other("fant ikke hjemmemappa"))?;
+    std::fs::create_dir_all(&mappe)?;
+    Ok(mappe.join(format!("oppgrader-{sesjon}.lock")))
+}
+
+fn fortsett_løsrevet(fra: Option<&str>) -> io::Result<()> {
     let mappe = dirs::data_dir().ok_or_else(|| io::Error::other("fant ikke hjemmemappa"))?;
     std::fs::create_dir_all(&mappe)?;
     let logg = mappe.join("oppgrader.log");
     let fil = File::create(&logg)?;
-    Command::new(env::current_exe()?)
-        .args(["oppgrader", "--ja"])
+    let mut kommando = Command::new(env::current_exe()?);
+    kommando.args(["oppgrader", "--ja"]);
+    if let Some(fra) = fra {
+        kommando.args(["--fra", fra]);
+    }
+    kommando
         .env_remove("NERDR_CORE_TERMINAL")
         .stdin(Stdio::null())
         .stdout(fil.try_clone()?)
@@ -199,6 +240,16 @@ fn kjernens_pid(socket: &Path) -> io::Result<i32> {
 #[cfg(test)]
 mod tester {
     use super::*;
+
+    #[test]
+    fn bare_ett_bytte_om_gangen() {
+        let sti = env::temp_dir().join(format!("nerdr-lås-{}", std::process::id()));
+        let første = lås(&sti).unwrap();
+        assert!(lås(&sti).unwrap_err().to_string().contains("et annet kjernebytte pågår"));
+        drop(første);
+        assert!(lås(&sti).is_ok());
+        std::fs::remove_file(sti).unwrap();
+    }
 
     #[test]
     fn pid_en_til_den_som_lytter_på_socketen() {

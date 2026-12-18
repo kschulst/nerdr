@@ -15,13 +15,18 @@ use kommandoer::Valg;
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
     let prompt = args.iter().position(|a| a == "--").map(|i| args.split_off(i)[1..].join(" "));
-    let (Some(fortsett), Some(navn)) = (ta_verdi(&mut args, "--fortsett"), ta_verdi(&mut args, "--navn")) else {
+    let (Some(fortsett), Some(navn), Some(fra)) =
+        (ta_verdi(&mut args, "--fortsett"), ta_verdi(&mut args, "--navn"), ta_verdi(&mut args, "--fra"))
+    else {
         bruk();
     };
     let json = ta_flagg(&mut args, "--json");
     let chat = ta_flagg(&mut args, "--chat");
     let ja = ta_flagg(&mut args, "--ja");
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if fra.is_some() && args != ["oppgrader"] {
+        bruk();
+    }
     let valg = Valg {
         samtale: fortsett.as_deref(),
         navn: navn.as_deref().filter(|n| !n.is_empty()),
@@ -35,7 +40,7 @@ fn main() {
         ["liste"] if !flagg_for_ny => kommandoer::liste(json),
         ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
         ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
-        ["oppgrader"] if !json && !flagg_for_ny => oppgrader::oppgrader(ja),
+        ["oppgrader"] if !json && !flagg_for_ny => oppgrader::oppgrader(ja, fra.as_deref()),
         ["diff"] if !json && !flagg_for_ny => diff::diff(None),
         ["diff", kilde] if !json && !flagg_for_ny => diff::diff(Some(kilde)),
         ["ny"] if chat && valg.samtale.is_none() => kommandoer::ny_chat(valg, json),
