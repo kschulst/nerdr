@@ -17,7 +17,7 @@ rot=$(cd "$(dirname "$0")/.." && pwd)
 logo=${1:-$rot/app/ikon.png}
 kjerne=${NERDR_CORE_SESSION:-default}
 navn=${NERDR_APP_NAVN:-nerdr dev}
-id=nerdr.$(printf %s "$navn" | sed 's/^nerdr *//' | tr -c 'a-zA-Z0-9\n' '-')
+id=nerdr.$(printf %s "$navn" | sed 's/^nerdr[ -]*//' | tr -c 'a-zA-Z0-9\n' '-')
 app="$HOME/Applications/$navn.app"
 program="$rot/target/release/nerdr-app"
 
