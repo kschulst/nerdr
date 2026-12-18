@@ -3,7 +3,7 @@
 
     nerdr-fork              det samme som status
     nerdr-fork status       nye versjoner og commits upstream, og egne commits på fork
-    nerdr-fork oppdater     merger upstream/main inn i fork, bygger og pusher
+    nerdr-fork oppdater     merger origin/fork og upstream/main inn i fork, bygger og pusher
     nerdr-fork bygg         bygger fork-worktreet uten å hente noe
     nerdr-fork varsle       én linje hvis upstream har en nyere versjon, til .zshrc
 
@@ -89,9 +89,25 @@ def bygg() -> None:
     os.environ.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
     for ekstra in ([], ["-p", "nerdr-app"]):
         print(f"Bygger {' '.join(ekstra) or 'nerdr og nerdr-core'} …")
-        if subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path", manifest, *ekstra]).returncode:
+        # cwd avgjør hvilken toolchain rustup velger, så rust-toolchain.toml gjelder uansett hvor skriptet startes.
+        if subprocess.run(
+            ["cargo", "build", "--release", "--quiet", "--manifest-path", manifest, *ekstra], cwd=WORKTREE
+        ).returncode:
             sys.exit("nerdr-fork: bygget feilet")
     print(f"Bygget {git('log', '--oneline', '-1')}")
+
+
+def flett(ref: str) -> None:
+    merge = subprocess.run(
+        ["git", "-C", str(WORKTREE), "merge", "--no-edit", ref],
+        capture_output=True, text=True,
+    )
+    if merge.returncode:
+        print(merge.stdout + merge.stderr)
+        sys.exit(
+            f"nerdr-fork: konflikt med {ref}. Løs den i {WORKTREE}, commit, og kjør "
+            "nerdr-fork oppdater igjen. Eller avbryt med git merge --abort."
+        )
 
 
 def oppdater() -> None:
@@ -101,19 +117,15 @@ def oppdater() -> None:
         sys.exit(f"nerdr-fork: {WORKTREE} har endringer som ikke er committet")
     hent()
     kjerne_før = kjerneversjon()
+    # origin/fork først, så endringer pushet fra en annen maskin kommer med og pushen blir fast-forward.
+    if git("rev-list", "--count", f"{GREN}..origin/{GREN}") != "0":
+        print(f"Tar inn origin/{GREN} …")
+        flett(f"origin/{GREN}")
     if not logg(f"{GREN}..{UPSTREAM}"):
         print("Ingenting nytt på upstream/main.")
     else:
-        merge = subprocess.run(
-            ["git", "-C", str(WORKTREE), "merge", "--no-edit", UPSTREAM],
-            capture_output=True, text=True,
-        )
-        if merge.returncode:
-            print(merge.stdout + merge.stderr)
-            sys.exit(
-                f"nerdr-fork: konflikt. Løs den i {WORKTREE}, commit, og kjør "
-                "nerdr-fork oppdater igjen. Eller avbryt med git merge --abort."
-            )
+        flett(UPSTREAM)
+    if git("rev-list", "--count", f"origin/{GREN}..{GREN}") != "0":
         git("push", "--quiet", "origin", GREN)
     bygg()
     if kjerneversjon() != kjerne_før:
