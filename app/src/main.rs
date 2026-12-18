@@ -117,6 +117,8 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
         }),
         // GNOME gives no frame on Wayland, and GPUI says there is one when not asked for this.
         window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
+        // The desktop finds nerdr.desktop, and with it the icon, by this name.
+        app_id: Some("nerdr".into()),
         ..WindowOptions::default()
     };
     let mut setup = Some((link, target));
