@@ -2,6 +2,8 @@ mod agents;
 mod core;
 mod diff;
 mod element;
+mod field;
+mod frame;
 mod glyphs;
 mod grid;
 mod help;
@@ -9,9 +11,11 @@ mod keys;
 mod links;
 mod picker;
 mod popup;
+mod release;
 mod scale;
 mod search;
 mod settings;
+mod shortcuts;
 mod task;
 mod shell_env;
 mod terminal;
@@ -24,9 +28,9 @@ use std::borrow::Cow;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, Application, Bounds, Focusable, KeyBinding, Menu, MenuItem, SharedString, TitlebarOptions,
-    WindowBounds, WindowOptions, actions, point, px, size,
+    WindowBounds, WindowDecorations, WindowOptions, actions, point, px, size,
 };
-use nerdr_kjerne::kobling::Melding;
+use nerdr_client::link::Message;
 
 use terminal::{Metrics, Target, TerminalView};
 
@@ -41,7 +45,7 @@ const FONT_FILES: [&[u8]; 4] = [
 
 actions!(nerdr, [Quit]);
 
-type Link = (core::Core, UnboundedReceiver<Vec<Melding>>);
+type Link = (core::Core, UnboundedReceiver<Vec<Message>>);
 
 fn main() {
     leave_root();
@@ -53,7 +57,7 @@ fn main() {
             println!("nerdr-app [terminal-id]\n\nWithout an id, starts a shell in the current directory.");
             return;
         }
-        Some(id) => Target::Existing(id),
+        Some(id) => Target::Existing(id.into()),
     };
     let link = match core::connect() {
         Ok(c) => c,
@@ -74,8 +78,17 @@ fn main() {
         if let Err(e) = cx.text_system().add_fonts(FONT_FILES.map(Cow::Borrowed).to_vec()) {
             eprintln!("nerdr-app: could not load {FONT}: {e}");
         }
-        diff::setup(settings::Saved::load().font_size(), cx);
+        let saved = settings::Saved::load();
+        diff::setup(saved.font_size(), theme::named(saved.get("theme")), cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
+        // Without a Dock to open the next window, a process with none left is lost.
+        #[cfg(not(target_os = "macos"))]
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
         if !open_window(cx, target, Some(link)) {
@@ -104,6 +117,10 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.0), px(12.0))),
         }),
+        // GNOME gives no frame on Wayland, and GPUI says there is one when not asked for this.
+        window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
+        // The desktop finds nerdr.desktop, and with it the icon, by this name.
+        app_id: Some("nerdr".into()),
         ..WindowOptions::default()
     };
     let mut setup = Some((link, target));

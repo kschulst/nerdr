@@ -1,11 +1,11 @@
 [workspace]
-members = ["kjerne", "tui", "app", "core/crates/*"]
+members = ["client", "cli", "tui", "app", "core/crates/*"]
 # GPUI tar lang tid å bygge, så `cargo test` og `cargo build` i roten tar ikke appen.
-default-members = ["kjerne", "tui", "core/crates/nerdr-core", "core/crates/protocol", "core/crates/ghostty-sys"]
+default-members = ["client", "cli", "tui", "core/crates/nerdr-core", "core/crates/protocol", "core/crates/ghostty-sys"]
 resolver = "3"
 
 [workspace.package]
 edition = "2024"
-version = "0.16.6"
+version = "0.17.2"
 license = "MIT-0"
 publish = false

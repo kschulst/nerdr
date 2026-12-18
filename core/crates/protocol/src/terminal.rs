@@ -37,6 +37,9 @@ pub struct StartParams {
     /// The environment to start from instead of the core's, such as the one the user has now. The core still removes the variables that describe the terminal the client runs in, and sets its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<BTreeMap<String, String>>,
+    /// The id of a terminal in the list from `restore.take`. The screen and history it had when the previous core stopped are written to the new terminal before anything the program writes. Nothing when the core has none for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

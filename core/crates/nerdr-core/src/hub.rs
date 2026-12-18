@@ -1,13 +1,15 @@
 use crate::log;
 use crate::outlet::{Outlet, Slots};
+use crate::restore::Saver;
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method, SessionList,
-    SessionRename, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput, TerminalLabel,
-    TerminalList, TerminalRead, TerminalResize, TerminalScrollback, TerminalStart, TerminalStop,
-    TerminalWait, METHODS, PROTOCOL_VERSION,
+    Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method, RestoreTake,
+    SessionList, SessionRename, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput,
+    TerminalLabel, TerminalList, TerminalRead, TerminalResize, TerminalScrollback, TerminalStart,
+    TerminalStop, TerminalWait, METHODS, PROTOCOL_VERSION,
 };
+use nerdr_core_protocol::restore::TakeResult;
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
 use nerdr_core_protocol::{ErrorKind, RpcError};
 use serde::Serialize;
@@ -104,10 +106,10 @@ pub struct Hub {
 
 impl Hub {
     /// `tx` is the hub's own inbox, which terminal threads report to.
-    pub fn new(socket: PathBuf, tx: Sender<HubMsg>) -> Hub {
+    pub fn new(socket: PathBuf, tx: Sender<HubMsg>, saver: Saver) -> Hub {
         Hub {
             conns: HashMap::new(),
-            terminals: Terminals::new(socket, tx),
+            terminals: Terminals::new(socket, tx, saver),
         }
     }
 
@@ -148,8 +150,10 @@ impl Hub {
         self.terminals.next_deadline()
     }
 
+    /// Also writes the list of terminals when it changed, once per round of messages.
     pub fn expire(&mut self, now: Instant) {
         self.terminals.expire(now);
+        self.terminals.save(now);
     }
 
     /// True once a signal asked for shutdown and every terminal is gone.
@@ -234,6 +238,9 @@ impl Hub {
                 self.terminals.wait(conn, p, reply, Instant::now())
             }
             SessionList::NAME => reply.send(Ok(self.terminals.sessions())),
+            RestoreTake::NAME => reply.send(Ok(TakeResult {
+                previous: self.terminals.take_previous(),
+            })),
             SessionRename::NAME => reply.send(
                 params_of::<SessionRename>(params).and_then(|p| self.terminals.rename_session(p)),
             ),
@@ -303,7 +310,11 @@ mod tests {
 
     impl Client {
         fn new() -> Client {
-            let mut hub = Hub::new(PathBuf::from("/nonexistent.sock"), channel().0);
+            let mut hub = Hub::new(
+                PathBuf::from("/nonexistent.sock"),
+                channel().0,
+                Saver::default(),
+            );
             let (out, rx) = channel();
             hub.handle(HubMsg::Connected {
                 conn: 1,

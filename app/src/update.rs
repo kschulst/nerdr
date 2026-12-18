@@ -8,12 +8,12 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use gpui::{Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, div, prelude::*};
-use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::oppdatering::{self, Release};
+use nerdr_client::agent::Badge;
+use crate::release::{self, Release};
 
 use crate::scale::px;
 use crate::terminal::TerminalView;
-use crate::theme::{hsla, mix};
+use crate::theme::hsla;
 
 /// GitHub allows 60 calls an hour without a token, so this stays far under it.
 const EVERY: Duration = Duration::from_secs(60 * 60);
@@ -51,14 +51,23 @@ fn bundle() -> Option<PathBuf> {
     exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(PathBuf::from)
 }
 
+/// On Linux there is no bundle to recognise, so a build under `target/` is the one
+/// that `installer.sh` did not put in place.
+pub(crate) fn installed() -> bool {
+    if cfg!(target_os = "macos") {
+        return bundle().is_some();
+    }
+    std::env::current_exe().is_ok_and(|exe| !exe.ancestors().any(|p| p.file_name().is_some_and(|n| n == "target")))
+}
+
 pub fn start(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let mock = mock();
     if mock == Mock::No
-        && let Some(core) = nerdr_kjerne::kobling::annen_kjerneversjon()
+        && let Some(mismatch) = view.core.version_mismatch()
     {
-        view.update = Some(Update::CoreNeeded { core: core.into(), app: nerdr_core_protocol::CORE_VERSION.into() });
+        view.update = Some(Update::CoreNeeded { core: mismatch.core.clone(), app: mismatch.bundled.clone() });
     }
-    if mock == Mock::No && bundle().is_none() {
+    if mock == Mock::No && !installed() {
         return;
     }
     match view.updates {
@@ -79,20 +88,20 @@ fn check(cx: &mut Context<TerminalView>) {
             break;
         }
         let found = if mock() == Mock::No {
-            cx.background_executor().spawn(async { oppdatering::siste() }).await.ok()
+            cx.background_executor().spawn(async { release::latest() }).await.ok()
         } else {
             cx.background_executor().timer(Duration::from_secs(3)).await;
             Some(Release {
-                versjon: "0.16.0".into(),
-                notater: vec!["Varsel om ny versjon i appen".into(), "Venter vises bare når noe venter".into()],
+                version: "0.16.0".into(),
+                notes: vec!["Varsel om ny versjon i appen".into(), "Venter vises bare når noe venter".into()],
             })
         };
         let alive = this.update(cx, |view, cx| {
             let Some(release) = found else { return };
-            let new = oppdatering::nyere(&release.versjon, env!("CARGO_PKG_VERSION"));
-            let seen = [&view.skipped, &view.announced].iter().any(|v| v.as_deref() == Some(release.versjon.as_str()));
+            let new = release::newer(&release.version, env!("CARGO_PKG_VERSION"));
+            let seen = [&view.skipped, &view.announced].iter().any(|v| v.as_deref() == Some(release.version.as_str()));
             if new && !seen && view.update.is_none() {
-                view.announced = Some(release.versjon.clone());
+                view.announced = Some(release.version.clone());
                 view.update = Some(Update::Available { release, notes: false });
                 cx.notify();
             }
@@ -113,7 +122,7 @@ pub fn set_updates(view: &mut TerminalView, on: bool, cx: &mut Context<TerminalV
     if matches!(view.update, Some(Update::Ask)) {
         view.update = None;
     }
-    if on && !view.checking && (mock() != Mock::No || bundle().is_some()) {
+    if on && !view.checking && (mock() != Mock::No || installed()) {
         check(cx);
     }
 }
@@ -154,7 +163,7 @@ fn run(
     log: &'static str,
     then: impl FnOnce(&mut TerminalView, &mut Context<TerminalView>) + 'static,
 ) {
-    let path = nerdr_kjerne::datamappe().map(|d| d.join(log));
+    let path = nerdr_client::dirs::data_dir().map(|d| d.join(log));
     cx.spawn(async move |this, cx| {
         let file = path.clone();
         let result = cx
@@ -168,15 +177,18 @@ fn run(
                     Some((o, e)) => (Stdio::from(o), Stdio::from(e)),
                     None => (Stdio::null(), Stdio::null()),
                 };
+                // An app started from a terminal in the core has its id without being in it,
+                // and `nerdr oppgrader` would then go on in the background while the app restarts.
+                command.envs(crate::shell_env::vars()).env_remove("NERDR_CORE_TERMINAL");
                 // Its own group, so quitting the app on the way does not stop it.
-                command.envs(crate::shell_env::vars()).stdin(Stdio::null()).stdout(stdout).stderr(stderr).process_group(0).status()
+                command.stdin(Stdio::null()).stdout(stdout).stderr(stderr).process_group(0).status()
             })
             .await;
         let _ = this.update(cx, |view, cx| {
             match result {
                 Ok(s) if s.success() => then(view, cx),
                 _ => {
-                    let shown = path.map(|p| nerdr_kjerne::tekst::med_tilde(&p)).unwrap_or_default();
+                    let shown = path.map(|p| nerdr_client::text::with_tilde(&p)).unwrap_or_default();
                     view.update = Some(Update::Failed(format!("Se {shown}")));
                 }
             }
@@ -206,12 +218,12 @@ fn relaunch(cx: &mut Context<TerminalView>) {
 
 fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let Some(Update::Available { release, .. }) = &view.update else { return };
-    let version = release.versjon.clone();
+    let version = release.version.clone();
     view.update = Some(Update::Installing);
     match mock() {
         Mock::No => {
             let mut c = Command::new("/bin/sh");
-            c.args(["-c", &oppdatering::installer_kommando()]);
+            c.args(["-c", &release::install_command()]);
             run(cx, c, "oppdater.log", |_, cx| relaunch(cx));
         }
         m => later(cx, 3, move |view, cx| {
@@ -225,27 +237,40 @@ fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
 }
 
 fn swap_core(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    let Some(Update::CoreNeeded { core, .. }) = &view.update else { return };
+    // Another app on the same core may have swapped it since this one asked.
+    let from = core.clone();
     let n = claudes(view).len();
     view.update = Some(Update::SwappingCore);
     match mock() {
         Mock::No => {
-            let mut c = Command::new("nerdr");
-            c.args(["oppgrader", "--ja"]);
+            let mut c = Command::new(nerdr_beside(std::env::current_exe().ok().as_deref()));
+            c.args(["oppgrader", "--ja", "--fra", &from]);
             run(cx, c, "oppgrader.log", |_, cx| relaunch(cx));
         }
         _ => later(cx, 3, move |view, cx| done(view, cx, format!("Kjernen er byttet, og {n} Claude-er er startet igjen"))),
     }
 }
 
-fn claudes(view: &TerminalView) -> Vec<&crate::agents::Card> {
+/// The `nerdr` built with this app, as the core is found: a build under `target/` would
+/// otherwise swap to the core of the installed `nerdr` first in `PATH`.
+fn nerdr_beside(this: Option<&std::path::Path>) -> PathBuf {
+    this.and_then(std::path::Path::parent)
+        .map(|folder| folder.join("nerdr"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("nerdr"))
+}
+
+fn claudes(view: &TerminalView) -> Vec<&nerdr_client::list::Card> {
     view.terminals.iter().filter(|c| c.claude_pid.is_some()).collect()
 }
 
-fn busy(view: &TerminalView) -> Vec<&crate::agents::Card> {
-    view.terminals.iter().filter(|c| matches!(c.merke(), Some(Merke::Jobber | Merke::Spør))).collect()
+fn busy(view: &TerminalView) -> Vec<&nerdr_client::list::Card> {
+    view.terminals.iter().filter(|c| matches!(c.badge, Some(Badge::Working | Badge::Asking))).collect()
 }
 
 struct Look {
+    theme: &'static crate::theme::Theme,
     bright: Hsla,
     dim: Hsla,
     quiet: Hsla,
@@ -255,7 +280,7 @@ struct Look {
 
 impl Look {
     fn glass(&self, a: f32) -> Hsla {
-        Hsla { a, ..self.bright }
+        self.theme.glass(a)
     }
 }
 
@@ -276,9 +301,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
     let update = view.update.as_ref()?;
     let t = view.theme;
     let l = Look {
+        theme: t,
         bright: hsla(t.foreground),
-        dim: hsla(t.dim()),
-        quiet: hsla(mix(t.foreground, t.background, 0.65)),
+        dim: hsla(t.on_list(0.55)),
+        quiet: hsla(t.on_list(0.35)),
         accent: hsla(t.ansi[4]),
         warn: hsla(t.accent),
     };
@@ -289,10 +315,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
             .child(detail("nerdr spør GitHub én gang i timen.", &l))
             .child(buttons(("Ja", |v, cx| answer(v, true, cx)), ("Nei", |v, cx| answer(v, false, cx)), &l, cx)),
         Update::Available { release, notes } => {
-            let has_notes = !release.notater.is_empty();
+            let has_notes = !release.notes.is_empty();
             let notes = *notes && has_notes;
             column()
-                .child(heading(l.accent, format!("nerdr {} er ute", release.versjon), &l).when(has_notes, |d| {
+                .child(heading(l.accent, format!("nerdr {} er ute", release.version), &l).when(has_notes, |d| {
                     d.child(link("notes", if notes { "Skjul" } else { "Hva er nytt" }, &l, cx, |view, _| {
                         if let Some(Update::Available { notes, .. }) = &mut view.update {
                             *notes = !*notes;
@@ -308,7 +334,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
                             .pl(px(16.0))
                             .text_size(px(12.0))
                             .text_color(l.dim)
-                            .children(release.notater.iter().take(8).map(|n| format!("· {n}"))),
+                            .children(release.notes.iter().take(8).map(|n| format!("· {n}"))),
                     )
                 })
                 .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx))
@@ -330,7 +356,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
                     div().flex().flex_col().pl(px(16.0)).text_size(px(11.5)).text_color(l.quiet).children(
                         busy.iter()
                             .take(4)
-                            .map(|c| div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("· {}", c.title()))),
+                            .map(|c| div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("· {}", c.title))),
                     )
                 }))
                 .child(buttons(("Bytt kjerne", swap_core), ("Senere", shrink), &l, cx))
@@ -429,7 +455,7 @@ fn buttons(primary: (&'static str, Action), other: (&'static str, Action), l: &L
 /// one; a core from another version cannot be skipped, since what is new can fail on it.
 fn later_line(inner: &Update, l: &Look, cx: &mut Context<TerminalView>) -> Div {
     let (text, color, skip) = match inner {
-        Update::Available { release, .. } => (format!("nerdr {} er klar", release.versjon), l.accent, Some(release.versjon.clone())),
+        Update::Available { release, .. } => (format!("nerdr {} er klar", release.version), l.accent, Some(release.version.clone())),
         _ => ("Kjernen må byttes".to_string(), l.warn, None),
     };
     let (bright, glass) = (l.bright, l.glass(0.05));
@@ -479,4 +505,20 @@ fn later_line(inner: &Update, l: &Look, cx: &mut Context<TerminalView>) -> Div {
             )
             .child("×")
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_core_is_swapped_with_the_nerdr_beside_the_app_and_else_the_one_in_path() {
+        let folder = std::env::temp_dir().join(format!("nerdr-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = folder.join("nerdr-app");
+        assert_eq!(nerdr_beside(Some(&app)), PathBuf::from("nerdr"));
+        std::fs::write(folder.join("nerdr"), "").unwrap();
+        assert_eq!(nerdr_beside(Some(&app)), folder.join("nerdr"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

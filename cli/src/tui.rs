@@ -1,0 +1,26 @@
+//! `nerdr --tui`: TUI-et er en egen binær, `nerdr-tui`, så kommandoene kan
+//! endres uten TUI-et og omvendt.
+
+use std::env;
+use std::io;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
+
+const NAVN: &str = "nerdr-tui";
+
+/// `exec`, så TUI-et får terminalen, signalene og exit-koden selv.
+pub fn åpne() -> io::Result<()> {
+    let feil = Command::new(binær()).exec();
+    Err(io::Error::other(format!("fikk ikke startet {NAVN}: {feil}")))
+}
+
+/// Den ved siden av `nerdr` først, som `nerdr-core`, så et bygg fra kildekoden
+/// ikke starter en `nerdr-tui` som er installert et annet sted.
+fn binær() -> PathBuf {
+    env::current_exe()
+        .ok()
+        .and_then(|nerdr| Some(nerdr.parent()?.join(NAVN)))
+        .filter(|sti| sti.is_file())
+        .unwrap_or_else(|| PathBuf::from(NAVN))
+}

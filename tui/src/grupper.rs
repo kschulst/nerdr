@@ -1,19 +1,20 @@
-//! Rekkefølgen i lista. Måten til nerdr har de aktive først og de ledige
+//! Rekkefølgen i lista i TUI-et. Måten til nerdr har de aktive først og de ledige
 //! under. Lista kan også grupperes etter mappe, eller stå etter når
 //! Claude-ene sist gjorde noe.
 
 use std::collections::HashSet;
 
-use nerdr_kjerne::merke::Merke;
-use nerdr_kjerne::terminaler::{self, Terminal};
+use nerdr_client::agent::Badge;
+use nerdr_client::terminal::Terminal;
+use nerdr_client::time::Timestamp;
 
 #[derive(Debug, PartialEq)]
 pub enum Rad<'a> {
     Tom,
     Overskrift(Overskrift),
-    Kort(&'a Terminal, Merke),
+    Kort(&'a Terminal, Badge),
     /// Et prosjekt brettet sammen til én rad.
-    Brettet(String, Vec<(&'a Terminal, Merke)>),
+    Brettet(String, Vec<(&'a Terminal, Badge)>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,16 +39,13 @@ pub fn navn(sti: &str) -> &str {
     sti.rsplit('/').next().unwrap_or(sti)
 }
 
-pub fn glyf(merke: Merke) -> &'static str {
-    match merke {
-        Merke::Spør => "●",
-        Merke::Feil => "✕",
-        Merke::Ulest => "◆",
-        Merke::Jobber => "◐",
-        Merke::Sett => "○",
-        Merke::Starter => "◌",
-    }
-}
+pub const MERKER: [(Badge, &str); 5] = [
+    (Badge::Asking, "spør om noe"),
+    (Badge::Unread, "ferdig, og venter på deg"),
+    (Badge::Working, "jobber"),
+    (Badge::Seen, "ledig, du har gått ut av den"),
+    (Badge::Starting, "starter"),
+];
 
 /// Lista til nerdr er delt i to. En Claude blir ledig når du har gått ut av den
 /// uten å sette den i gang igjen, så den du er inne i, er aldri ledig.
@@ -58,8 +56,8 @@ pub enum Del {
 }
 
 impl Del {
-    pub fn fra(merke: Merke) -> Del {
-        if merke == Merke::Sett { Del::Ledige } else { Del::Aktive }
+    pub fn fra(merke: Badge) -> Del {
+        if merke == Badge::Seen { Del::Ledige } else { Del::Aktive }
     }
 
     pub fn tittel(self) -> &'static str {
@@ -75,13 +73,14 @@ impl Del {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plassering {
     pub del: Del,
-    pub merke: Merke,
-    /// Da kortet kom inn i delen, i millisekunder siden 1970.
-    pub siden: Option<u64>,
+    pub merke: Badge,
+    /// Da kortet kom inn i delen.
+    pub siden: Option<Timestamp>,
 }
 
 impl Plassering {
-    pub fn fra(merke: Merke, siden: Option<u64>) -> Plassering {
+    #[cfg(test)]
+    pub fn fra(merke: Badge, siden: Option<Timestamp>) -> Plassering {
         Plassering { del: Del::fra(merke), merke, siden }
     }
 }
@@ -99,7 +98,7 @@ pub fn rader<'a>(terminaler: &'a [Terminal], plass: impl Fn(&Terminal) -> Option
     let mut plassert = plasserte(terminaler, plass);
     // Stabil, så like tider beholder rekkefølgen fra kjernen.
     plassert.sort_by(|(_, a), (_, b)| {
-        a.del.cmp(&b.del).then_with(|| b.siden.unwrap_or(u64::MAX).cmp(&a.siden.unwrap_or(u64::MAX)))
+        a.del.cmp(&b.del).then_with(|| b.siden.unwrap_or(Timestamp::MAX).cmp(&a.siden.unwrap_or(Timestamp::MAX)))
     });
     med_overskrifter(plassert.into_iter().map(|(t, pl)| (t, pl.merke, Overskrift::Del(pl.del))))
 }
@@ -110,12 +109,12 @@ pub fn rader<'a>(terminaler: &'a [Terminal], plass: impl Fn(&Terminal) -> Option
 pub fn etter_mappe<'a>(
     terminaler: &'a [Terminal],
     brettet: &HashSet<String>,
-    mappe: impl Fn(&Terminal) -> Option<(Merke, String)>,
+    mappe: impl Fn(&Terminal) -> Option<(Badge, String)>,
 ) -> Vec<Rad<'a>> {
-    let mut plassert: Vec<(&Terminal, Merke, String)> =
+    let mut plassert: Vec<(&Terminal, Badge, String)> =
         terminaler.iter().filter_map(|t| mappe(t).map(|(m, navn)| (t, m, navn))).collect();
-    plassert.sort_by_key(|(t, _, _)| terminaler::nummer(&t.id));
-    let mut mapper: Vec<(String, Vec<(&Terminal, Merke)>)> = Vec::new();
+    plassert.sort_by(|(a, ..), (b, ..)| a.id.cmp(&b.id));
+    let mut mapper: Vec<(String, Vec<(&Terminal, Badge)>)> = Vec::new();
     for (terminal, merke, navn) in plassert {
         match mapper.iter_mut().find(|(n, _)| *n == navn) {
             Some((_, kort)) => kort.push((terminal, merke)),
@@ -141,12 +140,12 @@ pub fn etter_mappe<'a>(
 /// meldt noe ennå, har nettopp startet.
 pub fn etter_aktivitet<'a>(terminaler: &'a [Terminal], plass: impl Fn(&Terminal) -> Option<Plassering>) -> Vec<Rad<'a>> {
     let mut plassert = plasserte(terminaler, plass);
-    plassert.sort_by_key(|(_, pl)| std::cmp::Reverse(pl.siden.unwrap_or(u64::MAX)));
+    plassert.sort_by_key(|(_, pl)| std::cmp::Reverse(pl.siden.unwrap_or(Timestamp::MAX)));
     plassert.into_iter().map(|(t, pl)| Rad::Kort(t, pl.merke)).collect()
 }
 
 /// En overskrift der overskriften skifter, med en tom rad over.
-fn med_overskrifter<'a>(kort: impl IntoIterator<Item = (&'a Terminal, Merke, Overskrift)>) -> Vec<Rad<'a>> {
+fn med_overskrifter<'a>(kort: impl IntoIterator<Item = (&'a Terminal, Badge, Overskrift)>) -> Vec<Rad<'a>> {
     let mut rader = Vec::new();
     let mut forrige: Option<Overskrift> = None;
     for (terminal, merke, overskrift) in kort {
@@ -164,14 +163,30 @@ fn med_overskrifter<'a>(kort: impl IntoIterator<Item = (&'a Terminal, Merke, Ove
 
 #[cfg(test)]
 mod tester {
+    use nerdr_client::terminal::{Foreground, Labels, Life};
+
     use super::*;
 
     fn terminal(id: &str) -> Terminal {
-        crate::tester::terminal(id)
+        Terminal {
+            id: id.into(),
+            session: format!("s{}", id.trim_start_matches('t')).into(),
+            session_name: String::new(),
+            title: String::new(),
+            folder: format!("/finnes/ikke/{id}").into(),
+            cols: 80,
+            rows: 24,
+            started: Timestamp::default(),
+            pid: 0,
+            foreground: Foreground::Unknown,
+            life: Life::Running(None),
+            claude: false,
+            labels: Labels::default(),
+        }
     }
 
-    fn plass(merke: Merke, siden: u64) -> Option<Plassering> {
-        Some(Plassering::fra(merke, Some(siden)))
+    fn plass(merke: Badge, siden: u64) -> Option<Plassering> {
+        Some(Plassering::fra(merke, Some(Timestamp::from_millis(siden))))
     }
 
     fn rekkefølge<'a>(rader: &'a [Rad]) -> Vec<&'a str> {
@@ -188,19 +203,19 @@ mod tester {
     fn grupperer_med_overskrifter() {
         let terminaler = [terminal("t1"), terminal("t2"), terminal("t3")];
         let rader = rader(&terminaler, |p| match p.id.as_str() {
-            "t1" => plass(Merke::Sett, 0),
-            "t2" => plass(Merke::Ulest, 0),
-            _ => plass(Merke::Spør, 0),
+            "t1" => plass(Badge::Seen, 0),
+            "t2" => plass(Badge::Unread, 0),
+            _ => plass(Badge::Asking, 0),
         });
         assert_eq!(
             rader,
             [
                 Rad::Overskrift(Overskrift::Del(Del::Aktive)),
-                Rad::Kort(&terminaler[1], Merke::Ulest),
-                Rad::Kort(&terminaler[2], Merke::Spør),
+                Rad::Kort(&terminaler[1], Badge::Unread),
+                Rad::Kort(&terminaler[2], Badge::Asking),
                 Rad::Tom,
                 Rad::Overskrift(Overskrift::Del(Del::Ledige)),
-                Rad::Kort(&terminaler[0], Merke::Sett),
+                Rad::Kort(&terminaler[0], Badge::Seen),
             ]
         );
     }
@@ -209,10 +224,10 @@ mod tester {
     fn nyeste_først_i_hver_gruppe() {
         let terminaler = [terminal("t1"), terminal("t2"), terminal("t3"), terminal("t4")];
         let rader = rader(&terminaler, |p| match p.id.as_str() {
-            "t1" => plass(Merke::Spør, 20),
-            "t2" => plass(Merke::Ulest, 10),
-            "t3" => plass(Merke::Sett, 10),
-            _ => plass(Merke::Sett, 20),
+            "t1" => plass(Badge::Asking, 20),
+            "t2" => plass(Badge::Unread, 10),
+            "t3" => plass(Badge::Seen, 10),
+            _ => plass(Badge::Seen, 20),
         });
         assert_eq!(rekkefølge(&rader), ["t1", "t2", "t4", "t3"]);
     }
@@ -220,26 +235,26 @@ mod tester {
     #[test]
     fn delen_kan_avvike_fra_merket() {
         let terminaler = [terminal("t1")];
-        let rader = rader(&terminaler, |_| Some(Plassering { del: Del::Aktive, merke: Merke::Sett, siden: None }));
-        assert_eq!(rader, [Rad::Overskrift(Overskrift::Del(Del::Aktive)), Rad::Kort(&terminaler[0], Merke::Sett)]);
+        let rader = rader(&terminaler, |_| Some(Plassering { del: Del::Aktive, merke: Badge::Seen, siden: None }));
+        assert_eq!(rader, [Rad::Overskrift(Overskrift::Del(Del::Aktive)), Rad::Kort(&terminaler[0], Badge::Seen)]);
     }
 
     #[test]
     fn en_overskrift_for_hver_mappe() {
         let terminaler = [terminal("t1"), terminal("t2"), terminal("t3")];
         let rader = etter_mappe(&terminaler, &HashSet::new(), |p| match p.id.as_str() {
-            "t2" => Some((Merke::Spør, "dotfiles".into())),
-            _ => Some((Merke::Sett, "Nerdr".into())),
+            "t2" => Some((Badge::Asking, "dotfiles".into())),
+            _ => Some((Badge::Seen, "Nerdr".into())),
         });
         assert_eq!(
             rader,
             [
                 Rad::Overskrift(Overskrift::Mappe("Nerdr".into())),
-                Rad::Kort(&terminaler[0], Merke::Sett),
-                Rad::Kort(&terminaler[2], Merke::Sett),
+                Rad::Kort(&terminaler[0], Badge::Seen),
+                Rad::Kort(&terminaler[2], Badge::Seen),
                 Rad::Tom,
                 Rad::Overskrift(Overskrift::Mappe("dotfiles".into())),
-                Rad::Kort(&terminaler[1], Merke::Spør),
+                Rad::Kort(&terminaler[1], Badge::Asking),
             ]
         );
     }
@@ -248,8 +263,8 @@ mod tester {
     fn prosjektene_og_kortene_i_den_rekkefølgen_de_ble_laget() {
         let terminaler = [terminal("t12"), terminal("t3"), terminal("t7")];
         let rader = etter_mappe(&terminaler, &HashSet::new(), |p| match p.id.as_str() {
-            "t7" => Some((Merke::Spør, "nerdr".into())),
-            _ => Some((Merke::Sett, "awl".into())),
+            "t7" => Some((Badge::Asking, "nerdr".into())),
+            _ => Some((Badge::Seen, "awl".into())),
         });
         assert_eq!(rekkefølge(&rader), ["t3", "t12", "t7"]);
     }
@@ -259,17 +274,17 @@ mod tester {
         let terminaler = [terminal("t1"), terminal("t2"), terminal("t3")];
         let brettet = HashSet::from(["awl".to_string()]);
         let rader = etter_mappe(&terminaler, &brettet, |p| match p.id.as_str() {
-            "t2" => Some((Merke::Spør, "nerdr".into())),
-            "t1" => Some((Merke::Jobber, "awl".into())),
-            _ => Some((Merke::Sett, "awl".into())),
+            "t2" => Some((Badge::Asking, "nerdr".into())),
+            "t1" => Some((Badge::Working, "awl".into())),
+            _ => Some((Badge::Seen, "awl".into())),
         });
         assert_eq!(
             rader,
             [
-                Rad::Brettet("awl".into(), vec![(&terminaler[0], Merke::Jobber), (&terminaler[2], Merke::Sett)]),
+                Rad::Brettet("awl".into(), vec![(&terminaler[0], Badge::Working), (&terminaler[2], Badge::Seen)]),
                 Rad::Tom,
                 Rad::Overskrift(Overskrift::Mappe("nerdr".into())),
-                Rad::Kort(&terminaler[1], Merke::Spør),
+                Rad::Kort(&terminaler[1], Badge::Asking),
             ]
         );
     }
@@ -278,9 +293,9 @@ mod tester {
     fn sist_aktiv_først_uten_overskrifter() {
         let terminaler = [terminal("t1"), terminal("t2"), terminal("t3")];
         let rader = etter_aktivitet(&terminaler, |p| match p.id.as_str() {
-            "t1" => plass(Merke::Spør, 10),
-            "t2" => plass(Merke::Sett, 30),
-            _ => Some(Plassering::fra(Merke::Starter, None)),
+            "t1" => plass(Badge::Asking, 10),
+            "t2" => plass(Badge::Seen, 30),
+            _ => Some(Plassering::fra(Badge::Starting, None)),
         });
         assert_eq!(rekkefølge(&rader), ["t3", "t2", "t1"]);
         assert!(rader.iter().all(|r| matches!(r, Rad::Kort(..))));

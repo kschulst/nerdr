@@ -9,7 +9,7 @@ use jetdiff_viewmodel::theme::{DiffColors, Palette, Pill};
 use jetdiff_viewmodel::{Rgba, SyntaxStyle, Theme, Token};
 use nerdr_core_protocol::display::Rgb;
 
-use crate::theme::{NERDR, mix};
+use crate::theme::mix;
 
 pub type Diff = Result<Entity<RepoView>, String>;
 
@@ -20,12 +20,12 @@ pub struct Source {
     pub pr: Option<String>,
 }
 
-pub fn setup(font_size: f32, cx: &mut App) {
+pub fn setup(font_size: f32, t: &crate::theme::Theme, cx: &mut App) {
     jetdiff_ui::load_font(cx);
     cx.bind_keys(jetdiff_ui::key_bindings());
     if let Ok(config) = jetdiff_app::config::load() {
         let mut settings = jetdiff_ui::Settings::new(&config, env!("CARGO_PKG_VERSION"));
-        settings.theme = jetdiff_ui::UiTheme::new(&theme(&NERDR));
+        settings.theme = jetdiff_ui::UiTheme::new(&theme(t));
         settings.font_size = font_size;
         settings.compact_keymap_bar = true;
         settings.flat_file_list = true;
@@ -37,7 +37,7 @@ pub fn setup(font_size: f32, cx: &mut App) {
 fn theme(t: &crate::theme::Theme) -> Theme {
     let bg = t.background;
     let fg = t.foreground;
-    let gray = |amount| mix(bg, fg, amount);
+    let gray = |amount| t.ink(bg, amount);
     let [red, green, yellow, blue, magenta, cyan] = [1, 2, 3, 4, 5, 6].map(|i| t.ansi[i]);
     let diff = |c| DiffColors::new(rgba(mix(bg, c, 0.25)), rgba(mix(bg, c, 0.2)), rgba(bg));
     let pill = |c| Pill { background: rgba(mix(bg, c, 0.2)), text: rgba(c) };
@@ -134,6 +134,13 @@ pub fn read(folder: &Path, pr: Option<&str>) -> Result<Read, String> {
     }
     let read = jetdiff_app::RepoSource::open_job(folder).run().map_err(|e| format!("Ingen diff for {}: {e}", folder.display()))?;
     Ok(Read::Folder(read))
+}
+
+/// For the diffs opened from now on.
+pub fn set_theme(t: &crate::theme::Theme, cx: &mut App) {
+    if cx.has_global::<jetdiff_ui::Settings>() {
+        cx.global_mut::<jetdiff_ui::Settings>().theme = jetdiff_ui::UiTheme::new(&theme(t));
+    }
 }
 
 /// Where `ResetZoom` goes back to in the diffs opened from now on.

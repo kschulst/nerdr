@@ -6,9 +6,9 @@ Gå gjennom stegene i rekkefølge, og spør brukeren der det står.
 ## 1. Sjekk forutsetningene
 
 nerdr trenger `nerdr-core`, som kjører terminalene. Begge ligger i samme
-release for macOS (arm64 og x86_64). På andre maskiner bygges
-de fra kildekoden med Rust 1.85 eller nyere og Zig, se «Bygge fra kildekoden» i
-README. Mangler noe av dette, si det til brukeren og spør før du installerer det.
+release for macOS og Linux (arm64 og x86_64). På andre maskiner bygges
+de fra kildekoden, se «Bygge fra kildekoden» i README. Mangler noe av det som
+står der, si det til brukeren og spør før du installerer det.
 
 ## 2. Installer dem
 
@@ -16,7 +16,7 @@ README. Mangler noe av dette, si det til brukeren og spør før du installerer d
 curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer.sh | sh
 ```
 
-Scriptet legger `nerdr` og `nerdr-core` i samme mappe. Sier det at mappa ikke
+Scriptet legger `nerdr`, `nerdr-core` og `nerdr-tui` i samme mappe. Sier det at mappa ikke
 står i `PATH`, spør om du kan legge den i `PATH` i skallets oppstartsfil
 (`~/.zshrc` for zsh). Kjør `nerdr --version` for å se at det virker.
 
@@ -75,7 +75,7 @@ tastene og hvilket prefiks og hvilke mapper som gjelder.
 ## Oppdatere og fjerne
 
 Kjør `installer.sh` på nytt for å oppdatere. nerdr oppdaterer seg ikke selv.
-`avinstaller.sh` fjerner `nerdr`, `nerdr-core`, `nerdr.app` og skillen som
+`avinstaller.sh` fjerner `nerdr`, `nerdr-core`, `nerdr-tui`, `nerdr.app` og skillen som
 `installer.sh` i 0.14 la, og `~/.local/share/nerdr` kan slettes. Terminalene
 i kjernen kjører til de stoppes, så stopp dem først hvis brukeren vil det.
 

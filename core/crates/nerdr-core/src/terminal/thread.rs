@@ -94,6 +94,7 @@ pub fn run(
                     t.out.append(t.vt.feed(b""));
                     reply(result);
                 }
+                Command::Save(path) => crate::restore::write_screen(&path, t.vt.dump()),
                 Command::Exited(exit) => {
                     t.exited = true;
                     t.drain();

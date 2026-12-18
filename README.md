@@ -6,7 +6,7 @@ hvem som er ferdig og hvem som jobber, og klikker deg inn i den du vil.
 
 Claude-ene kjører videre når du lukker vinduet, og er der når du åpner det igjen.
 
-<!-- Skjermbilde av appen fra scripts/eksempel.sh -->
+![nerdr med sju Claude-er, der én spør, to er ferdige og én jobber](docs/nerdr-app.png)
 
 ## Installer
 
@@ -14,14 +14,21 @@ Claude-ene kjører videre når du lukker vinduet, og er der når du åpner det i
 curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer.sh | sh
 ```
 
-Du trenger macOS og [Claude Code](https://claude.com/claude-code). Kjør den samme
+Du trenger macOS eller Linux og [Claude Code](https://claude.com/claude-code). Kjør den samme
 kommandoen for å oppdatere, eller si ja til varselet i appen, som gjør det for deg.
 Er kjernen en annen versjon etterpå, bytter `nerdr oppgrader` eller «Bytt kjerne» i
 appen til den nye. Claude-ene fortsetter samtalen sin.
 
+På Linux trenger appen disse pakkene. `mesa-vulkan-drivers` er Vulkan-driveren for Intel
+og AMD.
+
+- Ubuntu: `sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers`
+- Fedora: `sudo dnf install libxcb libxkbcommon libxkbcommon-x11 libwayland-client vulkan-loader mesa-vulkan-drivers`
+
 ## Kom i gang
 
-1. Åpne nerdr fra Spotlight, eller skriv `nerdr` i en terminal.
+1. Åpne nerdr fra Spotlight på macOS eller appmenyen på Linux, eller skriv `nerdr` i en
+   terminal.
 2. Trykk `Cmd+N`, eller klikk «Ny oppgave» øverst i lista. Skriv noen bokstaver
    av mappa og trykk `⏎`, så starter Claude der.
 3. Eller trykk `Cmd+Shift+N` og skriv hva du vil ha gjort. Claude finner mappa selv.
@@ -37,6 +44,9 @@ appen til den nye. Claude-ene fortsetter samtalen sin.
 De som er ferdige og som du har sett, står nederst.
 
 ## Taster
+
+På Linux er `Cmd` byttet med `Alt`, også i «Kom i gang». Unntakene er `Ctrl+Shift+T` for
+nytt skall, `Ctrl+Shift+Q` for avslutt og `Ctrl` for innstillinger og skrift.
 
 | | |
 | --- | --- |
@@ -87,26 +97,35 @@ Innstillingene i `~/.config/nerdr` og `~/.local/share/nerdr` står igjen, og kan
 
 ## Bygge fra kildekoden
 
-Krever Rust 1.85 eller nyere, og Zig for å bygge Ghostty til `nerdr-core`
-(versjonen står i `core/CLAUDE.md`).
+Krever [rustup](https://rustup.rs), som henter Rust-versjonen i `rust-toolchain.toml`
+selv, og Zig 0.17 for å bygge libghostty-vt til `nerdr-core`. Byggingen sier fra hvis Zig
+er for gammel.
+
+Appen trenger i tillegg disse pakkene på Linux, med Vulkan for å tegne:
+
+- Fedora: `sudo dnf install gcc libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel vulkan-loader mesa-vulkan-drivers`
+- Debian og Ubuntu: `sudo apt install build-essential libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers`
 
 ```
 core/scripts/fetch-ghostty.sh
 cargo build --release
 ```
 
-Legg `nerdr` og `nerdr-core` fra `target/release` i samme mappe i `PATH`, eller
-sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
+Legg `nerdr`, `nerdr-core` og `nerdr-tui` fra `target/release` i samme mappe i
+`PATH`, eller sett `NERDR_CORE`. Appen bygges for seg, se [app/README.md](app/README.md).
+På Linux starter `nerdr` den `nerdr-app` som ligger ved siden av, ellers den i `PATH`.
+Bygg den med `cargo build --release -p nerdr-app`.
 
 ## Utvikle
 
-- `cargo run -- --tui` starter TUI-et, og `scripts/app.sh` appen. Testene og
+- `cargo run -p nerdr-tui` starter TUI-et, og `scripts/app.sh` appen. Testene og
   `scripts/tui-test.sh` bygger kjernen i `target/kjerne` når `NERDR_CORE` ikke
   er satt.
 - `scripts/tui-test.sh` kjører nerdr mot en falsk Claude og en isolert kjerne,
   i en egen tmux-server som bare er verten for nerdr. Den trenger tmux.
 - `scripts/eksempel.sh` åpner appen mot en egen kjerne, til skjermbilder, med
-  ett kort for hver tilstand.
+  ekte Claude-er som spør, jobber og er ferdige. `NERDR_EKSEMPEL=~/git` gir
+  stien `~/git/nerdr` i Claude Code, som i `docs/nerdr-app.png`.
 - `scripts/installer-test.sh` kjører installeringen og avinstalleringen mot en
   release i en lokal mappe og et falskt `HOME`.
 - En tag som `v1.0.0` får `.github/workflows/release.yml` til å bygge nerdr og

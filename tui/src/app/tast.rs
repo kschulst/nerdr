@@ -6,9 +6,11 @@ use nerdr_core_protocol::input::InputEvent;
 use serde_json::json;
 use std::time::Instant;
 use crate::{Fokus, Svar, taster, tegn};
+use crate::taster::PrefiksTast;
 use crate::kopimodus::{Innhold, Kopimodus, Utfall};
 use crate::markering::Markering;
-use crate::popup::{Popup, Søketast};
+use crate::popup::Popup;
+use crate::sokefelt::Søketast;
 use crate::utseende::Akse;
 
 impl App {
@@ -187,7 +189,7 @@ impl App {
         let pane = self.aktiv()?;
         let bunn_topp = self.topplinje() + i64::from(self.aktiv_pane.rull);
         let eldste = i64::try_from(self.aktiv_pane.historikk.start).unwrap_or(0);
-        Some(Innhold::ny(|linje| self.rad(linje), bunn_topp, eldste, self.aktiv_pane.rull, pane.bredde, pane.høyde))
+        Some(Innhold::ny(|linje| self.rad(linje), bunn_topp, eldste, self.aktiv_pane.rull, pane.cols, pane.rows))
     }
 
     pub(crate) fn kopitast(&mut self, k: KeyEvent) -> bool {
@@ -205,7 +207,7 @@ impl App {
     }
 
     pub(crate) fn kopier(&mut self, markering: &Markering) {
-        let Some(bredde) = self.aktiv().map(|t| t.bredde) else { return };
+        let Some(bredde) = self.aktiv().map(|t| t.cols) else { return };
         let tekst = markering.tekst(|linje| self.rad(linje), bredde);
         if !tekst.is_empty() && self.ut.kopier(&tekst) {
             self.kopiert = Some(Instant::now());

@@ -50,7 +50,7 @@ pub fn spawn(spec: &Spec) -> io::Result<Spawned> {
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut size,
+            &raw mut size,
         )
     };
     if r != 0 {
@@ -110,8 +110,27 @@ impl Group {
     }
 
     /// A zombie leader alone gives EPERM on macOS, so 0 means a member runs.
+    #[cfg(not(target_os = "linux"))]
     pub fn has_live_members(&self) -> bool {
         unsafe { libc::kill(-self.0, 0) == 0 }
+    }
+
+    /// Linux counts a zombie leader as a member for `kill`, so `/proc` says which run.
+    #[cfg(target_os = "linux")]
+    pub fn has_live_members(&self) -> bool {
+        let Ok(dir) = std::fs::read_dir("/proc") else {
+            return unsafe { libc::kill(-self.0, 0) == 0 };
+        };
+        dir.flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .any(|e| {
+                std::fs::read_to_string(e.path().join("stat"))
+                    .is_ok_and(|stat| runs_in(&stat, self.0))
+            })
     }
 
     pub fn reap(self) {
@@ -123,6 +142,19 @@ impl Group {
             }
         }
     }
+}
+
+/// The comm field in `/proc/<pid>/stat` can hold spaces and parentheses, so the fields
+/// after it are found from the last `)`.
+#[cfg(any(target_os = "linux", test))]
+fn runs_in(stat: &str, group: i32) -> bool {
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = rest.split_whitespace();
+    let state = fields.next();
+    let pgrp = fields.nth(1).and_then(|p| p.parse::<i32>().ok());
+    !matches!(state, Some("Z" | "X") | None) && pgrp == Some(group)
 }
 
 /// Waits for `pid` on its own thread without reaping it.
@@ -209,6 +241,14 @@ mod tests {
     use std::process::Command;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn a_zombie_or_another_group_in_proc_stat_does_not_run_in_the_group() {
+        assert!(runs_in("41 (sleep) S 40 40 40 34816 40 4194560", 40));
+        assert!(!runs_in("40 (sh) Z 1 40 40 0 -1 4227148", 40));
+        assert!(!runs_in("42 (sleep) S 40 42 40 34816 40 4194560", 40));
+        assert!(runs_in("43 (a b) (c)) R 40 40 40 34816 40 4194560", 40));
+    }
 
     #[test]
     fn exit_codes_and_signals_come_from_the_siginfo() {

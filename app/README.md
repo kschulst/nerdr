@@ -31,11 +31,14 @@ Kortet nederst i lista sier fra om en ny release og om en kjerne fra en annen ve
 uten å installere eller bytte noe.
 
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
-`cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`.
+`cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`. CI kjører begge.
 
 ## Taster
 
-Midlertidige, til prefikstastene fra TUI-en kommer.
+Midlertidige, til prefikstastene fra TUI-en kommer. Tabellen er for macOS. På Linux er
+Cmd byttet med Alt, siden skrivebordet tar de fleste Super-tastene. Kopier, lim inn, nytt
+skall, stopp terminalen, zoom og avslutt er Ctrl+Shift som i andre Linux-terminaler, og
+skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 
 | Tast | |
 |---|---|
@@ -43,7 +46,7 @@ Midlertidige, til prefikstastene fra TUI-en kommer.
 | Cmd+Shift+N | ny chat med oppgaven du skriver, der Claude finner mappene selv |
 | Cmd+R | fortsett en tidligere samtale |
 | Cmd+T | nytt skall ved siden av det som vises, i sesjonen du står i |
-| Cmd+W | stopp terminalen med tastene, men ikke agenten |
+| Cmd+W | stopp terminalen med tastene, og skallene med den når det er agenten |
 | Cmd+Enter | bare kortet med tastene, eller alle igjen |
 | Cmd+D | diffen til mappa, eller det `nerdr diff` sist ba om, fra jetdiff, i stedet for terminalen i kortet, eller tilbake |
 | c eller dobbeltklikk | i diffen: kommentar på linja, som Claude-en får når du trykker Enter |
@@ -88,6 +91,7 @@ bundelen.
 - `diff.rs`: jetdiff i stedet for terminalen, i fargene til appen. jetdiff hentes fra branchen
   `nerdr` i forken `nicolayro/jetdiff`, med Rust 1.99.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
+  Lista, tilstandene og søket kommer fra `nerdr-client` (`Roster`, `list`, `search`).
 - `shell_env.rs`: miljøet fra login-skallet.
 - `terminal.rs`: `TerminalView`, som holder panene, lista og tilkoblingen. Resten av
   metodene ligger i `terminal/`:
@@ -100,11 +104,13 @@ bundelen.
 - `grid.rs`: deler en rad i biter som formes hver for seg på riktig kolonne.
 - `glyphs.rs`: rammetegn og blokktegn som linjer, buer og rektangler.
 - `popup.rs`: det popupene har felles: bakgrunnen, panelet, feltet og linja nederst med tastene.
+- `shortcuts.rs`: tastene til nerdr, i én tabell for macOS og én for Linux. Hjelpen og
+  etikettene i vinduet leses derfra.
 - `help.rs`: taster (Cmd+?), som må følge tabellen over.
 - `settings.rs`: innstillinger (Cmd+,) og fila de lagres i.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
-- `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `kjerne::ny`, det
-  samme som i TUI-en.
+- `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `nerdr_client::search`, det
+  samme som i TUI-en og kommandoene.
 - `links.rs`: lenkene på skjermen, både OSC 8 og URL-er i teksten.
 - `keys.rs`: fra GPUI-tastetrykk til `terminal.input`.
 - `theme.rs`: fargene og oppslag av SGR-stiler.

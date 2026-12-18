@@ -1,25 +1,24 @@
 mod app;
-mod appen;
 mod bokser;
-mod diff;
-mod forklar;
-mod grupper;
 mod handlinger;
 mod hjelp;
 mod historikk;
-mod kommandoer;
 mod kopimodus;
 mod markering;
+mod bruk;
+mod grupper;
 mod omverden;
-mod oppgrader;
 mod palett;
 mod popup;
+mod prefiks;
+mod sokefelt;
 mod taster;
 #[cfg(test)]
 mod tester;
 mod tegn;
 mod innstillinger;
 mod utseende;
+mod velger;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
@@ -29,11 +28,13 @@ use std::{env, io, thread};
 use app::App;
 use historikk::Historikk;
 use kopimodus::Kopimodus;
-use nerdr_kjerne::kobling::{self, Melding};
-use nerdr_kjerne::{konfigkatalog, nå_ms, start};
 use markering::Markering;
+use nerdr_client::claude_code::ClaudeCode;
+use nerdr_client::id::TerminalId;
+use nerdr_client::link::{self, ConnectError, Link};
+use nerdr_client::search::Found;
 use nerdr_core_protocol::screen::Screen;
-use omverden::Kjerne;
+use omverden::{Kjerne, Melding};
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
     EnableFocusChange, EnableMouseCapture, Event,
@@ -45,7 +46,7 @@ enum Hendelse {
     Kjerne(Melding),
     Term(Event),
     /// Det velgeren har lest i en egen tråd.
-    Velger(Arc<AtomicBool>, nerdr_kjerne::ny::Funn),
+    Velger(Arc<AtomicBool>, Found),
 }
 
 /// Hva svaret på et kall til kjernen gjelder, etter id-en kallet fikk.
@@ -59,9 +60,9 @@ enum Svar {
     /// Svaret er sesjonen med det nye navnet, eller `name_taken`.
     NyttNavn,
     /// Innlimingen kjernen kan ha avvist som `unsafe_paste`.
-    Limt { id: String, tekst: String },
+    Limt { id: TerminalId, tekst: String },
     /// Radene over skjermen til terminalen `id`.
-    Historikk { id: String },
+    Historikk { id: TerminalId },
     Ingenting,
 }
 
@@ -76,9 +77,9 @@ struct Spørsmål {
 /// Det som skjer når du svarer `y`.
 enum Ja {
     /// Terminalene som stoppes.
-    Stopp(Vec<String>),
+    Stopp(Vec<TerminalId>),
     /// Teksten kjernen ikke ville ha før den var godkjent, til terminalen.
-    LimInn { id: String, tekst: String },
+    LimInn { id: TerminalId, tekst: String },
 }
 
 /// Om tastene går til lista eller til den aktive panen i vinduet som vises.
@@ -105,73 +106,21 @@ struct AktivPane {
 }
 
 fn main() {
-    let mut args: Vec<String> = env::args().skip(1).collect();
-    let prompt = args.iter().position(|a| a == "--").map(|i| args.split_off(i)[1..].join(" "));
-    let (Some(fortsett), Some(navn)) = (ta_verdi(&mut args, "--fortsett"), ta_verdi(&mut args, "--navn")) else {
-        bruk();
-    };
-    let json = ta_flagg(&mut args, "--json");
-    let chat = ta_flagg(&mut args, "--chat");
-    let ja = ta_flagg(&mut args, "--ja");
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let valg = start::Valg {
-        samtale: fortsett.as_deref(),
-        navn: navn.as_deref().filter(|n| !n.is_empty()),
-        prompt: prompt.as_deref().filter(|p| !p.is_empty()),
-    };
-    let flagg_for_ny = fortsett.is_some() || navn.is_some() || prompt.is_some() || chat;
-
-    let res = match args.as_slice() {
-        [] if !json && !flagg_for_ny => appen::åpne(),
-        ["--tui"] if !json && !flagg_for_ny => kjør(),
-        ["liste"] if !flagg_for_ny => kommandoer::liste(json),
-        ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
-        ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
-        ["oppgrader"] if !json && !flagg_for_ny => oppgrader::oppgrader(ja),
-        ["diff"] if !json && !flagg_for_ny => diff::diff(None),
-        ["diff", kilde] if !json && !flagg_for_ny => diff::diff(Some(kilde)),
-        ["ny"] if chat && valg.samtale.is_none() => kommandoer::ny_chat(valg, json),
-        ["ny"] if valg.samtale.is_some() && !chat => kommandoer::ny(None, valg, json),
-        ["ny", mappe] if !chat => kommandoer::ny(Some(mappe), valg, json),
-        ["-h" | "--help"] => {
-            print!("{}", hjelp::tekst());
-            Ok(())
+    match env::args().nth(1).as_deref() {
+        None => {}
+        Some("-h" | "--help") => {
+            print!("{}", bruk::tekst());
+            return;
         }
-        ["-v" | "-V" | "--version"] => {
-            println!("nerdr {}", hjelp::versjon());
-            Ok(())
+        Some(_) => {
+            eprintln!("bruk: nerdr-tui, eller nerdr --tui");
+            std::process::exit(2);
         }
-        _ => bruk(),
-    };
-    if let Err(feil) = res {
+    }
+    if let Err(feil) = kjør() {
         eprintln!("nerdr: {feil}");
         std::process::exit(1);
     }
-}
-
-fn bruk() -> ! {
-    eprintln!(
-        "bruk: nerdr [--tui | liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
-         nerdr ny tar også --navn <navn> og -- <prompt>"
-    );
-    std::process::exit(2);
-}
-
-/// Fjerner `navn verdi` fra `args`. Ytterst `None` når verdien mangler.
-fn ta_verdi(args: &mut Vec<String>, navn: &str) -> Option<Option<String>> {
-    let Some(i) = args.iter().position(|a| a == navn) else { return Some(None) };
-    if i + 1 >= args.len() {
-        return None;
-    }
-    let verdi = args.remove(i + 1);
-    args.remove(i);
-    Some(Some(verdi))
-}
-
-fn ta_flagg(args: &mut Vec<String>, navn: &str) -> bool {
-    let før = args.len();
-    args.retain(|a| a != navn);
-    args.len() < før
 }
 
 fn kjør() -> io::Result<()> {
@@ -179,12 +128,15 @@ fn kjør() -> io::Result<()> {
         return Err(io::Error::other("du er allerede inne i nerdr."));
     }
     tegn::bruk_farger(palett::les());
-    let (kobling, meldinger) = kobling::koble_til()?;
+    let (link, meldinger) = link::connect().map_err(norsk_feil)?;
+    let versjonsbeskjed = versjonsbeskjed(&link);
+    let claude_code = ClaudeCode::from_env();
+    let kjerne = Kjerne::ny(link, claude_code);
     let (tx, rx) = mpsc::channel();
     let kjerne_tx = tx.clone();
     thread::spawn(move || {
         while let Ok(melding) = meldinger.recv() {
-            if kjerne_tx.send(Hendelse::Kjerne(melding)).is_err() {
+            if kjerne_tx.send(Hendelse::Kjerne(omverden::melding(melding))).is_err() {
                 break;
             }
         }
@@ -200,9 +152,9 @@ fn kjør() -> io::Result<()> {
 
     let mut terminal = ratatui::init();
     execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste, EnableFocusChange)?;
-    let mut app = App::ny(Box::new(Kjerne::ny(kobling, konfigkatalog())), prosjekter_tx);
-    if let Some(tekst) = kobling::annen_versjon() {
-        app.beskjed(tekst.into());
+    let mut app = App::ny(Box::new(kjerne), prosjekter_tx);
+    if let Some(tekst) = versjonsbeskjed {
+        app.beskjed(tekst);
     }
     let res = app.løkke(&mut terminal, &rx);
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste, DisableFocusChange, SetCursorStyle::DefaultUserShape);
@@ -215,3 +167,24 @@ fn kjør() -> io::Result<()> {
     }
 }
 
+
+/// En kjerne som kjører, står igjen når nerdr oppdateres, og noe nytt kan feile
+/// mot den til den er byttet.
+fn versjonsbeskjed(link: &Link) -> Option<String> {
+    let v = link.version_mismatch()?;
+    Some(format!("Kjernen er {}, og nerdr har {}. Kjør nerdr oppgrader.", v.core, v.bundled))
+}
+
+fn norsk_feil(feil: ConnectError) -> io::Error {
+    match feil {
+        ConnectError::CoreNotRunnable { binary, source } => io::Error::new(
+            source.kind(),
+            format!("Fant ikke eller kunne ikke starte {}: {source}", binary.display()),
+        ),
+        ConnectError::CoreFailed { message, .. } if !message.is_empty() => io::Error::other(message),
+        ConnectError::CoreFailed { binary, status, .. } => io::Error::other(format!("{} avsluttet med {status}", binary.display())),
+        ConnectError::CoreDidNotStart => io::Error::other("kjernen startet ikke"),
+        ConnectError::HelloFailed(feil) => io::Error::other(format!("hello mot kjernen feilet: {feil}")),
+        ConnectError::Io(feil) => feil,
+    }
+}

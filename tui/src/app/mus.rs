@@ -130,7 +130,7 @@ impl App {
                 self.rull_lista(if opp { -side } else { side })
             }
             Mål::Lukk(id) => {
-                if let Some(t) = self.terminaler.iter().find(|t| t.id == id).cloned() {
+                if let Some(t) = self.roster.get(&id).cloned() {
                     self.lukk_sesjon(&t);
                 }
                 true

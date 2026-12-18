@@ -33,7 +33,7 @@ fn start_costly(argv: &[&str], env: &[(&str, &str)], screen_cost: Duration) -> R
     .unwrap();
     let pid = spawned.pid;
     let (tx, events) = mpsc::channel();
-    let handle = start("t", spawned, 80, 24, &Display::default(), move |e| {
+    let handle = start("t", spawned, 80, 24, &Display::default(), None, move |e| {
         if matches!(e, Event::Screen(_)) {
             std::thread::sleep(screen_cost);
         }
@@ -135,7 +135,9 @@ fn a_shell_shows_its_prompt_without_any_input() {
 
 #[test]
 fn the_program_has_a_controlling_terminal() {
-    let t = start_sh("test -t 0 && test -t 1 && ps -o tty= -p $$ | grep -q ttys && echo tty-ok");
+    let t = start_sh(
+        "test -t 0 && test -t 1 && ps -o tty= -p $$ | grep -Eq 'ttys|pts/' && echo tty-ok",
+    );
     t.wait_for_text("tty-ok");
 }
 

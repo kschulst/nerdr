@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use nerdr_client::id::TerminalId;
 use gpui::{Bounds, Font, FontStyle, FontWeight, Pixels, Point, ShapedLine, SharedString, Size, StrikethroughStyle, TextRun, UnderlineStyle, Window, font, px, size};
 use nerdr_core_protocol::display::{CellPx, DisplaySetParams};
 use nerdr_core_protocol::methods::TerminalResize;
@@ -161,12 +162,12 @@ impl TerminalView {
         let focused = self.focus.is_focused(window) && i == self.focused && !self.in_list;
         let link = self.link.as_ref().filter(|(at, _)| *at == i).map(|(_, l)| l.spans.clone()).unwrap_or_default();
         let marked = if i == self.focused { self.marked.clone() } else { None };
-        let Some(mut pane) = self.panes.get_mut(i).map(|p| std::mem::replace(p, Pane::new(String::new()))) else {
+        let Some(mut pane) = self.panes.get_mut(i).map(|p| std::mem::replace(p, Pane::new(TerminalId::from("")))) else {
             return Frame::empty(cell, hsla(self.theme.background));
         };
         pane.bounds = bounds;
         if pane.attached && pane.sent_size != Some((cols, rows)) {
-            self.core.call::<TerminalResize>(ResizeParams { id: pane.id.clone(), cols, rows }, None);
+            self.core.call::<TerminalResize>(ResizeParams { id: pane.id.to_string(), cols, rows }, None);
             pane.sent_size = Some((cols, rows));
         }
 

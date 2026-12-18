@@ -1,9 +1,9 @@
 use nerdr_core_protocol::terminal::State;
-use nerdr_kjerne::merke::Merke;
+use nerdr_client::agent::Badge;
 use serde_json::json;
 
 use super::{Prøve, status};
-use nerdr_kjerne::agent::Agent;
+use nerdr_client::agent::Agent;
 
 /// `t1` er en Claude nerdr nettopp har startet, uten status.
 fn starter() -> Prøve {
@@ -12,7 +12,7 @@ fn starter() -> Prøve {
     p
 }
 
-fn merke(p: &Prøve, id: &str) -> Option<Merke> {
+fn merke(p: &Prøve, id: &str) -> Option<Badge> {
     let t = p.app.agent_terminaler.iter().find(|t| t.id == id)?;
     p.app.merke(t)
 }
@@ -24,11 +24,11 @@ fn exited(p: &mut Prøve, id: &str, exit: serde_json::Value) {
 #[test]
 fn en_som_starter_har_kort_til_den_melder_status() {
     let mut p = starter();
-    assert_eq!(merke(&p, "t1"), Some(Merke::Starter));
+    assert_eq!(merke(&p, "t1"), Some(Badge::Starting));
     assert!(p.skjerm().iter().any(|l| l.contains("starter …")));
 
     p.status("t1", Some(status(State::Working, 1)));
-    assert_eq!(merke(&p, "t1"), Some(Merke::Jobber));
+    assert_eq!(merke(&p, "t1"), Some(Badge::Working));
     assert!(!p.skjerm().iter().any(|l| l.contains("starter …")));
 }
 
@@ -60,7 +60,7 @@ fn avsluttet_med_feil_står_som_kort_til_det_lukkes() {
     p.kalt();
     exited(&mut p, "t1", json!({ "code": 127 }));
     assert!(p.kalt().is_empty());
-    assert_eq!(merke(&p, "t1"), Some(Merke::Sett));
+    assert_eq!(merke(&p, "t1"), Some(Badge::Seen));
     assert!(p.skjerm().iter().any(|l| l.contains("avsluttet, kode 127")));
 
     let t = p.app.agent_terminaler[0].clone();
@@ -70,7 +70,7 @@ fn avsluttet_med_feil_står_som_kort_til_det_lukkes() {
     exited(&mut p, "t1", json!({ "signal": 15 }));
     assert_eq!(merke(&p, "t1"), None);
     p.fjern("t1");
-    assert!(p.app.terminaler.is_empty() && p.app.stoppet.is_empty());
+    assert!(p.app.roster.terminals().is_empty() && p.app.stoppet.is_empty());
 }
 
 #[test]

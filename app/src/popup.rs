@@ -4,9 +4,10 @@
 use gpui::{AnyElement, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, div, prelude::*};
 
 use crate::scale::px;
+use crate::shortcuts::{self, Command};
 
 use crate::terminal::TerminalView;
-use crate::theme::{Theme, UI_FONT, hsla, mix};
+use crate::theme::{Theme, UI_FONT, hsla};
 
 const WIDTH: f32 = 620.0;
 pub const FIELD_SIZE: f32 = 20.0;
@@ -28,13 +29,13 @@ impl Look {
         Look {
             fg: hsla(theme.foreground),
             dim: hsla(theme.dim()),
-            ghost: hsla(mix(theme.foreground, theme.background, 0.65)),
-            faint: hsla(mix(theme.foreground, theme.background, 0.8)),
-            line: hsla(mix(theme.foreground, theme.background, 0.88)),
-            selected: hsla(mix(theme.background, theme.foreground, 0.14)),
+            ghost: hsla(theme.ink(theme.raised, 0.35)),
+            faint: hsla(theme.ink(theme.raised, 0.2)),
+            line: hsla(theme.ink(theme.raised, 0.12)),
+            selected: hsla(theme.ink(theme.raised, 0.14)),
             accent: hsla(theme.accent),
             surround: hsla(theme.surround),
-            key_bg: hsla(mix(theme.background, theme.foreground, 0.04)),
+            key_bg: hsla(theme.ink(theme.raised, 0.04)),
         }
     }
 
@@ -106,7 +107,7 @@ impl Look {
             .w(px(WIDTH))
             .overflow_hidden()
             .rounded(px(14.0))
-            .bg(hsla(theme.background))
+            .bg(hsla(theme.raised))
             .border_1()
             .border_color(self.faint)
             .shadow_lg()
@@ -158,9 +159,9 @@ pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
         .border_color(l.line)
         .bg(l.surround)
         .text_size(px(11.5))
-        .child(tab(Tab::Sessions, "Sesjoner", "⌘E"))
-        .child(tab(Tab::Resume, "Fortsett", "⌘R"))
-        .child(tab(Tab::New, "Ny", "⌘N"))
+        .child(tab(Tab::Sessions, "Sesjoner", shortcuts::label(Command::Sessions)))
+        .child(tab(Tab::Resume, "Fortsett", shortcuts::label(Command::Resume)))
+        .child(tab(Tab::New, "Ny", shortcuts::label(Command::New)))
 }
 
 /// Over the terminal, and a click beside the panel closes it.

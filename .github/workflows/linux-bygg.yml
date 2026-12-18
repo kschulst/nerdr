@@ -1,0 +1,44 @@
+# Bygger Linux-pakkene uten tag og release, til å prøve installeren og appen på
+# Linux før en release. Pakkene ligger som artifacts på kjøringen:
+#   gh run download <id> --repo nicolayro/nerdr
+# og installeres med NERDR_URL=file://<mappe> sh scripts/installer.sh, se
+# scripts/installer.sh.
+name: Linux-bygg
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bygg:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
+      - run: rustup target add ${{ matrix.target }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nerdr-core/ghostty
+          key: ghostty-${{ runner.os }}-${{ runner.arch }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
+      - run: core/scripts/fetch-ghostty.sh
+      - run: cargo build --release --locked --target ${{ matrix.target }} --workspace
+      - run: scripts/pakk-linux.sh ${{ matrix.target }} target/${{ matrix.target }}/release pakke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nerdr-${{ matrix.target }}
+          path: pakke/*
