@@ -22,6 +22,7 @@ const HANGS: u64 = 60;
 
 pub enum Update {
     Ask,
+    Checking,
     Available { release: Release, notes: bool },
     /// Since when, for an installer that hangs shows no other sign.
     Installing(std::time::Instant),
@@ -93,15 +94,7 @@ fn check(cx: &mut Context<TerminalView>) {
         if !matches!(on, Ok(true)) {
             break;
         }
-        let found = if mock() == Mock::No {
-            cx.background_executor().spawn(async { release::latest() }).await.ok()
-        } else {
-            cx.background_executor().timer(Duration::from_secs(3)).await;
-            Some(Release {
-                version: "0.16.0".into(),
-                notes: vec!["Varsel om ny versjon i appen".into(), "Venter vises bare når noe venter".into()],
-            })
-        };
+        let found = fetch(cx).await.ok();
         let alive = this.update(cx, |view, cx| {
             let Some(release) = found else { return };
             let new = release::newer(&release.version, env!("CARGO_PKG_VERSION"));
@@ -116,6 +109,50 @@ fn check(cx: &mut Context<TerminalView>) {
             break;
         }
         cx.background_executor().timer(EVERY).await;
+    })
+    .detach();
+}
+
+async fn fetch(cx: &mut gpui::AsyncApp) -> std::io::Result<Release> {
+    if mock() == Mock::No {
+        return cx.background_executor().spawn(async { release::latest() }).await;
+    }
+    cx.background_executor().timer(Duration::from_secs(3)).await;
+    let mut parts = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    Ok(Release {
+        version: format!("{major}.{}.0", minor + 1),
+        notes: vec!["Varsel om ny versjon i appen".into(), "Venter vises bare når noe venter".into()],
+    })
+}
+
+/// From the menu or the settings, so a skipped version is shown again, and the answer is
+/// shown when there is no new one too.
+pub fn check_now(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    if matches!(view.update, Some(Update::Checking | Update::Installing(_) | Update::SwappingCore | Update::CoreNeeded { .. })) {
+        return;
+    }
+    if mock() == Mock::No && !installed() {
+        done(view, cx, "Bare appen fra installer.sh kan oppdatere seg selv".into());
+        return;
+    }
+    view.update = Some(Update::Checking);
+    cx.spawn(async move |this, cx| {
+        let found = fetch(cx).await;
+        let _ = this.update(cx, |view, cx| {
+            if !matches!(view.update, Some(Update::Checking)) {
+                return;
+            }
+            match found {
+                Ok(release) if release::newer(&release.version, env!("CARGO_PKG_VERSION")) => {
+                    view.announced = Some(release.version.clone());
+                    view.update = Some(Update::Available { release, notes: false });
+                }
+                Ok(_) => done(view, cx, format!("{} er den nyeste versjonen", env!("CARGO_PKG_VERSION"))),
+                Err(_) => view.update = Some(Update::Failed("Fikk ikke svar fra GitHub".into())),
+            }
+            cx.notify();
+        });
     })
     .detach();
 }
@@ -345,6 +382,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
                 })
                 .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx))
         }
+        Update::Checking => working("Ser etter oppdateringer …", &l),
         Update::Installing(since) => {
             let seconds = since.elapsed().as_secs();
             let log = nerdr_client::dirs::data_dir().map(|d| nerdr_client::text::with_tilde(&d.join("oppdater.log"))).unwrap_or_default();
