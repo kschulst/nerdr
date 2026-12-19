@@ -109,7 +109,7 @@ impl Row<'_> {
 }
 
 fn place(project: &str, branch: Option<&str>) -> String {
-    match branch.filter(|b| !matches!(*b, "main" | "master")) {
+    match branch.filter(|b| !matches!(*b, "main" | "master") && *b != project) {
         Some(b) => format!("{project} · {b}"),
         None => project.to_string(),
     }
@@ -311,6 +311,15 @@ fn who(w: Who) -> &'static str {
     }
 }
 
+// Set here and not left to GPUI, whose 1.618 leaves the two lines of a row far apart.
+fn title_line() -> Div {
+    div().h(px(18.0)).line_height(px(18.0))
+}
+
+fn place_line() -> Div {
+    div().h(px(15.0)).line_height(px(15.0))
+}
+
 fn small(l: &Look, text: impl Into<SharedString>) -> Div {
     div().flex_none().text_color(l.dim).text_size(px(11.5)).whitespace_nowrap().child(text.into())
 }
@@ -333,8 +342,11 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
     let l = Look::new(theme);
     let query = s.query().unwrap_or_default();
     let placeholder = if s.in_messages { "Søk i samtaler" } else { "Finn en sesjon" };
-    let field = l.field().child(l.field_text().flex().flex_1().min_w_0().child(s.field.render(&l, placeholder)));
-    let tabs = (!s.in_messages).then(|| popup::tabs(&l, Tab::Sessions, cx));
+    let field = l
+        .field()
+        .when(!s.in_messages, |d| d.pr(px(12.0)))
+        .child(l.field_text().flex().flex_1().min_w_0().child(s.field.render(&l, placeholder)))
+        .when(!s.in_messages, |d| d.child(popup::tabs(&l, Tab::Sessions, cx)));
 
     let found = view.found(query, s.in_messages);
     let rows = rows(view, &found, query);
@@ -343,10 +355,7 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
     let chosen = s.chosen.min(choices.saturating_sub(1));
     let now = Timestamp::now();
     let start = chosen.saturating_sub(ROWS - 1);
-    // Every row has the border the action has, so it is no taller than the others.
-    let shell = || {
-        div().flex().flex_col().gap(px(2.0)).px(px(12.0)).py(px(6.0)).rounded(px(8.0)).border_1().border_color(gpui::transparent_black())
-    };
+    let shell = || div().flex().flex_col().px(px(12.0)).py(px(5.0)).rounded(px(8.0));
     let row = |i: usize| {
         shell()
             .id(("search-row", i))
@@ -369,7 +378,7 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
         list = list.child(
             row(i)
                 .child(
-                    div().flex().items_center().gap(px(10.0)).child(dot(view, window, r, &l)).child(
+                    title_line().flex().items_center().gap(px(10.0)).child(dot(view, window, r, &l)).child(
                         div()
                             .flex_1()
                             .min_w_0()
@@ -384,7 +393,7 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
                 )
                 .child(
                     // In a row, or the text gets no width and is only the ellipsis.
-                    div().flex().pl(px(18.0)).child(
+                    place_line().flex().pl(px(18.0)).child(
                         div()
                             .flex_1()
                             .min_w_0()
@@ -400,21 +409,20 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
     }
 
     let i = rows.len();
+    let mut pinned = None;
     if offer && (start..start + ROWS).contains(&i) {
         shown += 1;
         let label = format!("Søk i samtaler etter «{query}»");
         let found = (label.len() - query.len() - "»".len(), label.len() - "»".len());
         let bold = HighlightStyle { color: Some(l.accent), font_weight: Some(FontWeight::BOLD), ..Default::default() };
-        list = list.child(
-            // A button and not a hit: a frame, and one line in the middle of the height the
-            // other rows have.
+        // Last in the list and not under the hits, or it reads as a second chosen row.
+        pinned = Some(
             row(i)
                 .relative()
-                .border_color(l.line)
                 .cursor_pointer()
                 .text_color(gpui::transparent_black())
-                .child(div().child("·"))
-                .child(small(&l, "·").text_color(gpui::transparent_black()))
+                .child(title_line().child("·"))
+                .child(place_line().child(small(&l, "·").text_color(gpui::transparent_black())))
                 .child(
                     div()
                         .absolute()
@@ -423,7 +431,7 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
                         .flex()
                         .items_center()
                         .gap(px(10.0))
-                        .text_color(l.fg)
+                        .text_color(if i == chosen { l.fg } else { l.dim })
                         .child(svg().path("search.svg").flex_none().size(px(10.0)).text_color(l.dim))
                         .child(
                             div()
@@ -441,8 +449,9 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
     // Rows without text keep the height, so the popup neither jumps nor has a gap at the end.
     let clear = gpui::transparent_black();
     for _ in shown..ROWS {
-        list = list.child(shell().text_color(clear).child(div().child("·")).child(small(&l, "·").pl(px(18.0)).text_color(clear)));
+        list = list.child(shell().text_color(clear).child(title_line().child("·")).child(place_line().child(small(&l, "·").text_color(clear))));
     }
+    list = list.children(pinned);
 
     let status: SharedString = if s.in_messages {
         let reading = if view.reading_messages() { " · leser samtalene …" } else { "" };
@@ -461,6 +470,7 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
             0 if view.reading_summaries() => "leser …".into(),
             0 if offer => "Ingen sesjoner med det navnet".into(),
             0 => "Ingen sesjoner".into(),
+            1 => format!("1 sesjon{reading}").into(),
             n => format!("{n} sesjoner{reading}").into(),
         }
     };
@@ -500,7 +510,7 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
         // Beside the list, so a long message does not make the popup taller.
         .children(preview.map(|p| div().absolute().top_0().bottom_0().left(px(400.0)).right_0().flex().child(p)));
     // Wide only when what was written is searched, so the change of shape says which search it is.
-    let panel = l.panel(theme).when(s.in_messages, |d| d.w(px(1080.0))).children(tabs).child(field).child(body).child(l.meta(status, hints));
+    let panel = l.panel(theme).when(s.in_messages, |d| d.w(px(1080.0))).child(field).child(body).child(l.meta(status, hints));
     popup::overlay(theme, panel, |view| view.search = None, cx)
 }
 

@@ -76,7 +76,11 @@ pub fn render(view: &TerminalView, picker: &Picker, cx: &mut Context<TerminalVie
 
     let (velger, query) = (&picker.search, picker.field.text());
     let placeholder = "Søk etter en mappe";
-    let search = l.field().child(l.field_text().flex().flex_1().min_w_0().child(picker.field.input.render(&l, placeholder)));
+    let search = l
+        .field()
+        .pr(px(12.0))
+        .child(l.field_text().flex().flex_1().min_w_0().child(picker.field.input.render(&l, placeholder)))
+        .child(popup::tabs(&l, popup::Tab::New, cx));
 
     let hits = velger.hits();
     let chosen = picker.field.selected;
@@ -139,7 +143,7 @@ pub fn render(view: &TerminalView, picker: &Picker, cx: &mut Context<TerminalVie
         vec![l.hint(&["↑", "↓"], "Velg", false), l.hint(&["⏎"], "Start", true)]
     };
 
-    let panel = l.panel(theme).child(popup::tabs(&l, popup::Tab::New, cx)).child(search).when(!hits.is_empty(), |d| d.child(list)).child(l.meta(status, hints));
+    let panel = l.panel(theme).child(search).when(!hits.is_empty(), |d| d.child(list)).child(l.meta(status, hints));
     popup::overlay(theme, panel, |view| view.picker = None, cx)
 }
 

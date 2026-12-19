@@ -75,11 +75,11 @@ impl Look {
     }
 
     pub fn field(&self) -> Div {
-        div().flex().items_center().gap(px(10.0)).px(px(16.0)).py(px(14.0))
+        div().flex().items_center().gap(px(10.0)).px(px(16.0)).py(px(11.0))
     }
 
     pub fn field_text(&self) -> Div {
-        div().text_size(px(FIELD_SIZE)).font_weight(FontWeight::LIGHT)
+        div().text_size(px(FIELD_SIZE)).line_height(px(28.0)).font_weight(FontWeight::LIGHT)
     }
 
     pub fn meta(&self, status: impl IntoElement, hints: Vec<AnyElement>) -> Div {
@@ -154,13 +154,11 @@ pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
     };
     div()
         .flex()
+        .flex_none()
         .items_center()
         .gap(px(2.0))
-        .px(px(10.0))
-        .py(px(6.0))
-        .border_b_1()
-        .border_color(l.line)
         .text_size(px(12.0))
+        .font_weight(FontWeight::NORMAL)
         .child(tab(Tab::Sessions, "Sesjoner", shortcuts::label(Command::Sessions)))
         .child(tab(Tab::New, "Ny", shortcuts::label(Command::New)))
 }
