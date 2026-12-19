@@ -141,6 +141,24 @@ impl ClaudeCode {
         })
     }
 
+    /// Every conversation and its file. The agents a Claude started are in a folder
+    /// under the project folder, and are not among them.
+    pub fn transcripts(&self) -> Vec<(ConversationId, PathBuf)> {
+        fs::read_dir(self.projects())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|project| fs::read_dir(project.path()).ok())
+            .flatten()
+            .flatten()
+            .filter_map(|file| {
+                let path = file.path();
+                let id = ConversationId::parse(path.file_name()?.to_str()?.strip_suffix(".jsonl")?)?;
+                Some((id, path))
+            })
+            .collect()
+    }
+
     /// The file of the conversation with `id`, in any project folder.
     pub fn transcript(&self, id: &ConversationId) -> Option<PathBuf> {
         fs::read_dir(self.projects())

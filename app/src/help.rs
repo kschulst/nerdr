@@ -23,10 +23,10 @@ const SECTIONS: [(&str, &[(Keys, &str)]); 5] = [
     (
         "Sesjoner",
         &[
-            (Keys::Of(Command::Sessions), "Søk i sesjonene, med teksten videre til Fortsett og Ny"),
+            (Keys::Of(Command::Sessions), "Finn en sesjon på tittel, prosjekt eller branch, og gå til den eller fortsett den"),
             (Keys::Of(Command::New), "Ny Claude i en mappe"),
             (Keys::Of(Command::Task), "Ny chat med oppgaven du skriver, der Claude finner mappene selv"),
-            (Keys::Of(Command::Resume), "Fortsett en tidligere samtale"),
+            (Keys::Of(Command::Resume), "Søk i det du og Claude skrev i alle samtalene"),
             (Keys::Of(Command::Shell), "Nytt skall ved siden av, i sesjonen du står i"),
             (Keys::Of(Command::Close), "Stopp terminalen med tastene, og skallene med den når det er agenten"),
         ],

@@ -44,7 +44,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 |---|---|
 | Cmd+N | ny Claude i en mappe |
 | Cmd+Shift+N | ny chat med oppgaven du skriver, der Claude finner mappene selv |
-| Cmd+R | fortsett en tidligere samtale |
+| Cmd+R | søk i det du og Claude skrev i alle samtalene, med treffene ved siden av. Cmd+E går tilbake til å finne en sesjon, og teksten følger med |
 | Cmd+T | nytt skall ved siden av det som vises, i sesjonen du står i |
 | Cmd+W | stopp terminalen med tastene, og skallene med den når det er agenten |
 | Cmd+Enter | bare kortet med tastene, eller alle igjen |
@@ -54,7 +54,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | Cmd+S | skjul eller vis lista |
 | Cmd+G | flatt eller lilla og turkis bak vinduet |
 | Cmd+I | vis eller skjul det Claude sa sist, under tittelen på kortet |
-| Cmd+E | søk i sesjonene på tittel, prosjekt og branch, og i det Claude sa sist når Cmd+I viser det. Enter går til treffet. Det er første fane i samme popup som Cmd+R og Cmd+N, og teksten følger med når du bytter |
+| Cmd+E | finn en sesjon på tittel, prosjekt og branch, både de som kjører og de som er lukket. Enter går til den eller fortsetter den. Uten søk står de som kjører først og så de nyeste. Er det ingen treff, søker Enter i samtalene som Cmd+R. Cmd+N i samme popup tar med teksten |
 | Cmd+H J K L / Cmd+piler | kortet til venstre, under, over eller til høyre i vinduet. Fra kortet lengst til venstre går et nytt trykk til venstre inn i lista, når den vises |
 | I lista: Cmd+↑ ↓ eller Cmd+J K | raden over eller under, som vinduet viser med en gang. Du er i lista så lenge Cmd holdes, og slipper du, er tastene i kortet igjen |
 | Cmd+1–9 | kort nummer 1–9 |
@@ -65,7 +65,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | dra | markerer tekst, også forbi kanten, så kortet ruller. Dobbeltklikk tar ordet og trippelklikk linja. Bruker programmet musa, markerer du med Shift |
 | Cmd+C | kopierer det som er markert |
 | Ctrl+Z | stopper programmet i et skall. En Claude får den ikke, fordi Claude Code ellers stopper seg selv og ingen kan vekke den |
-| høyreklikk | meny med kopier, lim inn, lenken under musa, nytt skall og diff, og på et tomt sted i lista ny Claude, ny chat og samtaler. Begge har tastatursnarveier og innstillinger |
+| høyreklikk | meny med kopier, lim inn, lenken under musa, nytt skall og diff, og på et tomt sted i lista ny Claude, ny chat, sesjoner og søk i samtaler. Begge har tastatursnarveier og innstillinger |
 | midtklikk | limer inn det som er markert, på Linux fra PRIMARY, der det du markerer i nerdr også havner |
 | hjul og styreflate | ruller i historikken. På alternativ skjerm (less, vim) blir de piltaster. Bruker programmet musa, går de dit. Det du skriver, tar deg ned igjen |
 
@@ -112,8 +112,11 @@ bundelen.
 - `help.rs`: taster (Cmd+?), som må følge tabellen over.
 - `settings.rs`: innstillinger (Cmd+,) og fila de lagres i.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
-- `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `nerdr_client::search`, det
+- `picker.rs`: popupen for ny Claude i en mappe. Søket er `nerdr_client::search`, det
   samme som i TUI-en og kommandoene.
+- `search.rs`: finn en sesjon (Cmd+E) og søk i samtaler (Cmd+R), i samme popup. Samtalene
+  kommer fra `nerdr_client::history`, som leser dem i en tråd.
+- `text_field.rs`: feltet popupene skriver i, med markøren og tastene for ord og linje.
 - `links.rs`: lenkene på skjermen, både OSC 8 og URL-er i teksten.
 - `menu.rs`: menyen et høyreklikk i terminalen åpner.
 - `keys.rs`: fra GPUI-tastetrykk til `terminal.input`.

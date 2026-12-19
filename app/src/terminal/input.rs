@@ -29,7 +29,7 @@ impl TerminalView {
             return;
         }
         // A comment in the diff takes Enter and Cmd+V itself.
-        if let Some(command) = shortcuts::command(k).filter(|c| !matches!(c, Command::Paste | Command::Zoom)) {
+        if let Some(command) = shortcuts::command(k).filter(|c| !matches!(c, Command::Paste | Command::Zoom) && !self.field_takes(k, *c)) {
             self.run(command, e.is_held, window, cx);
             cx.stop_propagation();
             cx.notify();
@@ -43,13 +43,13 @@ impl TerminalView {
             cx.notify();
             return;
         }
-        if let Some(command) = shortcuts::command(k) {
+        if let Some(command) = shortcuts::command(k).filter(|c| !self.field_takes(k, *c)) {
             self.run(command, e.is_held, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
         }
-        if shortcuts::swallowed(&k.modifiers) {
+        if shortcuts::swallowed(&k.modifiers) && !self.typing() {
             cx.stop_propagation();
             return;
         }
@@ -79,7 +79,7 @@ impl TerminalView {
             return;
         }
         if self.search.is_some() {
-            self.search_key(k, window);
+            self.search_key(k, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -305,9 +305,19 @@ impl TerminalView {
         }
     }
 
+    fn typing(&self) -> bool {
+        self.task.is_some() || self.picker.is_some() || self.search.is_some()
+    }
+
+    /// Cmd+← and Cmd+→ go to the start and end of the line in a field, not to the next card.
+    /// Only the arrows: Alt+H and Alt+L on Linux would be typed.
+    fn field_takes(&self, k: &gpui::Keystroke, command: Command) -> bool {
+        self.typing() && matches!(command, Command::Go(super::Dir::Left | super::Dir::Right)) && matches!(k.key.as_str(), "left" | "right")
+    }
+
     fn run(&mut self, command: Command, held: bool, window: &mut Window, cx: &mut Context<Self>) {
         use crate::popup::Tab;
-        let typing = self.task.is_some() || self.picker.is_some() || self.search.is_some();
+        let typing = self.typing();
         let card = match command {
             Command::Card(i) => Some(i),
             Command::Paste => {
@@ -367,18 +377,16 @@ impl TerminalView {
         let tast = match (k.key.as_str(), ctrl) {
             ("escape", _) | ("c", true) => FieldKey::Close,
             ("enter", _) => FieldKey::Choose,
-            ("r", true) => FieldKey::Toggle,
             ("pageup", _) => FieldKey::Page(-side),
             ("pagedown", _) => FieldKey::Page(side),
             ("up", _) | ("k" | "p", true) => FieldKey::Up,
             ("down", _) | ("j" | "n", true) => FieldKey::Down,
-            ("backspace", _) => FieldKey::Backspace,
-            ("u", true) => FieldKey::Clear,
-            (_, false) if !k.modifiers.platform && !k.modifiers.alt => match &k.key_char {
-                Some(text) => FieldKey::Text(text),
-                None => return,
-            },
-            _ => return,
+            _ => {
+                if p.field.edit(k) {
+                    p.search.set_query(p.field.text());
+                }
+                return;
+            }
         };
         let n = p.search.hit_count();
         match p.field.key(tast, n) {
@@ -387,8 +395,6 @@ impl TerminalView {
                 let i = p.field.selected;
                 self.pick(i, window, cx);
             }
-            Outcome::Toggle => p.toggle_mode(),
-            Outcome::Changed => p.search.set_query(&p.field.text),
             Outcome::Moved => {}
         }
     }

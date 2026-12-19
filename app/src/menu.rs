@@ -27,6 +27,7 @@ enum Item {
     New,
     Task,
     Sessions,
+    Resume,
 }
 
 impl Item {
@@ -42,7 +43,8 @@ impl Item {
             Item::Settings => "Innstillinger …",
             Item::New => "Ny Claude …",
             Item::Task => "Ny chat …",
-            Item::Sessions => "Samtaler …",
+            Item::Sessions => "Sesjoner …",
+            Item::Resume => "Søk i samtaler …",
         }
     }
 
@@ -58,6 +60,7 @@ impl Item {
             Item::New => Command::New,
             Item::Task => Command::Task,
             Item::Sessions => Command::Sessions,
+            Item::Resume => Command::Resume,
         };
         shortcuts::label(command)
     }
@@ -78,7 +81,7 @@ impl Menu {
 
     /// For the room in the list that no card takes.
     pub fn list(at: Point<Pixels>) -> Menu {
-        Menu { at, groups: vec![vec![Item::New, Item::Task, Item::Sessions], vec![Item::Help, Item::Settings]] }
+        Menu { at, groups: vec![vec![Item::New, Item::Task, Item::Sessions, Item::Resume], vec![Item::Help, Item::Settings]] }
     }
 }
 
@@ -97,6 +100,7 @@ impl TerminalView {
             Item::New => self.open_tab(crate::popup::Tab::New, window, cx),
             Item::Task => self.open_task(),
             Item::Sessions => self.open_tab(crate::popup::Tab::Sessions, window, cx),
+            Item::Resume => self.open_tab(crate::popup::Tab::Resume, window, cx),
         }
     }
 }

@@ -20,6 +20,7 @@ mod shortcuts;
 mod task;
 mod shell_env;
 mod terminal;
+mod text_field;
 mod theme;
 mod topbar;
 mod update;

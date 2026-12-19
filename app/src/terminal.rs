@@ -105,6 +105,16 @@ pub struct TerminalView {
     _disk_reader: Option<gpui::Task<()>>,
     pub task: Option<crate::task::Task>,
     pub search: Option<crate::search::AgentSearch>,
+    /// Everything said in the conversations, read again in the background each time the
+    /// search opens.
+    pub history: std::sync::Arc<nerdr_client::history::History>,
+    /// Goes up each time the history is read, so the search knows to search again.
+    pub history_version: u64,
+    _history_reader: Option<gpui::Task<()>>,
+    _summary_reader: Option<gpui::Task<()>>,
+    /// The query, the history it was found in, and what was found.
+    #[allow(clippy::type_complexity)]
+    pub search_cache: std::cell::RefCell<Option<((String, bool, u64), std::rc::Rc<Vec<nerdr_client::history::Found>>)>>,
     pub settings: Option<crate::settings::Panel>,
     pub help: Option<crate::help::Help>,
     pub menu: Option<crate::menu::Menu>,
@@ -223,6 +233,11 @@ impl TerminalView {
             _disk_reader: None,
             task: None,
             search: None,
+            history: Default::default(),
+            history_version: 0,
+            _history_reader: None,
+            _summary_reader: None,
+            search_cache: Default::default(),
             settings: None,
             help: None,
             menu: None,
@@ -297,6 +312,8 @@ impl TerminalView {
             }),
         };
         crate::update::start(&mut view, cx);
+        // So the sessions are in the search when you open it, and do not come in as you read.
+        view.read_summaries(cx);
         if view.restore {
             view.restore_previous(cx);
         }
@@ -369,14 +386,14 @@ impl TerminalView {
 
     /// Reading the folders and conversations takes up to seconds, so the picker opens
     /// at once and gets them as they are read.
-    pub fn open_picker(&mut self, resume: bool, cx: &mut Context<Self>) {
+    pub fn open_picker(&mut self, cx: &mut Context<Self>) {
         let running: HashSet<ConversationId> =
             self.terminals.iter().filter_map(|c| self.roster.registered(&c.id)).map(|r| r.conversation.clone()).collect();
         let roots = match shell_env::var(ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
             Some(value) => Roots::parse(&value, &std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())),
             None => Roots::from_env(),
         };
-        let picker = Picker::new(Search::new(resume, self.claude_code.clone(), running, roots));
+        let picker = Picker::new(Search::new(false, self.claude_code.clone(), running, roots));
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         picker.search.read_in_background(move |found| {
             let _ = tx.unbounded_send(found);
@@ -399,6 +416,100 @@ impl TerminalView {
         self.settings = None;
         self.help = None;
         self.picker = Some(picker);
+    }
+
+    /// The search shows what was read last, and gets the new when it has been read.
+    /// The title, the first and last prompt, the folder and the branch of every
+    /// conversation, which is what finding a session needs. Only what has grown is read
+    /// again.
+    pub fn read_summaries(&mut self, cx: &mut Context<Self>) {
+        if self._summary_reader.is_some() || self._history_reader.is_some() {
+            return;
+        }
+        let (mut history, claude_code) = ((*self.history).clone(), self.claude_code.clone());
+        let (tx, mut read) = futures::channel::mpsc::unbounded();
+        let spawned = std::thread::Builder::new().name("summaries".into()).spawn(move || {
+            lower_priority();
+            history.refresh_summaries(&claude_code, |so_far| {
+                let _ = tx.unbounded_send(so_far.clone());
+            });
+            let _ = tx.unbounded_send(history);
+        });
+        if spawned.is_err() {
+            return;
+        }
+        let mut expected = self.history_version;
+        self._summary_reader = Some(cx.spawn(async move |this, cx| {
+            while let Some(history) = read.next().await {
+                let applied = this.update(cx, |view, cx| {
+                    // The search in what was written has read them too, and more.
+                    if view.history_version != expected {
+                        return false;
+                    }
+                    view.set_history(history);
+                    expected = view.history_version;
+                    cx.notify();
+                    true
+                });
+                if !matches!(applied, Ok(true)) {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |view, cx| {
+                view._summary_reader = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Every transcript, for the search in what was written. What it has read so far is
+    /// shown while it reads, the newest first.
+    pub fn read_history(&mut self, cx: &mut Context<Self>) {
+        if self._history_reader.is_some() {
+            return;
+        }
+        let (mut history, claude_code) = ((*self.history).clone(), self.claude_code.clone());
+        let (tx, mut read) = futures::channel::mpsc::unbounded();
+        // The first time it reads every transcript, so it gets a thread of its own that the
+        // system can give less than the window.
+        let spawned = std::thread::Builder::new().name("history".into()).spawn(move || {
+            lower_priority();
+            history.refresh_with(&claude_code, |so_far| {
+                let _ = tx.unbounded_send(so_far.clone());
+            });
+            let _ = tx.unbounded_send(history);
+        });
+        if spawned.is_err() {
+            return;
+        }
+        self._history_reader = Some(cx.spawn(async move |this, cx| {
+            while let Some(history) = read.next().await {
+                let alive = this.update(cx, |view, cx| {
+                    view.set_history(history);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |view, cx| {
+                view._history_reader = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    fn set_history(&mut self, history: nerdr_client::history::History) {
+        self.history = std::sync::Arc::new(history);
+        self.history_version += 1;
+    }
+
+    pub fn reading_summaries(&self) -> bool {
+        self._summary_reader.is_some()
+    }
+
+    pub fn reading_messages(&self) -> bool {
+        self._history_reader.is_some()
     }
 
     pub fn pick(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -884,6 +995,32 @@ fn neighbour(columns: &[Vec<usize>], focused: usize, dir: Dir) -> Option<usize> 
         }
     }
 }
+
+/// Below the window, but not background, which throttles the disk too and made the read
+/// seven times slower.
+#[cfg(target_os = "macos")]
+fn lower_priority() {
+    const QOS_CLASS_UTILITY: u32 = 0x11;
+    unsafe extern "C" {
+        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    // SAFETY: Only changes the priority of the thread that calls it.
+    unsafe {
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    }
+}
+
+/// On Linux each thread has its own nice value.
+#[cfg(target_os = "linux")]
+fn lower_priority() {
+    // SAFETY: With 0 it only changes the thread that calls it.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn lower_priority() {}
 
 #[cfg(test)]
 mod tests {

@@ -7,6 +7,7 @@ pub mod claude_code;
 pub mod cleanup;
 pub mod dirs;
 pub mod event;
+pub mod history;
 pub mod id;
 pub mod launch;
 pub mod link;

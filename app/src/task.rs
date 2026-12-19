@@ -8,15 +8,16 @@ use nerdr_client::launch::{self, ChatFolderError, Launch};
 
 use crate::popup::{self, FIELD_SIZE, Look};
 use crate::terminal::TerminalView;
+use crate::text_field::TextField;
 
 const PLACEHOLDER: &str = "Chat";
-/// A glyph at the end of the text instead of an element beside it, so it follows the
-/// text when a long line wraps.
+/// A glyph in the text instead of an element beside it, so it follows the text when a long
+/// line wraps.
 const CURSOR: &str = "▏";
 
 #[derive(Default)]
 pub struct Task {
-    pub text: String,
+    pub field: TextField,
 }
 
 pub enum Step {
@@ -28,40 +29,22 @@ pub enum Step {
 
 impl Task {
     pub fn key(&mut self, k: &Keystroke) -> Step {
-        let ctrl = k.modifiers.control;
-        match (k.key.as_str(), ctrl) {
+        match (k.key.as_str(), k.modifiers.control) {
             ("escape", _) | ("c", true) => Step::Close,
             ("enter", _) if k.modifiers.shift => {
-                self.text.push('\n');
+                self.field.insert("\n");
                 Step::Typed
             }
-            ("enter", _) => Step::Start(self.text.trim().to_string()),
-            ("backspace", _) if k.modifiers.alt => {
-                let kept = self.text.trim_end().rfind(char::is_whitespace).map_or(0, |i| i + 1);
-                self.text.truncate(kept);
-                Step::Typed
-            }
-            ("backspace", _) => {
-                self.text.pop();
-                Step::Typed
-            }
-            ("u", true) => {
-                self.text.clear();
-                Step::Typed
-            }
-            (_, false) if !k.modifiers.platform => match &k.key_char {
-                Some(c) => {
-                    self.text.extend(c.chars().filter(|c| !c.is_control()));
-                    Step::Typed
-                }
+            ("enter", _) => Step::Start(self.field.text().trim().to_string()),
+            _ => match self.field.key(k) {
+                Some(_) => Step::Typed,
                 None => Step::Unused,
             },
-            _ => Step::Unused,
         }
     }
 
     pub fn paste(&mut self, text: &str) {
-        self.text.push_str(&text.replace("\r\n", "\n"));
+        self.field.insert(&text.replace("\r\n", "\n"));
     }
 }
 
@@ -103,22 +86,27 @@ impl TerminalView {
     }
 }
 
-/// The text with a cursor after it, or the placeholder. Each line wraps at the edge of
-/// the field.
+/// The text with the cursor in it, or the placeholder. Each line wraps at the edge of the
+/// field.
 fn text(task: &Task, l: &Look) -> Div {
-    if task.text.is_empty() {
+    if task.field.is_empty() {
         return div().flex().items_center().gap(px(1.0)).child(l.cursor()).child(l.placeholder(PLACEHOLDER));
     }
     let height = px(FIELD_SIZE + 8.0);
-    let lines: Vec<&str> = task.text.split('\n').collect();
-    let last = lines.len() - 1;
-    div().flex().flex_col().w_full().line_height(height).children(lines.into_iter().enumerate().map(|(i, line)| {
-        let text = if i == last {
-            let shown = format!("{line}{CURSOR}");
-            let cursor = HighlightStyle { color: Some(l.accent), ..Default::default() };
-            StyledText::new(SharedString::from(shown)).with_highlights([(line.len()..line.len() + CURSOR.len(), cursor)])
+    let (before, after) = task.field.split();
+    let shown = format!("{before}{CURSOR}{after}");
+    let cursor_at = before.len();
+    let cursor = HighlightStyle { color: Some(l.accent), ..Default::default() };
+    let mut start = 0;
+    div().flex().flex_col().w_full().line_height(height).children(shown.split('\n').map(|line| {
+        let range = start..start + line.len();
+        start = range.end + 1;
+        let text = StyledText::new(SharedString::from(line.to_string()));
+        let text = if range.contains(&cursor_at) {
+            let at = cursor_at - range.start;
+            text.with_highlights([(at..at + CURSOR.len(), cursor)])
         } else {
-            StyledText::new(SharedString::from(line.to_string()))
+            text
         };
         // In a row of its own, or GPUI measures the text before it has the width to wrap in.
         div().flex().min_h(height).child(div().flex_1().min_w_0().child(text))
@@ -129,7 +117,7 @@ pub fn render_popup(view: &TerminalView, task: &Task, cx: &mut Context<TerminalV
     let theme = view.theme;
     let l = Look::new(theme);
     let mut hints = Vec::new();
-    if !task.text.is_empty() {
+    if !task.field.is_empty() {
         hints.push(l.hint(&["⇧", "⏎"], "Ny linje", false));
     }
     hints.push(l.hint(&["⏎"], "Start", true));
@@ -153,7 +141,7 @@ mod tests {
         let mut t = Task::default();
         t.paste("fiks\r\ntestene ");
         assert!(matches!(t.key(&key("shift-enter")), Step::Typed));
-        assert_eq!(t.text, "fiks\ntestene \n");
+        assert_eq!(t.field.text(), "fiks\ntestene \n");
         assert!(matches!(t.key(&key("enter")), Step::Start(s) if s == "fiks\ntestene"));
     }
 
@@ -162,6 +150,6 @@ mod tests {
         let mut t = Task::default();
         t.paste("rydd i lista ");
         t.key(&key("alt-backspace"));
-        assert_eq!(t.text, "rydd i ");
+        assert_eq!(t.field.text(), "rydd i ");
     }
 }

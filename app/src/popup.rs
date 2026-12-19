@@ -20,7 +20,6 @@ pub struct Look {
     pub line: Hsla,
     pub selected: Hsla,
     pub accent: Hsla,
-    pub surround: Hsla,
     key_bg: Hsla,
 }
 
@@ -34,7 +33,6 @@ impl Look {
             line: hsla(theme.ink(theme.raised, 0.12)),
             selected: hsla(theme.ink(theme.raised, 0.14)),
             accent: hsla(theme.accent),
-            surround: hsla(theme.surround),
             key_bg: hsla(theme.ink(theme.raised, 0.04)),
         }
     }
@@ -105,6 +103,9 @@ impl Look {
             .flex()
             .flex_col()
             .w(px(WIDTH))
+            // With a big zoom the panel would be bigger than the window.
+            .max_w_full()
+            .max_h_full()
             .overflow_hidden()
             .rounded(px(14.0))
             .bg(hsla(theme.raised))
@@ -127,13 +128,15 @@ pub enum Tab {
     New,
 }
 
+/// Over the field, so the field has its width and you see where you are before you type.
+/// The search in what was written is wide and has none, since a tab is the same window.
 pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
     let tab = |tab: Tab, label: &'static str, shortcut: &'static str| {
         div()
             .flex()
             .gap(px(5.0))
-            .px(px(9.0))
-            .py(px(3.0))
+            .px(px(10.0))
+            .py(px(4.0))
             .rounded(px(6.0))
             .when(tab == on, |d| d.bg(l.selected).text_color(l.fg))
             .when(tab != on, |d| {
@@ -151,16 +154,14 @@ pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
     };
     div()
         .flex()
-        .flex_none()
+        .items_center()
         .gap(px(2.0))
-        .p(px(2.0))
-        .rounded(px(8.0))
-        .border_1()
+        .px(px(10.0))
+        .py(px(6.0))
+        .border_b_1()
         .border_color(l.line)
-        .bg(l.surround)
-        .text_size(px(11.5))
+        .text_size(px(12.0))
         .child(tab(Tab::Sessions, "Sesjoner", shortcuts::label(Command::Sessions)))
-        .child(tab(Tab::Resume, "Fortsett", shortcuts::label(Command::Resume)))
         .child(tab(Tab::New, "Ny", shortcuts::label(Command::New)))
 }
 
@@ -174,6 +175,8 @@ pub fn overlay(theme: &Theme, panel: Div, close: fn(&mut TerminalView), cx: &mut
         .justify_center()
         .items_start()
         .pt(px(110.0))
+        .px(px(24.0))
+        .pb(px(24.0))
         .bg(Hsla { a: 0.45, ..hsla(theme.surround) })
         .on_mouse_down(
             MouseButton::Left,

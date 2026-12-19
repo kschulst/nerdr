@@ -497,43 +497,29 @@ pub fn dot(view: &TerminalView, scale: f32, c: &Card) -> AnyElement {
     status_dot(c, &Look::new(view, scale))
 }
 
-pub struct Hit<'a> {
-    pub card: &'a Card,
-    /// The chars in the title the search found.
-    pub title: Vec<usize>,
-}
-
 /// Each word is in the title, project or branch, as the picker finds folders, or else word for
 /// word in what the Claude said last, since a long text has the letters of almost any word.
 /// Equally good ones keep the order of the list.
-pub fn hits<'a>(cards: &'a [Card], query: &str) -> Vec<Hit<'a>> {
-    let score = |c: &'a Card| -> Option<(i32, Hit<'a>)> {
+pub fn hits<'a>(cards: &'a [Card], query: &str) -> Vec<&'a Card> {
+    let score = |c: &'a Card| -> Option<(i32, &'a Card)> {
         let mut sum = 0;
-        let mut title = Vec::new();
         for word in query.split_whitespace() {
-            let in_title = nerdr_client::search::score(word, &c.title);
-            let elsewhere = [c.project.as_str(), c.branch.as_deref().unwrap_or_default()]
+            let best = [c.title.as_str(), c.project.as_str(), c.branch.as_deref().unwrap_or_default()]
                 .iter()
                 .filter_map(|f| nerdr_client::search::score(word, f).map(|(p, _)| p))
                 .max();
             let said = c.said.as_ref().is_some_and(|s| s.to_lowercase().contains(&word.to_lowercase()));
-            match (in_title, elsewhere) {
-                (Some((p, chars)), e) if e.is_none_or(|e| p >= e) => {
-                    sum += p;
-                    title.extend(chars);
-                }
-                (_, Some(e)) => sum += e,
-                _ if said => {}
-                _ => return None,
+            match best {
+                Some(p) => sum += p,
+                None if said => {}
+                None => return None,
             }
         }
-        title.sort_unstable();
-        title.dedup();
-        Some((sum, Hit { card: c, title }))
+        Some((sum, c))
     };
-    let mut scored: Vec<(i32, Hit)> = cards.iter().filter_map(score).collect();
+    let mut scored: Vec<(i32, &Card)> = cards.iter().filter_map(score).collect();
     scored.sort_by_key(|(p, _)| std::cmp::Reverse(*p));
-    scored.into_iter().map(|(_, h)| h).collect()
+    scored.into_iter().map(|(_, c)| c).collect()
 }
 
 /// A divider that folds the rows under it, lit with them while the mouse is on it so it
@@ -912,13 +898,12 @@ mod tests {
             (c.title, c.project, c.said) = (title.into(), project.into(), said.map(String::from));
             c.branch = None;
         }
-        let name = |q: &str| hits(&cards, q).iter().map(|h| h.card.title.clone()).collect::<Vec<_>>();
+        let name = |q: &str| hits(&cards, q).iter().map(|c| c.title.clone()).collect::<Vec<_>>();
         assert_eq!(name("nerdr søk"), ["Søk i sesjoner"]);
         assert_eq!(name("testene").len(), 2);
         assert_eq!(name("grønne"), ["Rydd i lista"]);
         assert_eq!(name("bmc"), ["Rydd i lista"]);
         assert_eq!(name("").len(), 3);
         assert!(name("zzz").is_empty());
-        assert_eq!(hits(&cards, "nerdr søk")[0].title, [0, 1, 2]);
     }
 }

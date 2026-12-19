@@ -594,7 +594,7 @@ impl TerminalView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                            view.open_picker(false, cx);
+                            view.open_picker(cx);
                             cx.stop_propagation();
                             cx.notify();
                         }),

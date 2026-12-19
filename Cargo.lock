@@ -3636,6 +3636,7 @@ dependencies = [
 name = "nerdr-client"
 version = "0.18.3"
 dependencies = [
+ "memchr",
  "nerdr-core-protocol",
  "serde",
  "serde_json",

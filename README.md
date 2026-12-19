@@ -52,7 +52,8 @@ nytt skall, `Ctrl+Shift+Q` for avslutt og `Ctrl` for innstillinger og skrift.
 | --- | --- |
 | `Cmd+N` | ny Claude i en mappe |
 | `Cmd+Shift+N` | ny Claude med oppgaven først |
-| `Cmd+R` | fortsett en tidligere samtale |
+| `Cmd+E` | finn en sesjon, som kjører eller er lukket |
+| `Cmd+R` | søk i alt du og Claude skrev |
 | `Cmd+T` | nytt skall i mappa du står i |
 | `Cmd+1`–`9` | kort nummer 1–9 |
 | `Cmd+H` `J` `K` `L` eller `Cmd+piler` | terminalen ved siden av. Lengst til venstre går du inn i lista, der `↑` `↓` går mellom agentene så lenge du holder `Cmd` |

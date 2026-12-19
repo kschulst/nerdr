@@ -99,7 +99,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, window, cx| {
             match &view.picker {
-                Some(p) if !p.search.conversations_mode => view.picker = None,
+                Some(_) => view.picker = None,
                 _ => view.open_tab(Tab::New, window, cx),
             }
             cx.stop_propagation();
