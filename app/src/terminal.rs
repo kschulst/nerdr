@@ -107,6 +107,7 @@ pub struct TerminalView {
     pub search: Option<crate::search::AgentSearch>,
     pub settings: Option<crate::settings::Panel>,
     pub help: Option<crate::help::Help>,
+    pub menu: Option<crate::menu::Menu>,
     /// The monospaced fonts for the settings, empty while they are read.
     pub fonts: Option<Vec<SharedString>>,
     /// What the settings have saved, so a font from `NERDR_FONT` is not written to the file.
@@ -224,6 +225,7 @@ impl TerminalView {
             search: None,
             settings: None,
             help: None,
+            menu: None,
             fonts: None,
             chosen_font: saved.get("font").map(str::to_string),
             chosen_size: saved.get("font_size").and_then(|s| s.parse().ok()),
@@ -433,7 +435,7 @@ impl TerminalView {
         f32::from(self.metrics.size) / self.base_size
     }
 
-    fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
+    pub(crate) fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
         self.panes.iter().enumerate().find_map(|(i, pane)| {
             let (col, row) = pane.cell_under(&self.metrics, p)?;
             let link = match pane.scroll {

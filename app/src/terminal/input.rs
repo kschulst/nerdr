@@ -38,6 +38,11 @@ impl TerminalView {
 
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if self.menu.take().is_some() && k.key == "escape" {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if let Some(command) = shortcuts::command(k) {
             self.run(command, e.is_held, window, cx);
             cx.stop_propagation();
@@ -117,7 +122,7 @@ impl TerminalView {
         true
     }
 
-    pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|c: ClipboardItem| c.text()) else { return };
         self.paste_text(text);
     }
@@ -157,6 +162,15 @@ impl TerminalView {
         self.follow();
         // A file name can hold a line break, and the core should refuse it rather than send Enter.
         self.send(vec![InputEvent::Paste { text: dropped_paths(paths.paths()), allow_unsafe: false }]);
+    }
+
+    pub(super) fn right_click(&mut self, i: usize, at: Point<Pixels>, window: &mut Window) {
+        self.focus.focus(window);
+        self.leave_list();
+        self.focus_pane(i, window);
+        let selected = self.panes.get(i).is_some_and(|p| p.selected_text().is_some());
+        let link = self.link_at(at).map(|(_, l)| l.url);
+        self.menu = Some(crate::menu::Menu::new(at, selected, link));
     }
 
     /// To the program when it tracks the mouse, unless Shift is held.
@@ -221,7 +235,7 @@ impl TerminalView {
         let _ = cx;
     }
 
-    fn copy(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn copy(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.pane().and_then(|p| p.selected_text()) {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }

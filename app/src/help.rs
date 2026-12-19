@@ -52,6 +52,7 @@ const SECTIONS: [(&str, &[(Keys, &str)]); 5] = [
             (Keys::Plain(&["dra"]), "Markerer tekst. Dobbeltklikk tar ordet og trippelklikk linja. Med ⇧ også når programmet bruker musa"),
             (Keys::Of(Command::Copy), "Kopierer det som er markert"),
             (Keys::Plain(&["Ctrl", "Z"]), "Stopper programmet i et skall. En Claude får den ikke"),
+            (Keys::Plain(&["høyreklikk"]), "Kopier, lim inn og lenken under musa"),
             (Keys::Plain(&["midtklikk"]), "Limer inn det som er markert, på Linux også fra andre programmer"),
             (Keys::Plain(&["hjul"]), "Ruller i historikken. Det du skriver, tar deg ned igjen"),
         ],

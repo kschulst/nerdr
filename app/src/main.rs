@@ -9,6 +9,7 @@ mod grid;
 mod help;
 mod keys;
 mod links;
+mod menu;
 mod picker;
 mod popup;
 mod release;

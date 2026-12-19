@@ -65,6 +65,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | dra | markerer tekst, også forbi kanten, så kortet ruller. Dobbeltklikk tar ordet og trippelklikk linja. Bruker programmet musa, markerer du med Shift |
 | Cmd+C | kopierer det som er markert |
 | Ctrl+Z | stopper programmet i et skall. En Claude får den ikke, fordi Claude Code ellers stopper seg selv og ingen kan vekke den |
+| høyreklikk | meny med kopier, lim inn og lenken under musa |
 | midtklikk | limer inn det som er markert, på Linux fra PRIMARY, der det du markerer i nerdr også havner |
 | hjul og styreflate | ruller i historikken. På alternativ skjerm (less, vim) blir de piltaster. Bruker programmet musa, går de dit. Det du skriver, tar deg ned igjen |
 
@@ -114,5 +115,6 @@ bundelen.
 - `picker.rs`: popupen for ny Claude og tidligere samtaler. Søket er `nerdr_client::search`, det
   samme som i TUI-en og kommandoene.
 - `links.rs`: lenkene på skjermen, både OSC 8 og URL-er i teksten.
+- `menu.rs`: menyen et høyreklikk i terminalen åpner.
 - `keys.rs`: fra GPUI-tastetrykk til `terminal.input`.
 - `theme.rs`: fargene og oppslag av SGR-stiler.

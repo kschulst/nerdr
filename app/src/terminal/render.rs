@@ -186,6 +186,7 @@ impl Render for TerminalView {
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
             .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
             .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
+            .children(self.menu.as_ref().map(|m| crate::menu::render(self, m, cx)))
             .child(file_drag_ended());
         frame::render(root, hsla(self.theme.ink(self.panel(), 0.15)), window)
     }
@@ -298,7 +299,12 @@ impl TerminalView {
                 }
                 cx.notify();
             }))
-            // Not to the program even when it tracks the mouse, as Claude Code does nothing with it.
+            // Right and middle not to the program even when it tracks the mouse, as Claude Code
+            // does nothing with them.
+            .on_mouse_down(MouseButton::Right, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
+                v.right_click(i, e.position, w);
+                cx.notify();
+            }))
             .on_mouse_down(MouseButton::Middle, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
                 v.middle_click(i, w, cx);
                 cx.notify();
