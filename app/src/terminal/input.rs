@@ -116,9 +116,31 @@ impl TerminalView {
 
     pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|c: ClipboardItem| c.text()) else { return };
+        self.paste_text(text);
+    }
+
+    fn paste_text(&mut self, text: String) {
         self.follow();
         // The user asked for this paste, as in any terminal.
         self.send(vec![InputEvent::Paste { text, allow_unsafe: true }]);
+    }
+
+    /// The selection, as in other terminals on Linux. macOS has no selection clipboard, so
+    /// there it is what is selected in nerdr.
+    pub(super) fn middle_click(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window);
+        self.leave_list();
+        self.focus_pane(i, window);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let text = cx.read_from_primary().and_then(|c| c.text());
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let text = {
+            let _ = cx;
+            self.panes.iter().find_map(|p| p.selected_text())
+        };
+        if let Some(text) = text.filter(|t| !t.is_empty()) {
+            self.paste_text(text);
+        }
     }
 
     /// As in Ghostty and iTerm, so Claude Code makes a picture into `[Image #1]`.
@@ -182,12 +204,18 @@ impl TerminalView {
         self.fetch_history(i);
     }
 
-    pub(super) fn end_selection(&mut self, i: usize) {
+    pub(super) fn end_selection(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(i) else { return };
         pane.selecting = false;
         if pane.selection.as_ref().is_some_and(Selection::is_empty) {
             pane.selection = None;
         }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        if let Some(text) = pane.selected_text() {
+            cx.write_to_primary(ClipboardItem::new_string(text));
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _ = cx;
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {

@@ -140,7 +140,7 @@ impl Render for TerminalView {
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
                     match e.pressed_button {
                         Some(MouseButton::Left) => v.drag_selection(i, e.position),
-                        _ => v.end_selection(i),
+                        _ => v.end_selection(i, cx),
                     }
                     cx.notify();
                     return;
@@ -162,7 +162,7 @@ impl Render for TerminalView {
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _: &MouseUpEvent, _, cx| {
                 v.moving_window = false;
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
-                    v.end_selection(i);
+                    v.end_selection(i, cx);
                     cx.notify();
                 }
                 let was = v.dragging.take().is_some();
@@ -287,6 +287,11 @@ impl TerminalView {
                 } else {
                     v.select(i, e.position, e.click_count);
                 }
+                cx.notify();
+            }))
+            // Not to the program even when it tracks the mouse, as Claude Code does nothing with it.
+            .on_mouse_down(MouseButton::Middle, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                v.middle_click(i, w, cx);
                 cx.notify();
             }))
             // The selection is dragged and let go in the whole window, so it is in `render`.

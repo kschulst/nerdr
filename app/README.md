@@ -64,6 +64,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 | dra | markerer tekst, også forbi kanten, så kortet ruller. Dobbeltklikk tar ordet og trippelklikk linja. Bruker programmet musa, markerer du med Shift |
 | Cmd+C | kopierer det som er markert |
+| midtklikk | limer inn det som er markert, på Linux fra PRIMARY, der det du markerer i nerdr også havner |
 | hjul og styreflate | ruller i historikken. På alternativ skjerm (less, vim) blir de piltaster. Bruker programmet musa, går de dit. Det du skriver, tar deg ned igjen |
 
 Terminalene i en sesjon hører sammen, også en Claude du starter i et av skallene, som får sitt eget kort i lista. Skallene står under agenten når du er i den. Alle terminalene i sesjonen står på skjermen, hver i sitt kort, og et klikk på en rad gir den tastene. Radene som vises, er markert, og den som har tastene, sterkest. Et klikk i et kort gir det tastene. Drar du i tittelen, følger kortet musa, og slipper du det ved kanten av et annet kort, havner det ved siden av, og i midten over eller under det. Med to kolonner endres bredden ved å dra i mellomrommet mellom dem. Står musa over et kort, kommer knappene øverst til høyre: `+` lager en ny terminal ved siden av, firkanten gir kortet hele vinduet, og `×` stopper terminalen, som Cmd+W. Agenten har ingen `×`. Knappen ved siden av lista, eller Cmd+Enter, viser bare kortet med tastene, eller alle igjen. Med bare ett vist gir et klikk på en annen rad den plassen.
