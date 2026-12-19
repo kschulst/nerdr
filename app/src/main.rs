@@ -79,7 +79,7 @@ fn main() {
             eprintln!("nerdr-app: could not load {FONT}: {e}");
         }
         let saved = settings::Saved::load();
-        diff::setup(saved.font_size(), theme::named(saved.get("theme")), cx);
+        diff::setup(saved.font_size(), theme::named(saved.get("theme"), cx.window_appearance()), cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         // Without a Dock to open the next window, a process with none left is lost.
         #[cfg(not(target_os = "macos"))]

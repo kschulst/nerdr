@@ -1,4 +1,4 @@
-use gpui::{Hsla, Rgba};
+use gpui::{Hsla, Rgba, WindowAppearance};
 use nerdr_core_protocol::display::{Colors, Rgb};
 use nerdr_core_protocol::screen::{Color, ColorOverrides, Style};
 
@@ -109,8 +109,21 @@ pub static LIGHT: Theme = Theme {
 
 pub static THEMES: [&Theme; 2] = [&NERDR, &LIGHT];
 
-pub fn named(name: Option<&str>) -> &'static Theme {
-    THEMES.into_iter().find(|t| Some(t.name) == name).unwrap_or(&NERDR)
+/// What the settings file says when the theme follows the system.
+pub const SYSTEM: &str = "system";
+
+pub fn named(name: Option<&str>, appearance: WindowAppearance) -> &'static Theme {
+    match name {
+        Some(SYSTEM) => of_system(appearance),
+        _ => THEMES.into_iter().find(|t| Some(t.name) == name).unwrap_or(&NERDR),
+    }
+}
+
+pub fn of_system(appearance: WindowAppearance) -> &'static Theme {
+    match appearance {
+        WindowAppearance::Light | WindowAppearance::VibrantLight => &LIGHT,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark => &NERDR,
+    }
 }
 
 /// Colors 16–255 are the xterm cube and gray ramp, so programs that pick them get what

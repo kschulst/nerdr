@@ -196,9 +196,14 @@ impl TerminalView {
             }
             Row::Theme => {
                 let themes = crate::theme::THEMES;
-                let now = themes.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0);
-                let next = themes[(now as i32 + step).rem_euclid(themes.len() as i32) as usize];
-                self.set_theme(next, window, cx);
+                let now = match self.follows_system {
+                    true => themes.len(),
+                    false => themes.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0),
+                };
+                let next = (now as i32 + step).rem_euclid(themes.len() as i32 + 1) as usize;
+                self.follows_system = next == themes.len();
+                let theme = themes.get(next).copied().unwrap_or_else(|| crate::theme::of_system(window.appearance()));
+                self.set_theme(theme, window, cx);
                 self.save_settings();
             }
             Row::Color => self.toggle_color(),
@@ -219,6 +224,7 @@ impl TerminalView {
         match row {
             Row::Font => self.metrics.regular.family.clone(),
             Row::Size => format!("{}", self.base_size).into(),
+            Row::Theme if self.follows_system => SharedString::from("System"),
             Row::Theme => SharedString::from(self.theme.label),
             Row::Color => on(self.color),
             Row::Replies => on(self.replies_shown),

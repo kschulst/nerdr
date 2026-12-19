@@ -66,6 +66,7 @@ pub struct TerminalView {
     pub(crate) focus: FocusHandle,
     pub metrics: Metrics,
     pub theme: &'static Theme,
+    pub follows_system: bool,
     /// The terminals shown side by side, which are the rows marked in the list.
     panes: Vec<Pane>,
     focused: usize,
@@ -185,7 +186,7 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TerminalView {
-        let theme = crate::theme::named(saved.get("theme"));
+        let theme = crate::theme::named(saved.get("theme"), window.appearance());
         core.call::<DisplaySet>(display(theme, &metrics, window), None);
         core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
 
@@ -194,6 +195,7 @@ impl TerminalView {
             focus: cx.focus_handle(),
             metrics,
             theme,
+            follows_system: saved.get("theme") == Some(crate::theme::SYSTEM),
             panes: Vec::new(),
             focused: 0,
             split: 0.5,
@@ -300,6 +302,13 @@ impl TerminalView {
             Target::Existing(id) => view.show(vec![id.clone()], &id, window),
             Target::New => view.choosing = true,
         }
+        cx.observe_window_appearance(window, |view, window, cx| {
+            if view.follows_system {
+                view.set_theme(crate::theme::of_system(window.appearance()), window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |view, window, cx| {
             view.active = window.is_window_active();
             // Cmd let go in another app never reaches us.
@@ -660,7 +669,8 @@ impl TerminalView {
         let batches = if self.batches { "on" } else { "off" };
         let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
         folded.sort();
-        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\nsaid={said}\nbatches={batches}\nfolded={}\n", self.theme.name, folded.join(","));
+        let theme = if self.follows_system { crate::theme::SYSTEM } else { self.theme.name };
+        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\nsaid={said}\nbatches={batches}\nfolded={}\n", theme, folded.join(","));
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
