@@ -532,6 +532,11 @@ impl TerminalView {
         self.terminals.iter().find(|c| c.has(id.as_str()))
     }
 
+    /// A shell in a Claude's session also has its card, so `card_of` cannot tell.
+    pub(super) fn focused_is_claude(&self) -> bool {
+        self.pane().is_some_and(|p| self.terminals.iter().any(|c| c.id == p.id && c.badge.is_some()))
+    }
+
     /// The card whose session you are in.
     pub fn here(&self) -> Option<&Card> {
         self.card_of(self.current()?)
@@ -707,6 +712,9 @@ impl TerminalView {
                 self.diffs.remove(&id);
             }
             self.focus.focus(window);
+            return;
+        }
+        if !self.focused_is_claude() {
             return;
         }
         let Some(source) = self.card_of(&id).map(agents::diff_source) else { return };

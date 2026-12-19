@@ -159,10 +159,6 @@ impl TerminalView {
         self.send(vec![InputEvent::Paste { text: dropped_paths(paths.paths()), allow_unsafe: false }]);
     }
 
-    fn focused_is_claude(&self) -> bool {
-        self.pane().is_some_and(|p| self.terminals.iter().any(|c| c.id == p.id && c.badge.is_some()))
-    }
-
     /// To the program when it tracks the mouse, unless Shift is held.
     pub(super) fn to_program(&self, i: usize, mods: &gpui::Modifiers) -> bool {
         self.panes.get(i).is_some_and(|p| p.screen.modes.mouse) && !mods.shift

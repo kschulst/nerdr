@@ -59,7 +59,7 @@ const SECTIONS: [(&str, &[(Keys, &str)]); 5] = [
     (
         "Diff",
         &[
-            (Keys::Of(Command::Diff), "Diffen til mappa i stedet for terminalen, eller tilbake"),
+            (Keys::Of(Command::Diff), "Diffen til mappa i stedet for Claude-en, eller tilbake"),
             (Keys::Plain(&["c"]), "Kommentar på linja, som Claude-en får når du trykker Enter. Dobbeltklikk gjør det samme"),
             (Keys::Source, "Neovim på linja, i et kort ved siden av. F4 gjør det samme"),
             (Keys::Plain(&["?"]), "Taster i diffen"),

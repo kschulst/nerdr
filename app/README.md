@@ -48,7 +48,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | Cmd+T | nytt skall ved siden av det som vises, i sesjonen du står i |
 | Cmd+W | stopp terminalen med tastene, og skallene med den når det er agenten |
 | Cmd+Enter | bare kortet med tastene, eller alle igjen |
-| Cmd+D | diffen til mappa, eller det `nerdr diff` sist ba om, fra jetdiff, i stedet for terminalen i kortet, eller tilbake |
+| Cmd+D | diffen til mappa, eller det `nerdr diff` sist ba om, fra jetdiff, i stedet for Claude-en i kortet, eller tilbake. I et skall gjør den ingenting |
 | c eller dobbeltklikk | i diffen: kommentar på linja, som Claude-en får når du trykker Enter |
 | Cmd+↓ eller F4 | i diffen: Neovim på linja, i et kort ved siden av. Når du går ut, er du tilbake i diffen |
 | Cmd+S | skjul eller vis lista |
