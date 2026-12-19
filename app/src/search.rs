@@ -406,16 +406,25 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
         let found = (label.len() - query.len() - "»".len(), label.len() - "»".len());
         let bold = HighlightStyle { color: Some(l.accent), font_weight: Some(FontWeight::BOLD), ..Default::default() };
         list = list.child(
-            // A button and not a hit: a frame, the icon of the search and the word in the accent.
+            // A button and not a hit: a frame, and one line in the middle of the height the
+            // other rows have.
             row(i)
+                .relative()
                 .border_color(l.line)
                 .cursor_pointer()
+                .text_color(gpui::transparent_black())
+                .child(div().child("·"))
+                .child(small(&l, "·").text_color(gpui::transparent_black()))
                 .child(
                     div()
+                        .absolute()
+                        .inset_0()
+                        .px(px(12.0))
                         .flex()
                         .items_center()
                         .gap(px(10.0))
-                        .child(svg().path("search.svg").flex_none().size(px(10.0)).text_color(l.accent))
+                        .text_color(l.fg)
+                        .child(svg().path("search.svg").flex_none().size(px(10.0)).text_color(l.dim))
                         .child(
                             div()
                                 .flex_1()
@@ -426,8 +435,7 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
                                 .child(StyledText::new(SharedString::from(label)).with_highlights([(found.0..found.1, bold)])),
                         )
                         .child(div().flex().flex_none().gap(px(3.0)).children(shortcuts::keys(Command::Resume).iter().map(|k| l.key(k)))),
-                )
-                .child(small(&l, "i alt du og Claude skrev").pl(px(18.0))),
+                ),
         );
     }
     // Rows without text keep the height, so the popup neither jumps nor has a gap at the end.
