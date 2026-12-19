@@ -4,7 +4,7 @@ GUI-klienten til nerdr-core, skrevet med GPUI. Til venstre er terminalene i kjer
 og klikker du én, vises den til høyre og får tastene.
 
 ```
-scripts/app.sh          # nytt skall i mappa du står i
+scripts/app.sh          # appen, med det som kjører i kjernen
 scripts/app.sh t3       # koble til en terminal som finnes
 ```
 

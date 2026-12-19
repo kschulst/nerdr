@@ -64,8 +64,8 @@ impl TerminalView {
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
                         } else if self.choosing && !self.restoring {
-                            let new = std::mem::take(&mut self.choosing);
-                            self.pick_first(new, window, cx);
+                            self.choosing = false;
+                            self.pick_first(window);
                         }
                     }
                     (Some(Pending::Scrollback(id)), reply) => {
@@ -120,7 +120,7 @@ impl TerminalView {
         let pick = self.pane_event(event, window, cx);
         if pick {
             self.rebuild_cards(window, cx);
-            self.pick_first(false, window, cx);
+            self.pick_first(window);
         } else if change != Change::Nothing {
             // Built once after the batch, since a flood of events would repeat the reads.
             self.cards_stale = true;
@@ -208,15 +208,11 @@ impl TerminalView {
         }
     }
 
-    /// To the top card, and a new shell when the core is empty and `new` says to make one.
-    fn pick_first(&mut self, new: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// To the top card. An empty core gets no shell: the empty area offers a new session, and
+    /// the field at the top of the list starts a Claude.
+    fn pick_first(&mut self, window: &mut Window) {
         match self.terminals.first() {
             Some(t) => self.switch_to(t.id.clone(), window),
-            None if new => {
-                let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
-                self.start_shell(cwd, None, window, cx);
-            }
-            // The empty area offers a new session.
             None => window.set_window_title("nerdr"),
         }
     }

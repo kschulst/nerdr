@@ -94,8 +94,7 @@ pub struct TerminalView {
     listing: bool,
     list_stale: bool,
     cards_stale: bool,
-    /// Started without a terminal: the first list picks the top card, and only an
-    /// empty core gets a new shell, so every start does not leave one behind.
+    /// Started without a terminal: the first list picks the top card.
     choosing: bool,
     pub(crate) error: Option<String>,
     pub marked: Option<String>,

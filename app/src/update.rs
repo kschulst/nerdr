@@ -17,11 +17,14 @@ use crate::theme::hsla;
 
 /// GitHub allows 60 calls an hour without a token, so this stays far under it.
 const EVERY: Duration = Duration::from_secs(60 * 60);
+/// An update takes some seconds. One that has gone on this long, has likely stopped.
+const HANGS: u64 = 60;
 
 pub enum Update {
     Ask,
     Available { release: Release, notes: bool },
-    Installing,
+    /// Since when, for an installer that hangs shows no other sign.
+    Installing(std::time::Instant),
     CoreNeeded { core: String, app: String },
     SwappingCore,
     Failed(String),
@@ -62,8 +65,11 @@ pub(crate) fn installed() -> bool {
 
 pub fn start(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let mock = mock();
+    // Two apps on one core can each have their own core with them, and one that is older
+    // than the core would swap back to its own.
     if mock == Mock::No
         && let Some(mismatch) = view.core.version_mismatch()
+        && crate::release::newer(&mismatch.bundled, &mismatch.core)
     {
         view.update = Some(Update::CoreNeeded { core: mismatch.core.clone(), app: mismatch.bundled.clone() });
     }
@@ -219,7 +225,7 @@ fn relaunch(cx: &mut Context<TerminalView>) {
 fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let Some(Update::Available { release, .. }) = &view.update else { return };
     let version = release.version.clone();
-    view.update = Some(Update::Installing);
+    view.update = Some(Update::Installing(std::time::Instant::now()));
     match mock() {
         Mock::No => {
             let mut c = Command::new("/bin/sh");
@@ -339,15 +345,24 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
                 })
                 .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx))
         }
-        Update::Installing => working("Oppdaterer …", &l),
+        Update::Installing(since) => {
+            let seconds = since.elapsed().as_secs();
+            let log = nerdr_client::dirs::data_dir().map(|d| nerdr_client::text::with_tilde(&d.join("oppdater.log"))).unwrap_or_default();
+            column()
+                .child(div().flex().items_center().gap(px(8.0)).text_color(l.dim).child(dot(l.quiet)).child("Oppdaterer …").child(
+                    div().text_color(l.quiet).child(if seconds < 60 { format!("{seconds} s") } else { format!("{} min", seconds / 60) }),
+                ))
+                .when(seconds >= HANGS, |d| d.child(detail(format!("Henger det? Se {log}"), &l)))
+        }
         Update::CoreNeeded { core, app } => {
             let busy = busy(view);
             let all = claudes(view).len();
-            let say = match busy.len() {
-                0 => format!("Kjernen er {core} og appen {app}. Alle {all} Claude-er startes igjen med samtalen."),
-                n => format!(
-                    "Kjernen er {core} og appen {app}. {n} av {all} Claude-er holder på og blir avbrutt. Alle startes igjen med samtalen."
-                ),
+            let versions = format!("Kjernen er {core}, og appen trenger {app}.");
+            let say = match (busy.len(), all) {
+                (_, 0) => format!("{versions} Ingen Claude-er kjører, så ingenting avbrytes."),
+                (0, 1) => format!("{versions} Claude-en startes igjen med samtalen."),
+                (0, all) => format!("{versions} Alle {all} Claude-er startes igjen med samtalen."),
+                (n, all) => format!("{versions} {n} av {all} Claude-er holder på og blir avbrutt. Alle startes igjen med samtalen."),
             };
             column()
                 .child(heading(l.warn, "Kjernen må byttes", &l))
