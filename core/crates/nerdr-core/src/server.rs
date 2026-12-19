@@ -12,7 +12,7 @@ use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -70,6 +70,12 @@ pub(crate) fn on_stop_signal(
         .map_err(|e| e.to_string())
 }
 
+pub fn lock_path(socket: &Path) -> PathBuf {
+    let mut path = socket.as_os_str().to_owned();
+    path.push(".lock");
+    PathBuf::from(path)
+}
+
 pub fn run() -> Result<(), String> {
     close_inherited_fds();
     let (hub_tx, hub_rx) = channel();
@@ -86,8 +92,8 @@ pub fn run() -> Result<(), String> {
     dirs::create_private_dir(&state)?;
 
     // Before the log is rotated, so a second core cannot take the log of the first.
-    let lock = File::create(format!("{}.lock", socket.display()))
-        .map_err(|e| format!("cannot open the lock file: {e}"))?;
+    let lock =
+        File::create(lock_path(&socket)).map_err(|e| format!("cannot open the lock file: {e}"))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {

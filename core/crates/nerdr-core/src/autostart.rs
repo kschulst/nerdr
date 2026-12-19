@@ -1,5 +1,6 @@
-use crate::dirs;
+use crate::{dirs, server};
 use nerdr_core_protocol::{paths, Connection, Error};
+use std::fs::{File, TryLockError};
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -78,17 +79,19 @@ pub fn connect_or_start(exe: &Path) -> Result<(Connection, Option<Child>), Start
             Err(StartError::Io(e)) if not_listening(&e) => {}
             Err(e) => return Err(e),
         }
+        // Losing a race against another client's core ends in exit code 1
+        // while the winner holds the lock, which it takes before it listens.
         if let Some(status) = child.try_wait().map_err(StartError::Io)? {
-            // Losing a race against another client's core ends in exit code 1
-            // while the winner is already listening.
-            return match connect(&socket) {
-                Ok(conn) => Ok((conn, Some(child))),
-                Err(_) => Err(StartError::Exited {
-                    status: status.to_string(),
-                    message: read_stderr(&mut child),
-                    log: log_path(),
-                }),
-            };
+            if !locked_by_another_core(&socket) {
+                return match connect(&socket) {
+                    Ok(conn) => Ok((conn, Some(child))),
+                    Err(_) => Err(StartError::Exited {
+                        status: status.to_string(),
+                        message: read_stderr(&mut child),
+                        log: log_path(),
+                    }),
+                };
+            }
         }
         if started.elapsed() > START_TIMEOUT {
             let _ = child.kill();
@@ -107,6 +110,11 @@ fn read_stderr(child: &mut Child) -> String {
         let _ = pipe.read_to_string(&mut text);
     }
     text.trim().to_string()
+}
+
+fn locked_by_another_core(socket: &Path) -> bool {
+    File::open(server::lock_path(socket))
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 fn not_listening(e: &io::Error) -> bool {
