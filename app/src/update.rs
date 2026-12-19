@@ -382,7 +382,7 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
                 })
                 .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx))
         }
-        Update::Checking => working("Ser etter oppdateringer …", &l),
+        Update::Checking => working("Leter etter oppdateringer …", &l),
         Update::Installing(since) => {
             let seconds = since.elapsed().as_secs();
             let log = nerdr_client::dirs::data_dir().map(|d| nerdr_client::text::with_tilde(&d.join("oppdater.log"))).unwrap_or_default();

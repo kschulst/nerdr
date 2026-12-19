@@ -226,7 +226,7 @@ impl TerminalView {
             Row::Batches => on(self.batches),
             Row::Updates => on(self.updates == Some(true)),
             Row::CheckNow => SharedString::from(if matches!(self.update, Some(crate::update::Update::Checking)) {
-                "Ser etter …"
+                "Leter …"
             } else {
                 "Se etter oppdateringer"
             }),
