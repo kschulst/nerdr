@@ -85,8 +85,11 @@ impl TerminalView {
         }
         match keys::translate(k, e.is_held) {
             Action::Send(key) => {
-                self.follow();
-                self.send(vec![InputEvent::Key(key)]);
+                let key = if self.focused_is_claude() { keys::for_claude(key) } else { Some(key) };
+                if let Some(key) = key {
+                    self.follow();
+                    self.send(vec![InputEvent::Key(key)]);
+                }
                 cx.stop_propagation();
             }
             Action::Ignore => cx.stop_propagation(),
@@ -154,6 +157,10 @@ impl TerminalView {
         self.follow();
         // A file name can hold a line break, and the core should refuse it rather than send Enter.
         self.send(vec![InputEvent::Paste { text: dropped_paths(paths.paths()), allow_unsafe: false }]);
+    }
+
+    fn focused_is_claude(&self) -> bool {
+        self.pane().is_some_and(|p| self.terminals.iter().any(|c| c.id == p.id && c.badge.is_some()))
     }
 
     /// To the program when it tracks the mouse, unless Shift is held.

@@ -138,6 +138,11 @@ fn character(key: &str) -> Option<(Key, bool)> {
     })
 }
 
+/// Ctrl+Z stops Claude Code, and in nerdr no shell is there to bring it back with `fg`.
+pub fn for_claude(key: KeyEvent) -> Option<KeyEvent> {
+    (key.key != Key::KeyZ || key.mods != [Mod::Ctrl]).then_some(key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +167,18 @@ mod tests {
     fn plain_characters_go_to_text_input() {
         assert!(matches!(translate(&stroke("a", Some("a"), Modifiers::default()), false), Action::Text));
         assert!(matches!(translate(&stroke("space", Some(" "), Modifiers::default()), false), Action::Text));
+    }
+
+    #[test]
+    fn ctrl_z_in_a_claude_is_dropped_and_other_keys_are_left() {
+        let ctrl = Modifiers { control: true, ..Modifiers::default() };
+        let key = |k: &str, m: Modifiers| match translate(&stroke(k, None, m), false) {
+            Action::Send(e) => for_claude(e).map(|e| e.key),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(key("z", ctrl), None);
+        assert_eq!(key("z", Modifiers { shift: true, ..ctrl }), Some(Key::KeyZ));
+        assert_eq!(key("c", ctrl), Some(Key::KeyC));
     }
 
     #[test]

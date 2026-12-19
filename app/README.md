@@ -64,6 +64,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 | dra | markerer tekst, også forbi kanten, så kortet ruller. Dobbeltklikk tar ordet og trippelklikk linja. Bruker programmet musa, markerer du med Shift |
 | Cmd+C | kopierer det som er markert |
+| Ctrl+Z | stopper programmet i et skall. En Claude får den ikke, fordi Claude Code ellers stopper seg selv og ingen kan vekke den |
 | midtklikk | limer inn det som er markert, på Linux fra PRIMARY, der det du markerer i nerdr også havner |
 | hjul og styreflate | ruller i historikken. På alternativ skjerm (less, vim) blir de piltaster. Bruker programmet musa, går de dit. Det du skriver, tar deg ned igjen |
 
