@@ -9,3 +9,8 @@ edition = "2024"
 version = "0.18.2"
 license = "MIT-0"
 publish = false
+
+# macOS beholder én .o-fil per kodeenhet som debuginfo, og antivirusprogrammene
+# skanner hver av dem når avhengighetene bygges.
+[profile.dev.package."*"]
+debug = false
