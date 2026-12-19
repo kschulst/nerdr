@@ -120,16 +120,18 @@ enum Row {
     Groups,
     Batches,
     Updates,
+    CheckNow,
     Restore,
 }
 
-const ROWS: [Row; 9] = [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates, Row::Restore];
+const ROWS: [Row; 10] =
+    [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates, Row::CheckNow, Row::Restore];
 
 /// In the order of `ROWS`, so moving up and down goes from one to the next.
 const SECTIONS: [(&str, &[Row]); 4] = [
     ("Skrift", &[Row::Font, Row::Size]),
     ("Visning", &[Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches]),
-    ("Oppdateringer", &[Row::Updates]),
+    ("Oppdateringer", &[Row::Updates, Row::CheckNow]),
     ("Oppstart", &[Row::Restore]),
 ];
 
@@ -165,6 +167,8 @@ impl TerminalView {
             "c" if k.modifiers.control => self.settings = None,
             "up" | "k" => p.row = p.row.saturating_sub(1),
             "down" | "j" => p.row = (p.row + 1).min(ROWS.len() - 1),
+            "enter" | "space" if row == Row::CheckNow => self.change(row, 1, window, cx),
+            _ if row == Row::CheckNow => {}
             "left" | "h" => self.change(row, -1, window, cx),
             "right" | "l" | "enter" | "space" => self.change(row, 1, window, cx),
             _ => {}
@@ -202,6 +206,7 @@ impl TerminalView {
             Row::Groups => self.toggle_groups(),
             Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
+            Row::CheckNow => crate::update::check_now(self, cx),
             Row::Restore => {
                 self.restore = !self.restore;
                 self.save_settings();
@@ -220,6 +225,11 @@ impl TerminalView {
             Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
             Row::Batches => on(self.batches),
             Row::Updates => on(self.updates == Some(true)),
+            Row::CheckNow => SharedString::from(if matches!(self.update, Some(crate::update::Update::Checking)) {
+                "Ser etter …"
+            } else {
+                "Se etter oppdateringer"
+            }),
             Row::Restore => on(self.restore),
         }
     }
@@ -234,7 +244,8 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
         Row::Replies => ("Siste melding", Some(shortcuts::label(Command::Replies))),
         Row::Groups => ("Grupper", None),
         Row::Batches => ("Kull", None),
-        Row::Updates => ("Se etter oppdateringer", None),
+        Row::Updates => ("Si fra om nye versjoner", None),
+        Row::CheckNow => (concat!("nerdr ", env!("CARGO_PKG_VERSION")), None),
         Row::Restore => ("Åpne sesjoner igjen etter omstart", None),
     }
 }
@@ -277,6 +288,7 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
         let (name, key) = label(row);
         let value = div().child(view.value(row));
         let value = if row == Row::Font { value.font_family(view.metrics.regular.family.clone()) } else { value };
+        let button = row == Row::CheckNow;
         div()
             .flex()
             .items_center()
@@ -290,9 +302,13 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
             .child(name)
             .children(key.map(|k| div().text_size(px(11.5)).text_color(l.ghost).child(k)))
             .child(div().flex_1())
-            .child(div().text_color(l.ghost).child("‹"))
-            .child(value)
-            .child(div().text_color(l.ghost).child("›"))
+            .map(|d| {
+                if button {
+                    d.child(value.px(px(10.0)).py(px(3.0)).rounded(px(6.0)).border_1().border_color(l.ghost))
+                } else {
+                    d.child(div().text_color(l.ghost).child("‹")).child(value).child(div().text_color(l.ghost).child("›"))
+                }
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, _: &MouseDownEvent, w, cx| {
@@ -312,7 +328,8 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
         .child(div().px(px(16.0)).pt(px(4.0)).pb(px(8.0)).text_size(px(16.0)).child(name))
         .children(rows);
     let path = file().map(|f| home_as_tilde(&f)).unwrap_or_default();
-    let hints = vec![l.hint(&["↑", "↓"], "Velg", false), l.hint(&["←", "→"], "Endre", true), l.hint(&["esc"], "Lukk", false)];
+    let change = if current == Row::CheckNow { l.hint(&["↵"], "Trykk", true) } else { l.hint(&["←", "→"], "Endre", true) };
+    let hints = vec![l.hint(&["↑", "↓"], "Velg", false), change, l.hint(&["esc"], "Lukk", false)];
     let panel = l
         .panel(theme)
         .child(div().flex().min_h(px(230.0)).child(side).child(main))

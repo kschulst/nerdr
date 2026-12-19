@@ -95,6 +95,10 @@ impl Render for TerminalView {
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)
             .track_focus(&self.focus)
+            .on_action(cx.listener(|v, _: &crate::CheckForUpdates, _, cx| {
+                crate::update::check_now(v, cx);
+                cx.notify();
+            }))
             // jetdiff's keys have no Alt, so the diff would take Alt+D as d.
             .capture_key_down(cx.listener(Self::shortcut_key))
             .on_key_down(cx.listener(Self::key_down))

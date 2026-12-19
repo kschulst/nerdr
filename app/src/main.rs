@@ -43,7 +43,7 @@ const FONT_FILES: [&[u8]; 4] = [
     include_bytes!("../fonts/JetBrainsMonoNL-SemiBoldItalic.ttf"),
 ];
 
-actions!(nerdr, [Quit]);
+actions!(nerdr, [Quit, CheckForUpdates]);
 
 type Link = (core::Core, UnboundedReceiver<Vec<Message>>);
 
@@ -90,7 +90,14 @@ fn main() {
         })
         .detach();
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
+        cx.set_menus(vec![Menu {
+            name: "nerdr".into(),
+            items: vec![
+                MenuItem::action("Se etter oppdateringer …", CheckForUpdates),
+                MenuItem::separator(),
+                MenuItem::action("Avslutt nerdr", Quit),
+            ],
+        }]);
         if !open_window(cx, target, Some(link)) {
             cx.quit();
             return;
