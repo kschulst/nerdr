@@ -49,7 +49,8 @@ I klienten heter de på engelsk det som står i parentes.
 ## Før commit
 
 ```
-cargo test && cargo clippy --all-targets && cargo build && scripts/tui-test.sh
+cargo test && cargo clippy --all-targets && cargo build
+scripts/tui-test.sh          # når tui/, cli/, client/, core/ eller scriptet er endret
 scripts/installer-test.sh    # når installer.sh eller avinstaller.sh er endret
 cargo test -p nerdr-app && cargo clippy -p nerdr-app --all-targets -- -D warnings
                              # når app/ eller det appen bruker i client/ er endret
