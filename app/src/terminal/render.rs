@@ -36,8 +36,8 @@ impl Render for TerminalView {
             .min_h_0()
             .mr(px(INSET))
             .mb(px(INSET))
-            // Below the bar macOS moves the window with, or holding a title moves the window.
-            .when(side, |d| d.mt(px(topbar::HEIGHT)))
+            // The buttons GNOME would put in the frame stand above the cards.
+            .when(side, |d| d.mt(px(if topbar::own_frame(window) { topbar::HEIGHT } else { INSET })))
             .when(!side, |d| d.ml(px(INSET)));
         let lone = |view: &Self| view.card(hsla(view.terminal_bg()), false).when(side, |d| d.child(topbar::title(view, "")));
         let cards = if let Some(error) = &self.error {
@@ -109,21 +109,23 @@ impl Render for TerminalView {
                 cx.notify();
             }))
             .when(self.resizing || self.splitting, |d| d.cursor_col_resize())
-            // The window covers the transparent title bar, so macOS does not see the double
-            // click. Here it also reaches the room above the cards, which is no element's.
+            // The window covers the transparent title bar, so macOS sees neither the double
+            // click nor the drag. What gets here is pressed on no button, row or terminal.
             .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, window, _| {
-                if !v.in_bar(e, window) {
-                    return;
-                }
-                match (e.click_count, topbar::own_frame(window)) {
-                    // macOS does what the double click is set to in System Settings.
-                    (2, false) => window.titlebar_double_click(),
-                    // No desktop sees the click in a frame the window draws, so it maximizes
-                    // here, as a double click on a title bar does in GNOME.
-                    (2, true) => window.zoom_window(),
+                let on_title = std::mem::take(&mut v.on_title);
+                match e.click_count {
+                    2 if on_title || v.in_bar(e, window) => {
+                        if topbar::own_frame(window) {
+                            // No desktop sees the click in a frame the window draws, so it
+                            // maximizes here, as a double click on a title bar does in GNOME.
+                            window.zoom_window();
+                        } else {
+                            // macOS does what the double click is set to in System Settings.
+                            window.titlebar_double_click();
+                        }
+                    }
                     // The move starts in `on_mouse_move`, see `moving_window`.
-                    (1, true) => v.moving_window = true,
-                    // A frame from the system moves the window itself.
+                    1 if if on_title { !v.cards_move() } else { v.in_bar(e, window) } => v.moving_window = true,
                     _ => {}
                 }
             }))
@@ -134,7 +136,7 @@ impl Render for TerminalView {
             }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, window, cx| {
                 if std::mem::take(&mut v.moving_window) && e.pressed_button == Some(MouseButton::Left) {
-                    window.start_window_move();
+                    frame::start_move(window);
                     return;
                 }
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
@@ -192,6 +194,11 @@ impl Render for TerminalView {
 impl TerminalView {
     fn in_bar(&self, e: &MouseDownEvent, window: &Window) -> bool {
         f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT * self.zoom()
+    }
+
+    /// Whether holding a title moves the card. When not, it moves the window.
+    fn cards_move(&self) -> bool {
+        self.panes.len() > 1 && !self.zoomed
     }
 
     fn padded(d: gpui::Div) -> gpui::Div {
@@ -258,6 +265,7 @@ impl TerminalView {
             .min_w_0()
             .min_h_0()
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                cx.stop_propagation();
                 v.focus_pane(i, w);
                 cx.notify();
             }))
@@ -272,6 +280,7 @@ impl TerminalView {
         Self::padded(div())
             .when(self.link.as_ref().is_some_and(|(at, _)| *at == i), |d| d.cursor_pointer())
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
+                cx.stop_propagation();
                 v.focus.focus(w);
                 v.leave_list();
                 v.focus_pane(i, w);
@@ -335,7 +344,7 @@ impl TerminalView {
             line: hsla(self.line()),
             shadow: self.theme.shade(0.45),
         };
-        let movable = self.panes.len() > 1 && !self.zoomed;
+        let movable = self.cards_move();
         let view = cx.entity().downgrade();
         div()
             .id(("pane-title", i))
@@ -344,6 +353,7 @@ impl TerminalView {
             .child(topbar::title(self, &title))
             .child(self.title_buttons(i, cx))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                v.on_title = true;
                 v.focus.focus(w);
                 v.leave_list();
                 v.focus_pane(i, w);

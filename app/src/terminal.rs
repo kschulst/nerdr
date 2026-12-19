@@ -129,9 +129,11 @@ pub struct TerminalView {
     pub active: bool,
     /// The edge of the list is being dragged.
     pub resizing: bool,
-    /// Pressed in the bar of a window with its own frame. It moves at the first move after,
-    /// since moving at the press hands the mouse to the desktop before a double click.
+    /// Pressed in the bar. It moves at the first move after, since moving at the press hands
+    /// the mouse to the desktop before a double click.
     moving_window: bool,
+    /// Pressed on the title of a card, which the press in the window reads on its way up.
+    on_title: bool,
     /// The sections in the list that are folded, by name.
     pub folded: std::collections::HashSet<String>,
     pub hovered_section: Option<String>,
@@ -234,6 +236,7 @@ impl TerminalView {
             active: true,
             resizing: false,
             moving_window: false,
+            on_title: false,
             folded: saved.get("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
             hovered_section: None,
             diffs: Default::default(),
