@@ -370,11 +370,9 @@ impl TerminalView {
             })
     }
 
-    /// There while the mouse is on the card, as on the rows in the list. The agent has no `×`,
-    /// so a click does not stop the Claude.
+    /// There while the mouse is on the card, as on the rows in the list.
     fn title_buttons(&self, i: usize, cx: &mut Context<Self>) -> gpui::Div {
         let id = self.panes[i].id.clone();
-        let agent = self.is_agent(&id);
         let dim = hsla(self.theme.dim());
         let bright = hsla(self.theme.foreground);
         let hover = hsla(self.theme.ink(self.terminal_bg(), 0.12));
@@ -408,13 +406,11 @@ impl TerminalView {
                 cx.notify();
             }))
         });
-        let close = (!agent).then(|| {
-            button("close-pane", "×").on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, _, cx| {
-                v.close(&id);
-                cx.stop_propagation();
-                cx.notify();
-            }))
-        });
+        let close = button("close-pane", "×").on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+            v.close(&id);
+            cx.stop_propagation();
+            cx.notify();
+        }));
         div()
             .absolute()
             .top(px(6.0))
@@ -425,7 +421,7 @@ impl TerminalView {
             .group_hover(pane_group(i), |s| s.opacity(1.0))
             .child(new)
             .children(zoom)
-            .children(close)
+            .child(close)
     }
 
     /// Where a card dropped on pane `i` goes: beside it in the third at each side, and over or

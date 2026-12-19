@@ -836,11 +836,6 @@ impl TerminalView {
         }
     }
 
-    /// The agent of a space, as against a terminal beside it.
-    pub fn is_agent(&self, id: &TerminalId) -> bool {
-        self.terminals.iter().any(|c| c.id == *id) || self.space.as_ref().is_some_and(|s| s.as_str() == id.as_str())
-    }
-
     /// A card takes its shells with it; a shell goes alone.
     pub fn close(&mut self, id: &TerminalId) {
         let mut ids = vec![id.clone()];
