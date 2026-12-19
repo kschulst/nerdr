@@ -26,6 +26,7 @@ use crate::shell_env;
 use crate::topbar;
 use crate::theme::Theme;
 
+mod disk;
 mod history;
 mod input;
 mod messages;
@@ -100,6 +101,8 @@ pub struct TerminalView {
     pub marked: Option<String>,
     pub picker: Option<crate::picker::Picker>,
     claude_code: nerdr_client::claude_code::ClaudeCode,
+    disk: disk::Disk,
+    _disk_reader: Option<gpui::Task<()>>,
     pub task: Option<crate::task::Task>,
     pub search: Option<crate::search::AgentSearch>,
     pub settings: Option<crate::settings::Panel>,
@@ -210,6 +213,8 @@ impl TerminalView {
             marked: None,
             picker: None,
             claude_code: nerdr_client::claude_code::ClaudeCode::from_env(),
+            disk: Default::default(),
+            _disk_reader: None,
             task: None,
             search: None,
             settings: None,

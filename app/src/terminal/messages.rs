@@ -14,7 +14,6 @@ use nerdr_client::roster::{Change, Roster};
 use nerdr_client::link::{CloseReason, Message};
 use nerdr_client::list::cards;
 use nerdr_client::terminal::mark_seen;
-use nerdr_client::repo::Repo;
 use nerdr_client::time::Timestamp;
 
 use crate::core::Pending;
@@ -29,8 +28,8 @@ impl TerminalView {
                 Message::Reply { id, result } => match (self.core.take(id), result) {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
                         Ok(t) => {
-                            let claude_code = &self.claude_code;
-                            self.roster.insert(&t, &|pid| claude_code.registered(pid));
+                            let disk = &self.disk;
+                            self.roster.insert(&t, &|pid| disk.registered(pid));
                             self.rebuild_cards(window, cx);
                             let id = TerminalId::from(t.id);
                             if let Some(from) = self.editor_from.take() {
@@ -56,8 +55,8 @@ impl TerminalView {
                     (Some(Pending::List | Pending::Subscribe), reply) => {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
-                            let claude_code = &self.claude_code;
-                            self.roster.replace(&list, &|pid| claude_code.registered(pid));
+                            let disk = &self.disk;
+                            self.roster.replace(&list, &|pid| disk.registered(pid));
                             let finished: Vec<TerminalId> = self.roster.terminals().iter().map(|t| t.id.clone()).collect();
                             finished.iter().for_each(|id| self.stop_if_finished(id));
                             self.rebuild_cards(window, cx);
@@ -100,6 +99,7 @@ impl TerminalView {
         if self.cards_stale {
             self.rebuild_cards(window, cx);
         }
+        self.read_disk(window, cx);
         cx.notify();
     }
 
@@ -112,8 +112,8 @@ impl TerminalView {
         if self.cards_stale && matches!(event, Event::Exited { .. } | Event::Removed(_)) {
             self.rebuild_cards(window, cx);
         }
-        let claude_code = &self.claude_code;
-        let change = self.roster.apply(&event, &|pid| claude_code.registered(pid));
+        let disk = &self.disk;
+        let change = self.roster.apply(&event, &|pid| disk.registered(pid));
         if let Change::Terminal(id) = &change {
             self.stop_if_finished(id);
         }
@@ -182,11 +182,15 @@ impl TerminalView {
     pub(super) fn rebuild_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cards_stale = false;
         for label in nerdr_client::restore::conversation_labels(&self.roster) {
-            self.core.call::<TerminalLabel>(label, None);
+            let read = self.roster.get(&TerminalId::from(label.id.as_str())).is_some_and(|t| self.disk.knows(t.claude_pid()));
+            if read {
+                self.core.call::<TerminalLabel>(label, None);
+            }
         }
         let current = self.current().cloned();
+        let disk = &self.disk;
         self.terminals =
-            cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
+            cards(self.roster.terminals(), |t| disk.repo(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
         let ids: HashSet<&TerminalId> = self.terminals.iter().flat_map(|c| std::iter::once(&c.id).chain(c.tabs.iter().map(|s| &s.id))).collect();
         self.diffs.retain(|id, _| ids.contains(id));
         self.diff_shown.retain(|id| ids.contains(id));
@@ -194,6 +198,7 @@ impl TerminalView {
         self.show_asked_diffs(window, cx);
         self.read_replies();
         self.fit_space(window);
+        self.read_disk(window, cx);
     }
 
     /// The core keeps a terminal that exited until it is stopped, and nerdr started this one.
