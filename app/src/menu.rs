@@ -10,59 +10,76 @@ use crate::theme::{UI_FONT, hsla};
 
 pub struct Menu {
     at: Point<Pixels>,
-    items: Vec<Item>,
+    /// With a line between them.
+    groups: Vec<Vec<Item>>,
 }
 
 #[derive(Clone)]
 enum Item {
-    Copy,
-    Paste,
     OpenLink(String),
     CopyLink(String),
+    Copy,
+    Paste,
+    Shell,
+    Diff,
+    Help,
+    Settings,
 }
 
 impl Item {
     fn label(&self) -> &'static str {
         match self {
-            Item::Copy => "Kopier",
-            Item::Paste => "Lim inn",
             Item::OpenLink(_) => "Åpne lenke",
             Item::CopyLink(_) => "Kopier lenke",
+            Item::Copy => "Kopier",
+            Item::Paste => "Lim inn",
+            Item::Shell => "Nytt skall",
+            Item::Diff => "Vis diff",
+            Item::Help => "Tastatursnarveier …",
+            Item::Settings => "Innstillinger …",
         }
     }
 
     fn keys(&self) -> &'static str {
-        match self {
-            Item::Copy => shortcuts::label(Command::Copy),
-            Item::Paste => shortcuts::label(Command::Paste),
-            Item::OpenLink(_) | Item::CopyLink(_) => "",
-        }
+        let command = match self {
+            Item::OpenLink(_) | Item::CopyLink(_) => return "",
+            Item::Copy => Command::Copy,
+            Item::Paste => Command::Paste,
+            Item::Shell => Command::Shell,
+            Item::Diff => Command::Diff,
+            Item::Help => Command::Help,
+            Item::Settings => Command::Settings,
+        };
+        shortcuts::label(command)
     }
 }
 
 impl Menu {
-    pub fn new(at: Point<Pixels>, selected: bool, link: Option<String>) -> Menu {
-        let mut items = Vec::new();
+    /// Only a Claude has a diff, as Cmd+D.
+    pub fn new(at: Point<Pixels>, selected: bool, link: Option<String>, claude: bool) -> Menu {
+        let mut groups = Vec::new();
         if let Some(url) = link {
-            items.push(Item::OpenLink(url.clone()));
-            items.push(Item::CopyLink(url));
+            groups.push(vec![Item::OpenLink(url.clone()), Item::CopyLink(url)]);
         }
-        if selected {
-            items.push(Item::Copy);
-        }
-        items.push(Item::Paste);
-        Menu { at, items }
+        groups.push(if selected { vec![Item::Copy, Item::Paste] } else { vec![Item::Paste] });
+        groups.push(if claude { vec![Item::Shell, Item::Diff] } else { vec![Item::Shell] });
+        groups.push(vec![Item::Help, Item::Settings]);
+        Menu { at, groups }
     }
 }
 
 impl TerminalView {
-    fn choose_in_menu(&mut self, item: Item, cx: &mut Context<Self>) {
+    fn choose_in_menu(&mut self, item: Item, window: &mut gpui::Window, cx: &mut Context<Self>) {
         self.menu = None;
         match item {
-            Item::Copy => self.copy(cx),
-            Item::Paste => self.paste(cx),
             Item::OpenLink(url) => cx.open_url(&url),
             Item::CopyLink(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
+            Item::Copy => self.copy(cx),
+            Item::Paste => self.paste(cx),
+            Item::Shell => self.new_shell(window, cx),
+            Item::Diff => self.toggle_diff(window, cx),
+            Item::Help => self.toggle_help(),
+            Item::Settings => self.toggle_settings(cx),
         }
     }
 }
@@ -81,7 +98,7 @@ pub fn render(view: &TerminalView, menu: &Menu, cx: &mut Context<TerminalView>) 
         .on_mouse_down(MouseButton::Left, cx.listener(close))
         .on_mouse_down(MouseButton::Right, cx.listener(close))
         .on_mouse_down(MouseButton::Middle, cx.listener(close));
-    let rows = menu.items.iter().enumerate().map(|(n, item)| {
+    let row = |n: usize, item: &Item| {
         let chosen = item.clone();
         div()
             .id(("menu-item", n))
@@ -94,12 +111,23 @@ pub fn render(view: &TerminalView, menu: &Menu, cx: &mut Context<TerminalView>) 
             .hover(|d| d.bg(l.selected))
             .child(div().flex_1().child(item.label()))
             .child(div().text_color(l.dim).child(item.keys()))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+            .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                v.choose_in_menu(chosen.clone(), cx);
+                v.choose_in_menu(chosen.clone(), window, cx);
                 cx.notify();
             }))
-    });
+            .into_any_element()
+    };
+    let mut rows = Vec::new();
+    for (g, group) in menu.groups.iter().enumerate() {
+        if g > 0 {
+            rows.push(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(l.line).into_any_element());
+        }
+        for item in group {
+            let n = rows.len();
+            rows.push(row(n, item));
+        }
+    }
     let panel = div()
         .flex()
         .flex_col()

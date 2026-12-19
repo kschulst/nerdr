@@ -170,7 +170,7 @@ impl TerminalView {
         self.focus_pane(i, window);
         let selected = self.panes.get(i).is_some_and(|p| p.selected_text().is_some());
         let link = self.link_at(at).map(|(_, l)| l.url);
-        self.menu = Some(crate::menu::Menu::new(at, selected, link));
+        self.menu = Some(crate::menu::Menu::new(at, selected, link, self.focused_is_claude()));
     }
 
     /// To the program when it tracks the mouse, unless Shift is held.

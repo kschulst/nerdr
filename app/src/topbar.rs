@@ -114,7 +114,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
             cx.notify();
         }),
     );
-    let help = look.button("help", "help.svg").tooltip(tip(theme, "Hjelp", Command::Help)).on_mouse_down(
+    let help = look.button("help", "help.svg").tooltip(tip(theme, "Tastatursnarveier", Command::Help)).on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
             view.toggle_help();
