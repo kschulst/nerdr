@@ -1,4 +1,4 @@
-//! The menu a right click on a terminal opens.
+//! The menu a right click on a terminal, or in the list beside the cards, opens.
 
 use gpui::{ClipboardItem, Context, MouseButton, MouseDownEvent, Pixels, Point, anchored, deferred, div, prelude::*};
 
@@ -24,6 +24,9 @@ enum Item {
     Diff,
     Help,
     Settings,
+    New,
+    Task,
+    Sessions,
 }
 
 impl Item {
@@ -37,6 +40,9 @@ impl Item {
             Item::Diff => "Vis diff",
             Item::Help => "Tastatursnarveier …",
             Item::Settings => "Innstillinger …",
+            Item::New => "Ny Claude …",
+            Item::Task => "Ny chat …",
+            Item::Sessions => "Samtaler …",
         }
     }
 
@@ -49,6 +55,9 @@ impl Item {
             Item::Diff => Command::Diff,
             Item::Help => Command::Help,
             Item::Settings => Command::Settings,
+            Item::New => Command::New,
+            Item::Task => Command::Task,
+            Item::Sessions => Command::Sessions,
         };
         shortcuts::label(command)
     }
@@ -66,6 +75,11 @@ impl Menu {
         groups.push(vec![Item::Help, Item::Settings]);
         Menu { at, groups }
     }
+
+    /// For the room in the list that no card takes.
+    pub fn list(at: Point<Pixels>) -> Menu {
+        Menu { at, groups: vec![vec![Item::New, Item::Task, Item::Sessions], vec![Item::Help, Item::Settings]] }
+    }
 }
 
 impl TerminalView {
@@ -80,6 +94,9 @@ impl TerminalView {
             Item::Diff => self.toggle_diff(window, cx),
             Item::Help => self.toggle_help(),
             Item::Settings => self.toggle_settings(cx),
+            Item::New => self.open_tab(crate::popup::Tab::New, window, cx),
+            Item::Task => self.open_task(),
+            Item::Sessions => self.open_tab(crate::popup::Tab::Sessions, window, cx),
         }
     }
 }

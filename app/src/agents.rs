@@ -278,7 +278,22 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         .w(px(view.list_width))
         .font_family(UI_FONT)
         .text_size(px(13.0))
-        .child(div().id("cards").flex_1().min_h_0().overflow_y_scroll().pb(px(10.0)).child(list))
+        .child(
+            div()
+                .id("cards")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .pb(px(10.0))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|view, e: &MouseDownEvent, _, cx| {
+                        view.menu = Some(crate::menu::Menu::list(e.position));
+                        cx.notify();
+                    }),
+                )
+                .child(list),
+        )
         .children(crate::update::render(view, cx))
         .child(
             div()
@@ -605,7 +620,8 @@ enum Shown {
 /// A click goes to the row's agent and gives the row the keys.
 fn on_click(row: Stateful<Div>, id: &TerminalId, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let id = id.clone();
-    row.on_mouse_down(
+    // The list's menu is not about the card, and a card has none of its own.
+    row.on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation()).on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, _: &MouseDownEvent, window, cx| {
             view.leave_list();
