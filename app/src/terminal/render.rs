@@ -230,6 +230,7 @@ impl TerminalView {
             .group(pane_group(i))
             .when(side, |d| d.child(self.pane_title(i, cx)))
             .child(content)
+            .children(terminal.then(|| self.fullscreen_hint(i, cx)).flatten())
             // The place it leaves stays, so the others do not jump while you move it.
             .when(moving, |d| d.opacity(0.25))
             .when(terminal, |d| d.child(self.file_drop(i, cx)));
@@ -465,6 +466,46 @@ impl TerminalView {
                 v.dragging = None;
                 cx.notify();
             }))
+    }
+
+    /// Under the screen and not over it, so it hides none of what Claude shows at the bottom.
+    fn fullscreen_hint(&self, i: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let pane = &self.panes[i];
+        let badge = self.terminals.iter().find(|c| c.id == pane.id).and_then(|c| c.badge);
+        if !self.fullscreen_hint || !super::pane::wants_fullscreen(badge, pane.main_screen_since, std::time::Instant::now()) {
+            return None;
+        }
+        let dim = hsla(self.theme.dim());
+        let bright = hsla(self.theme.foreground);
+        let hover = hsla(self.theme.ink(self.terminal_bg(), 0.12));
+        let close = div()
+            .id(("fullscreen-hint-close", i))
+            .px(px(4.0))
+            .rounded(px(4.0))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover).text_color(bright))
+            .child("×")
+            .on_mouse_down(MouseButton::Left, cx.listener(|v, _: &MouseDownEvent, _, cx| {
+                v.fullscreen_hint = false;
+                v.save_settings();
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(PADDING_SIDE))
+                .py(px(6.0))
+                .border_t_1()
+                .border_color(hsla(self.line()))
+                .font_family(UI_FONT)
+                .text_size(px(12.0))
+                .text_color(dim)
+                .child(div().flex_1().child("nerdr fungerer best med Claude Code i fullscreen-modus. Skriv /tui fullscreen for å slå det på."))
+                .child(close),
+        )
     }
 
     /// Over the whole card, and lit while a file from outside is held over it.

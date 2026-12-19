@@ -161,6 +161,8 @@ pub struct TerminalView {
     pub announced: Option<String>,
     /// Start what the previous core ran, when the core has just started.
     pub restore: bool,
+    /// Turned off with the `×` on the hint.
+    pub fullscreen_hint: bool,
     /// Until it is done, an empty list is not a reason to start a shell.
     restoring: bool,
     /// The link under the mouse while Cmd is held, and the pane it is in.
@@ -248,6 +250,7 @@ impl TerminalView {
             checking: false,
             announced: None,
             restore: saved.get("restore") == Some("on"),
+            fullscreen_hint: saved.get("fullscreen_hint") != Some("off"),
             restoring: false,
             link: None,
             _picker_reader: None,
@@ -659,6 +662,9 @@ impl TerminalView {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
         text += &format!("restore={}\n", if self.restore { "on" } else { "off" });
+        if !self.fullscreen_hint {
+            text += "fullscreen_hint=off\n";
+        }
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");
         }

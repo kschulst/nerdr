@@ -1,8 +1,10 @@
 //! One terminal on the screen, next to the others in the session that are shown.
 
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::{Bounds, Pixels, Point};
+use nerdr_client::agent::Badge;
 use nerdr_client::id::TerminalId;
 use nerdr_core_protocol::display::Rgb;
 use std::collections::HashMap;
@@ -40,6 +42,18 @@ pub struct Pane {
     pub selection: Option<Selection>,
     /// The mouse button that made the selection is still down.
     pub selecting: bool,
+    /// Since when the program has drawn on the main screen instead of the alternate one.
+    pub main_screen_since: Option<Instant>,
+}
+
+/// Claude Code starts on the main screen and moves to the alternate one when it is up.
+const FULLSCREEN_GRACE: Duration = Duration::from_secs(5);
+
+/// A Claude on the main screen uses the classic renderer, which leaves its redraws in the
+/// history, and nerdr resizes terminals more than most.
+pub fn wants_fullscreen(badge: Option<Badge>, main_screen_since: Option<Instant>, now: Instant) -> bool {
+    let claude = badge.is_some_and(|b| b != Badge::Starting);
+    claude && main_screen_since.is_some_and(|since| now.duration_since(since) >= FULLSCREEN_GRACE)
 }
 
 /// The part of a card another card is dropped on.
@@ -81,6 +95,7 @@ impl Pane {
             wheel: 0.0,
             selection: None,
             selecting: false,
+            main_screen_since: None,
         }
     }
 
@@ -118,6 +133,10 @@ impl Pane {
         }
         self.screen.apply(update);
         self.cache.resize(self.screen.rows.len(), None);
+        self.main_screen_since = match self.screen.modes.alternate_screen {
+            true => None,
+            false => self.main_screen_since.or_else(|| Some(Instant::now())),
+        };
     }
 
     pub fn forget_paint(&mut self) {
@@ -183,5 +202,37 @@ impl Pane {
         let (x, y) = metrics.cells_at(p - self.bounds.origin);
         let (col, row) = (x.floor().max(0.0) as u16, y.floor().max(0.0) as u16);
         (col.min(self.screen.cols.saturating_sub(1)), row.min((self.screen.rows.len() as u16).saturating_sub(1)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nerdr_core_protocol::screen::Modes;
+
+    #[test]
+    fn a_claude_on_the_main_screen_wants_fullscreen_after_a_while() {
+        let now = Instant::now();
+        let since = Some(now - FULLSCREEN_GRACE);
+        assert!(wants_fullscreen(Some(Badge::Working), since, now));
+        assert!(!wants_fullscreen(Some(Badge::Working), Some(now), now), "just started");
+        assert!(!wants_fullscreen(Some(Badge::Working), None, now), "on the alternate screen");
+        assert!(!wants_fullscreen(Some(Badge::Starting), since, now), "not up yet");
+        assert!(!wants_fullscreen(None, since, now), "a shell");
+    }
+
+    fn update(modes: Option<Modes>) -> ScreenParams {
+        ScreenParams { id: "t1".into(), full: false, cols: 80, rows: 24, top: 0, lines: Vec::new(), cursor: None, modes, colors: None }
+    }
+
+    #[test]
+    fn the_main_screen_counts_from_when_it_came_back() {
+        let mut pane = Pane::new(TerminalId::from("t1"));
+        pane.apply(update(Some(Modes { alternate_screen: true, ..Modes::default() })));
+        assert_eq!(pane.main_screen_since, None);
+        pane.apply(update(Some(Modes::default())));
+        let since = pane.main_screen_since.expect("on the main screen");
+        pane.apply(update(None));
+        assert_eq!(pane.main_screen_since, Some(since), "kept while it stays there");
     }
 }

@@ -69,7 +69,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 11] = ["theme", "groups", "look", "said", "batches", "folded", "updates", "restore", "skipped", "font", "font_size"];
+const KEYS: [&str; 12] = ["theme", "groups", "look", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "font", "font_size"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
