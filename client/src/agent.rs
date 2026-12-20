@@ -196,6 +196,18 @@ impl Badge {
         }
     }
 
+    /// How much it asks of you, for a card that stands for others too. A question and a
+    /// failure both stop the Claude until you come.
+    pub fn urgency(self) -> u8 {
+        match self {
+            Badge::Asking | Badge::Failed => 4,
+            Badge::Unread => 3,
+            Badge::Working => 2,
+            Badge::Starting => 1,
+            Badge::Seen => 0,
+        }
+    }
+
     pub fn activity(self) -> Activity {
         if self == Badge::Seen { Activity::Idle } else { Activity::Active }
     }
@@ -280,6 +292,14 @@ mod tests {
         assert_eq!(ready.badge(None, Unseen::AsUnread), Badge::Unread);
         let unknown_time = claude(Some(ClaudeState::Ready), 0);
         assert_eq!(unknown_time.badge(None, Unseen::AsUnread), Badge::Seen);
+    }
+
+    #[test]
+    fn what_stops_the_claude_asks_most_of_you() {
+        let mut badges = [Badge::Seen, Badge::Working, Badge::Unread, Badge::Starting, Badge::Asking];
+        badges.sort_by_key(|b| std::cmp::Reverse(b.urgency()));
+        assert_eq!(badges, [Badge::Asking, Badge::Unread, Badge::Working, Badge::Starting, Badge::Seen]);
+        assert_eq!(Badge::Failed.urgency(), Badge::Asking.urgency());
     }
 
     #[test]

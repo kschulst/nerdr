@@ -188,6 +188,12 @@ impl TerminalView {
             }
         }
         let current = self.current().cloned();
+        self.pins.inbox = self.layout == nerdr_client::list::Layout::Inbox;
+        if self.holds_cards() {
+            self.pins.hold(&self.terminals);
+        } else {
+            self.pins.release();
+        }
         let disk = &self.disk;
         self.terminals =
             cards(self.roster.terminals(), |t| disk.repo(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
@@ -232,7 +238,7 @@ impl TerminalView {
     /// and otherwise it takes the place of the one with the focus.
     pub fn switch_to(&mut self, id: TerminalId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.terminals.iter().find(|c| c.has(id.as_str())) {
-            self.pins.enter(&self.terminals, c);
+            self.pins.enter(&self.terminals, c, nerdr_client::time::Timestamp::now());
         }
         let space = self.card_of(&id).map_or_else(|| SessionId::from(id.as_str()), |c| c.session.clone());
         if self.space.as_ref() != Some(&space) {

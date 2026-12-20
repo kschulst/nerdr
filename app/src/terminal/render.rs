@@ -101,9 +101,9 @@ impl Render for TerminalView {
             // jetdiff's keys have no Alt, so the diff would take Alt+D as d.
             .capture_key_down(cx.listener(Self::shortcut_key))
             .on_key_down(cx.listener(Self::key_down))
-            .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, _, cx| {
+            .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, w, cx| {
                 if !shortcuts::holds_list(&e.modifiers) {
-                    v.leave_list();
+                    v.leave_list(w, cx);
                 }
                 cx.notify();
             }))
@@ -283,7 +283,7 @@ impl TerminalView {
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
                 cx.stop_propagation();
                 v.focus.focus(w, cx);
-                v.leave_list();
+                v.leave_list(w, cx);
                 v.focus_pane(i, w);
                 if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
                     cx.open_url(&link.url);
@@ -367,7 +367,7 @@ impl TerminalView {
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
                 v.on_title = true;
                 v.focus.focus(w, cx);
-                v.leave_list();
+                v.leave_list(w, cx);
                 v.focus_pane(i, w);
                 cx.notify();
             }))
