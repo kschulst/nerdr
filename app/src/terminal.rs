@@ -190,6 +190,8 @@ pub struct TerminalView {
     _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
+    /// The step of the pulse last drawn, see `agents::breath`.
+    breath: u32,
     _pulse: gpui::Task<()>,
 }
 
@@ -265,6 +267,7 @@ impl TerminalView {
             colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
             replies_shown: saved.get("said") == Some("on"),
             active: true,
+            breath: 0,
             resizing: false,
             moving_window: false,
             on_title: false,
@@ -301,12 +304,16 @@ impl TerminalView {
                     break;
                 }
             }),
-            _pulse: cx.spawn(async move |this, cx| loop {
+            _pulse: cx.spawn_in(window, async move |this, cx| loop {
                 cx.background_executor().timer(agents::PULSE).await;
-                let alive = this.update(cx, |v, cx| {
+                let alive = this.update_in(cx, |v, window, cx| {
                     v.mark_dwelled();
                     if v.active && v.terminals.iter().any(agents::pulses) {
-                        cx.notify();
+                        let breath = agents::breath(nerdr_client::time::Timestamp::now().millis(), window.scale_factor());
+                        if breath != v.breath {
+                            v.breath = breath;
+                            cx.notify();
+                        }
                     }
                 });
                 if alive.is_err() {

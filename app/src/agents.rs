@@ -113,14 +113,28 @@ impl Look {
 
 const DOT: f32 = 8.0;
 
-/// Pulses are drawn from the clock and the list is drawn again on `PULSE`, not on every
-/// frame as GPUI animations are, since each frame draws the whole window.
+/// Pulses are drawn from the clock and looked at on `PULSE`, not on every frame as GPUI
+/// animations are, since each frame draws the whole window.
 pub const PULSE: Duration = Duration::from_millis(100);
+
+const BREATH: u64 = 2400;
+const GROWTH: f32 = 2.0;
 
 /// From 0 to 1 and back once per `period` milliseconds.
 fn phase(now: u64, period: u64) -> f32 {
     let x = (now % period) as f32 / period as f32;
     (1.0 - (x * std::f32::consts::TAU).cos()) / 2.0
+}
+
+/// The halo's size is rounded to device pixels, so between two of them only its alpha
+/// moves. Stepping the phase with the size draws the window a third as often.
+pub fn breath(now: u64, scale: f32) -> u32 {
+    let steps = (GROWTH * scale).round().max(1.0);
+    (phase(now, BREATH) * steps).round() as u32
+}
+
+fn breath_phase(now: u64, scale: f32) -> f32 {
+    breath(now, scale) as f32 / (GROWTH * scale).round().max(1.0)
 }
 
 /// A circle of its own behind the dot, because a shadow keeps the corners of the dot and
@@ -148,8 +162,8 @@ fn status_dot(c: &Card, l: &Look) -> AnyElement {
     let base = div().relative().flex_none().size(px(DOT));
     match (c.badge, l.accent(c.badge)) {
         (Some(Badge::Working), Some(color)) => {
-            let t = phase(l.now, 2400);
-            base.child(halo(color, 3.0 + 2.0 * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
+            let t = breath_phase(l.now, l.scale);
+            base.child(halo(color, 3.0 + GROWTH * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
         }
         (Some(Badge::Starting), Some(color)) => base.child(dot(color)).into_any_element(),
         (_, Some(color)) => base.child(halo(color, 2.5, 0.22)).child(ring).child(dot(color)).into_any_element(),
