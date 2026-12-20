@@ -216,7 +216,7 @@ impl TerminalView {
                         self.read_summaries(cx);
                         self.leave_list();
                         // The keys come here, also from the diff.
-                        self.focus.focus(window);
+                        self.focus.focus(window, cx);
                     }
                 }
                 if in_messages {
@@ -273,7 +273,7 @@ impl TerminalView {
         let Some(target) = rows.get(i).and_then(target) else { return };
         self.search = None;
         match target {
-            Target::Terminal(id) => self.switch_to(id, window),
+            Target::Terminal(id) => self.switch_to(id, window, cx),
             Target::Resume(folder, id) => {
                 self.start(launch::claude(&folder, Launch { conversation: Some(&id), ..Launch::default() }), window, cx)
             }
@@ -680,7 +680,7 @@ fn excerpt(text: &str, query: &str) -> (Vec<String>, bool, bool) {
 mod tests {
     use super::*;
 
-    fn key(s: &str) -> Keystroke {
+    fn key(s: &'static str) -> Keystroke {
         Keystroke::parse(s).unwrap()
     }
 

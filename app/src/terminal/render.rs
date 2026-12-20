@@ -1,7 +1,7 @@
 //! The terminal view, and the screen without a terminal.
 
 use gpui::{
-    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div,
+    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div,
     prelude::*, relative,
 };
 use nerdr_core_protocol::input::MouseAction;
@@ -79,7 +79,7 @@ impl Render for TerminalView {
                         .w(px(self.list_width))
                         .child(topbar::render(self, true, window, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
-                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink()))),
+                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink(1.0)))),
                 )
                 .child(cards)
         } else {
@@ -136,7 +136,7 @@ impl Render for TerminalView {
             }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, window, cx| {
                 if std::mem::take(&mut v.moving_window) && e.pressed_button == Some(MouseButton::Left) {
-                    frame::start_move(window);
+                    window.start_window_move();
                     return;
                 }
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
@@ -256,9 +256,9 @@ impl TerminalView {
         if i == self.focused {
             // The popups read their keys in `key_down`, which the diff would take first.
             if self.popup_open() {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
             } else if self.focus.is_focused(window) {
-                window.focus(&view.focus_handle(cx));
+                window.focus(&view.focus_handle(cx), cx);
             }
         }
         div()
@@ -282,7 +282,7 @@ impl TerminalView {
             .when(self.link.as_ref().is_some_and(|(at, _)| *at == i), |d| d.cursor_pointer())
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
                 cx.stop_propagation();
-                v.focus.focus(w);
+                v.focus.focus(w, cx);
                 v.leave_list();
                 v.focus_pane(i, w);
                 if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
@@ -302,7 +302,7 @@ impl TerminalView {
             // Right and middle not to the program even when it tracks the mouse, as Claude Code
             // does nothing with them.
             .on_mouse_down(MouseButton::Right, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
-                v.right_click(i, e.position, w);
+                v.right_click(i, e.position, w, cx);
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
@@ -327,7 +327,7 @@ impl TerminalView {
                     v.mouse(i, MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
                 }
             }))
-            .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(move |v, e: &ScrollEvent, _, cx| {
                 v.scroll(i, e);
                 cx.notify();
             }))
@@ -360,7 +360,7 @@ impl TerminalView {
             .child(self.title_buttons(i, cx))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
                 v.on_title = true;
-                v.focus.focus(w);
+                v.focus.focus(w, cx);
                 v.leave_list();
                 v.focus_pane(i, w);
                 cx.notify();
@@ -544,7 +544,7 @@ impl TerminalView {
                 s.border_2().border_color(Hsla { a: 0.6, ..accent }).bg(Hsla { a: 0.08, ..accent })
             })
             .on_drop(cx.listener(move |v, paths: &ExternalPaths, w, cx| {
-                v.drop_files(i, paths, w);
+                v.drop_files(i, paths, w, cx);
                 cx.notify();
             }))
     }
@@ -637,6 +637,7 @@ impl Render for Ghost {
                 offset: gpui::point(gpui::px(0.0), gpui::px(10.0)),
                 blur_radius: gpui::px(30.0),
                 spread_radius: gpui::px(0.0),
+                inset: false,
             }])
             .overflow_hidden()
             .child(

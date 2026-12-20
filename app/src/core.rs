@@ -43,7 +43,15 @@ fn norwegian_error(error: ConnectError) -> io::Error {
 
 /// Messages come in batches, so a flood of screen updates is one redraw and not one each.
 pub fn connect() -> io::Result<(Core, UnboundedReceiver<Vec<Message>>)> {
-    let (link, messages) = link::connect().map_err(norwegian_error)?;
+    batched(link::connect())
+}
+
+pub fn connect_at(socket: &std::path::Path, binary: &std::path::Path) -> io::Result<(Core, UnboundedReceiver<Vec<Message>>)> {
+    batched(link::connect_with(socket, binary, true))
+}
+
+fn batched(connected: Result<(Link, mpsc::Receiver<Message>), ConnectError>) -> io::Result<(Core, UnboundedReceiver<Vec<Message>>)> {
+    let (link, messages) = connected.map_err(norwegian_error)?;
     let (tx, rx) = unbounded();
     std::thread::Builder::new()
         .name("core-batches".into())

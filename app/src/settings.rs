@@ -29,6 +29,11 @@ impl Saved {
         Saved(parse(&text.unwrap_or_default()))
     }
 
+    /// The screenshot test reads none of the user's settings.
+    pub fn defaults() -> Saved {
+        Saved(HashMap::new())
+    }
+
     pub fn get(&self, key: &str) -> Option<&str> {
         self.0.get(key).map(String::as_str)
     }

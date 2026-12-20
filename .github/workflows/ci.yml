@@ -33,7 +33,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: >-
           sudo apt-get update && sudo apt-get install -y zsh
-          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev
       # build.rs spør alltid Zig om versjonen, også når libghostty er i cachen.
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:

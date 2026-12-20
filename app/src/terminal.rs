@@ -337,7 +337,7 @@ impl TerminalView {
             view.restore_previous(cx);
         }
         match target {
-            Target::Existing(id) => view.show(vec![id.clone()], &id, window),
+            Target::Existing(id) => view.show(vec![id.clone()], &id, window, cx),
             Target::New => view.choosing = true,
         }
         cx.observe_window_appearance(window, |view, window, cx| {
@@ -700,12 +700,12 @@ impl TerminalView {
     }
 
     /// The row above or under, which the window shows at once.
-    pub(crate) fn step_list(&mut self, up: bool, window: &mut Window) {
+    pub(crate) fn step_list(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
         let rows = agents::rows(self);
         let at = self.current().and_then(|here| rows.iter().position(|id| id == here));
         let next = if up { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
         if let Some(id) = next.and_then(|i| rows.get(i)).cloned() {
-            self.switch_to(id, window);
+            self.switch_to(id, window, cx);
         }
     }
 
@@ -729,9 +729,9 @@ impl TerminalView {
         if self.list_hidden { 0.0 } else { self.list_width }
     }
 
-    pub fn toggle_list(&mut self, window: &mut Window) {
+    pub fn toggle_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.list_hidden = !self.list_hidden;
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
     }
 
     pub fn toggle_groups(&mut self) {
@@ -852,7 +852,7 @@ impl TerminalView {
             if matches!(self.diffs.get(&id), Some((_, Err(_)))) {
                 self.diffs.remove(&id);
             }
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
             return;
         }
         if !self.focused_is_claude() {

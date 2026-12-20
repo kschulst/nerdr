@@ -166,11 +166,11 @@ fn is_word(c: char) -> bool {
 mod tests {
     use super::*;
 
-    fn key(s: &str) -> Keystroke {
+    fn key(s: &'static str) -> Keystroke {
         Keystroke::parse(s).unwrap()
     }
 
-    fn keys(f: &mut TextField, ks: &[&str]) {
+    fn keys(f: &mut TextField, ks: &[&'static str]) {
         for k in ks {
             f.key(&key(k));
         }

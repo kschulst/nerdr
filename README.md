@@ -22,8 +22,8 @@ appen til den nye. Claude-ene fortsetter samtalen sin.
 På Linux trenger appen disse pakkene. `mesa-vulkan-drivers` er Vulkan-driveren for Intel
 og AMD.
 
-- Ubuntu: `sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers`
-- Fedora: `sudo dnf install libxcb libxkbcommon libxkbcommon-x11 libwayland-client vulkan-loader mesa-vulkan-drivers`
+- Ubuntu: `sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libfontconfig1 libvulkan1 mesa-vulkan-drivers`
+- Fedora: `sudo dnf install libxcb libxkbcommon libxkbcommon-x11 libwayland-client fontconfig vulkan-loader mesa-vulkan-drivers`
 
 ## Kom i gang
 
@@ -109,8 +109,8 @@ er for gammel.
 
 Appen trenger i tillegg disse pakkene på Linux, med Vulkan for å tegne:
 
-- Fedora: `sudo dnf install gcc libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel vulkan-loader mesa-vulkan-drivers`
-- Debian og Ubuntu: `sudo apt install build-essential libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers`
+- Fedora: `sudo dnf install gcc libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel fontconfig-devel vulkan-loader mesa-vulkan-drivers`
+- Debian og Ubuntu: `sudo apt install build-essential libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers`
 
 ```
 core/scripts/fetch-ghostty.sh

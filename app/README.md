@@ -33,6 +33,10 @@ uten å installere eller bytte noe.
 Appen er ikke med i `default-members`, så `cargo test` bygger ikke GPUI. Bruk
 `cargo test -p nerdr-app` og `cargo clippy -p nerdr-app --all-targets`. CI kjører begge.
 
+På macOS tegner `cargo build -p nerdr-core && cargo test -p nerdr-app --test screenshot -- --ignored`
+vinduet med Metal uten å vise det, mot en egen kjerne, og skriver det til
+`target/skjermbilder/vindu.png` og med diffen åpen til `diff.png`. Uten `--ignored` hopper testen over, siden CI ikke har GPU.
+
 ## Taster
 
 Midlertidige, til prefikstastene fra TUI-en kommer. Tabellen er for macOS. På Linux er
@@ -92,7 +96,7 @@ bundelen.
   grupperingen av kortene, og tittelen øverst i rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
 - `diff.rs`: jetdiff i stedet for terminalen, i fargene til appen. jetdiff hentes fra branchen
-  `nerdr` i forken `nicolayro/jetdiff`, med Rust 1.99.
+  `nerdr-gpui-03` i forken `nicolayro/jetdiff`.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.
   Lista, tilstandene og søket kommer fra `nerdr-client` (`Roster`, `list`, `search`).
 - `shell_env.rs`: miljøet fra login-skallet.

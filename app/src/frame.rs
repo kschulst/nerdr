@@ -33,7 +33,7 @@ pub fn render(content: Div, line: Hsla, window: &mut Window) -> Div {
     };
     window.set_client_inset(SHADOW);
     let border = sides(tiling, BORDER);
-    let shadow = BoxShadow { color: crate::theme::outside(0.4), offset: point(px(0.0), px(0.0)), blur_radius: SHADOW / 2.0, spread_radius: px(0.0) };
+    let shadow = BoxShadow { color: crate::theme::outside(0.4), offset: point(px(0.0), px(0.0)), blur_radius: SHADOW / 2.0, spread_radius: px(0.0), inset: false };
     let content = content
         .border_color(line)
         .border_t(border.top)
@@ -82,32 +82,4 @@ fn handle(edge: ResizeEdge) -> Div {
 fn sides(tiling: Tiling, width: Pixels) -> Edges<Pixels> {
     let side = |tiled: bool| if tiled { px(0.0) } else { width };
     Edges { top: side(tiling.top), right: side(tiling.right), bottom: side(tiling.bottom), left: side(tiling.left) }
-}
-
-/// GPUI 0.2 moves a window only on Linux. On macOS the window is not movable, or macOS would
-/// take every drag in the top strip, also the title you move a card by.
-#[cfg(target_os = "macos")]
-// objc 0.2's macros test for a `cargo-clippy` feature.
-#[allow(unexpected_cfgs)]
-pub fn start_move(_: &Window) {
-    use objc::runtime::Object;
-    use objc::{class, msg_send, sel, sel_impl};
-    // SAFETY: called from inside GPUI's handler for the mouse event, on the main thread, so
-    // the current event is that one and belongs to this window.
-    unsafe {
-        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-        let event: *mut Object = msg_send![app, currentEvent];
-        if event.is_null() {
-            return;
-        }
-        let window: *mut Object = msg_send![event, window];
-        if !window.is_null() {
-            let _: () = msg_send![window, performWindowDragWithEvent: event];
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn start_move(window: &Window) {
-    window.start_window_move();
 }

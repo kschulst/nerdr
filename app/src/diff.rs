@@ -22,7 +22,8 @@ pub struct Source {
 
 pub fn setup(font_size: f32, t: &crate::theme::Theme, cx: &mut App) {
     jetdiff_ui::load_font(cx);
-    cx.bind_keys(jetdiff_ui::key_bindings());
+    let keys = jetdiff_ui::key_bindings(cx);
+    cx.bind_keys(keys);
     if let Ok(config) = jetdiff_app::config::load() {
         let mut settings = jetdiff_ui::Settings::new(&config, env!("CARGO_PKG_VERSION"));
         settings.theme = jetdiff_ui::UiTheme::new(&theme(t));

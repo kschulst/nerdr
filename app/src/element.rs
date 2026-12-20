@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use gpui::{
     App, BorderStyle, Bounds, ContentMask, Element, ElementId, Entity, FocusHandle, GlobalElementId,
-    Hsla, InputHandler, InspectorElementId, IntoElement, LayoutId, PathBuilder, Pixels, Point,
+    Hsla, InputHandler, InspectorElementId, LayoutId, PathBuilder, Pixels, Point,
     Style, UTF16Selection, Window, fill, outline, point, px, relative, size,
 };
 use nerdr_core_protocol::screen::CursorShape;
@@ -22,13 +22,6 @@ impl TerminalElement {
     }
 }
 
-impl IntoElement for TerminalElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
 
 impl Element for TerminalElement {
     type RequestLayoutState = ();
@@ -120,7 +113,7 @@ impl Element for TerminalElement {
                     paint_glyph(glyph, b, color, light, scale, window);
                 }
                 for (col, line) in &row.texts {
-                    let _ = line.paint(point(origin.x + cell.width * *col as f32, y(r)), cell.height, window, cx);
+                    let _ = line.paint(point(origin.x + cell.width * *col as f32, y(r)), cell.height, gpui::TextAlign::Left, None, window, cx);
                 }
             }
 
@@ -143,7 +136,7 @@ impl Element for TerminalElement {
                     (true, CursorShape::Block) => {
                         window.paint_quad(fill(Bounds { origin: at, size: size(width, cell.height) }, color));
                         if let Some((line, _)) = &c.under {
-                            let _ = line.paint(at, cell.height, window, cx);
+                            let _ = line.paint(at, cell.height, gpui::TextAlign::Left, None, window, cx);
                         }
                     }
                     (true, CursorShape::Bar) => window.paint_quad(fill(Bounds { origin: at, size: size(thin, cell.height) }, color)),
@@ -157,7 +150,7 @@ impl Element for TerminalElement {
             if let (Some(marked), Some(c)) = (&frame.marked, &frame.cursor) {
                 let at = point(origin.x + cell.width * c.at.x, origin.y + cell.height * c.at.y);
                 window.paint_quad(fill(Bounds { origin: at, size: size(marked.width, cell.height) }, frame.background));
-                let _ = marked.paint(at, cell.height, window, cx);
+                let _ = marked.paint(at, cell.height, gpui::TextAlign::Left, None, window, cx);
             }
         });
     }
