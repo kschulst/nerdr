@@ -64,8 +64,8 @@ bruker `NERDR_CORE_SESSION` og en kort temp-mappe, aldri `default`.
 ## Release
 
 `scripts/release.sh patch|minor` fra main. Kratene under `core/` har sin egen
-versjon, som scriptet bare øker når `core/` er endret, og som avgjør om nerdr ber
-om `nerdr oppgrader`.
+versjon, som scriptet bare øker når koden i `core/` er endret, ikke testene og
+dokumentasjonen, og som avgjør om nerdr ber om `nerdr oppgrader`.
 
 ## Konvensjoner
 
