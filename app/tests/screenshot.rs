@@ -180,6 +180,29 @@ mod mac {
             save(&mut cx, &format!("innstillinger-{name}.png"));
         }
 
+        // After the window has started, so its own check does not see the mock, and set here
+        // since the notes would otherwise come from GitHub.
+        unsafe { std::env::set_var("NERDR_MOCK_OPPDATERING", "app") };
+        window.update(&mut cx, |view, _, cx| view.toggle_settings(cx)).unwrap();
+        window.update(&mut cx, |view, _, cx| view.toggle_settings(cx)).unwrap();
+        let press = |cx: &mut VisualTestAppContext, keys: &[&'static str]| {
+            for key in keys {
+                let key = gpui::Keystroke::parse(key).unwrap();
+                window
+                    .update(cx, |view, window, cx| {
+                        view.settings_key(&key, window, cx);
+                        cx.notify();
+                    })
+                    .unwrap();
+            }
+        };
+        press(&mut cx, &["down", "down", "down", "down"]);
+        save(&mut cx, "innstillinger-versjon.png");
+        press(&mut cx, &["enter"]);
+        save(&mut cx, "hva-er-nytt-henter.png");
+        cx.executor().advance_clock(Duration::from_secs(1));
+        save(&mut cx, "hva-er-nytt.png");
+
         window
             .update(&mut cx, |view, _, cx| {
                 view.toggle_help();

@@ -74,7 +74,8 @@ dokumentasjonen, og som avgjør om nerdr ber om `nerdr oppgrader`.
   teksten i vinduet er norsk. Commit-meldinger er norske overalt.
 - Kommentarer forklarer hvorfor, ikke hva.
 - Få avhengigheter og ingen automatisk oppdatering. Det eneste nettverkskallet er
-  `update.rs` i appen, som den gjør én gang i timen når brukeren har sagt ja.
+  `release.rs` i appen. Det gjøres én gang i timen når brukeren har sagt ja, og når
+  brukeren trykker på en knapp under Oppdateringer i innstillingene.
 - JSON fra kommandoene har `versjon`. Felt legges til, men endres ikke.
 
 ## Formatene til Claude Code

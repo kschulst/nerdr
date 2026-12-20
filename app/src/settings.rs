@@ -141,6 +141,8 @@ pub struct Panel {
     /// The fonts are listed instead of the section, with this one chosen.
     fonts: Option<usize>,
     copied: Option<Instant>,
+    /// Which of the two buttons on the version row ↵ presses.
+    version_button: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -165,7 +167,7 @@ enum Row {
     Restore,
     FullscreenHint,
     Updates,
-    CheckNow,
+    Version,
     Theme,
     Font,
     Size,
@@ -180,7 +182,7 @@ enum Row {
 impl Row {
     fn section(self) -> Section {
         match self {
-            Row::Restore | Row::FullscreenHint | Row::Updates | Row::CheckNow => Section::General,
+            Row::Restore | Row::FullscreenHint | Row::Updates | Row::Version => Section::General,
             Row::Theme | Row::Font | Row::Size | Row::Glow => Section::Look,
             Row::Groups | Row::Batches | Row::Replies => Section::List,
             Row::Root(_) | Row::AddRoot => Section::ClaudeCode,
@@ -195,7 +197,7 @@ const FONTS_SHOWN: usize = 11;
 
 impl TerminalView {
     fn stops(&self) -> Vec<Row> {
-        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::CheckNow, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Batches, Row::Replies];
+        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::Version, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Batches, Row::Replies];
         rows.extend((0..self.roots_shown().len()).map(Row::Root));
         rows.push(Row::AddRoot);
         rows
@@ -288,7 +290,10 @@ impl TerminalView {
     fn press(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
         match row {
             Row::Font => self.open_fonts(),
-            Row::CheckNow => crate::update::check_now(self, cx),
+            Row::Version => {
+                let button = self.settings.as_ref().map_or(0, |p| p.version_button);
+                self.press_version(button, cx);
+            }
             Row::AddRoot => self.add_root(cx),
             Row::Root(_) => {}
             _ => self.change(row, 1, window, cx),
@@ -335,7 +340,19 @@ impl TerminalView {
                 self.fullscreen_hint = !self.fullscreen_hint;
                 self.save_settings();
             }
-            Row::CheckNow | Row::Root(_) | Row::AddRoot => {}
+            Row::Version => {
+                if let Some(p) = &mut self.settings {
+                    p.version_button = usize::from(step > 0);
+                }
+            }
+            Row::Root(_) | Row::AddRoot => {}
+        }
+    }
+
+    fn press_version(&mut self, button: usize, cx: &mut Context<Self>) {
+        match button {
+            0 => self.open_history(cx),
+            _ => crate::update::check_now(self, cx),
         }
     }
 
@@ -440,7 +457,7 @@ impl TerminalView {
             Row::Restore => self.restore,
             Row::FullscreenHint => !self.fullscreen_hint,
             Row::Updates => self.updates == Some(true),
-            Row::CheckNow | Row::Root(_) | Row::AddRoot => false,
+            Row::Version | Row::Root(_) | Row::AddRoot => false,
         }
     }
 }
@@ -459,7 +476,7 @@ enum Control {
     Segment(&'static [&'static str], usize),
     Stepper(String),
     Menu(SharedString),
-    Button(&'static str),
+    Buttons([&'static str; 2]),
     Remove,
     None,
 }
@@ -471,7 +488,7 @@ fn texts(view: &TerminalView, row: Row) -> (SharedString, Option<&'static str>, 
         Row::Restore => ("Gjenopprett sesjoner".into(), Some("Åpner sesjonene som kjørte, når maskinen har startet på nytt."), None),
         Row::FullscreenHint => ("Fullscreen-hint".into(), Some("Viser en linje under terminalen når Claude Code ikke er i fullscreen."), None),
         Row::Updates => ("Si fra om nye versjoner".into(), Some("Sjekker én gang i timen. nerdr sender ingenting annet."), None),
-        Row::CheckNow => (concat!("nerdr ", env!("CARGO_PKG_VERSION")).into(), None, None),
+        Row::Version => (concat!("nerdr ", env!("CARGO_PKG_VERSION")).into(), None, None),
         Row::Theme => ("Tema".into(), Some("System følger utseendet i operativsystemet."), None),
         Row::Font => ("Skrift".into(), Some("Brukes i terminalen. Bare skrifter med like brede tegn vises."), None),
         Row::Size => ("Størrelse".into(), Some("Tastene for større og mindre skrift endrer den også."), None),
@@ -490,8 +507,10 @@ fn control(view: &TerminalView, row: Row) -> Control {
         Row::Restore => Control::Switch(view.restore),
         Row::FullscreenHint => Control::Switch(view.fullscreen_hint),
         Row::Updates => Control::Switch(view.updates == Some(true)),
-        Row::CheckNow if matches!(view.update, Some(crate::update::Update::Checking)) => Control::Button("Leter …"),
-        Row::CheckNow => Control::Button("Se etter oppdateringer"),
+        Row::Version => Control::Buttons([
+            "Versjonsnotater",
+            if matches!(view.update, Some(crate::update::Update::Checking)) { "Leter …" } else { "Se etter oppdateringer" },
+        ]),
         Row::Theme => Control::Segment(&["Mørk", "Lys", "System"], view.theme_index()),
         Row::Font => Control::Menu(view.metrics.regular.family.clone()),
         Row::Size => Control::Stepper(format!("{}", view.base_size)),
@@ -525,7 +544,7 @@ fn switch(l: &Look, on: bool, knob_on: gpui::Hsla) -> Div {
         .child(if on { knob.right(px(2.0)) } else { knob.left(px(2.0)) })
 }
 
-fn render_control(view: &TerminalView, l: &Look, row: Row, cx: &mut Context<TerminalView>) -> Option<Div> {
+fn render_control(view: &TerminalView, l: &Look, row: Row, selected: bool, cx: &mut Context<TerminalView>) -> Option<Div> {
     let segment = |options: &'static [&'static str], on: usize, cx: &mut Context<TerminalView>| {
         let parts = options.iter().enumerate().map(|(i, name)| {
             div()
@@ -579,7 +598,32 @@ fn render_control(view: &TerminalView, l: &Look, row: Row, cx: &mut Context<Term
             .py(px(2.0))
             .child(div().font_family(font.clone()).child(font))
             .child(div().text_color(l.ghost).child("▾")),
-        Control::Button(label) => bordered(div()).px(px(10.0)).py(px(2.0)).text_size(px(12.0)).child(label),
+        Control::Buttons(labels) => {
+            let marked = view.settings.as_ref().and_then(|p| p.stop.map(|_| p.version_button));
+            let selected = selected.then_some(marked).flatten();
+            let buttons = labels.into_iter().enumerate().map(|(i, label)| {
+                let fg = l.fg;
+                bordered(div())
+                    .id(("version-button", i))
+                    .px(px(10.0))
+                    .py(px(2.0))
+                    .text_size(px(12.0))
+                    .cursor_pointer()
+                    .hover(move |d| d.text_color(fg))
+                    .when(selected == Some(i), |d| d.bg(l.key_bg()).border_color(l.dim))
+                    .child(label)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+                            clicked(v, row.section());
+                            v.press_version(i, cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+            });
+            div().flex().flex_none().gap(px(8.0)).children(buttons.collect::<Vec<_>>())
+        }
         Control::Remove => div().px(px(4.0)).text_color(l.ghost).cursor_pointer().child("×").on_mouse_down(
             MouseButton::Left,
             cx.listener(move |v, _: &MouseDownEvent, _, cx| {
@@ -631,7 +675,7 @@ fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bo
         .when(selected, |d| d.bg(l.selected))
         .when(!selected, |d| d.hover(|d| d.bg(hover)))
         .child(texts)
-        .children(render_control(view, l, row, cx))
+        .children(render_control(view, l, row, selected, cx))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |v, _: &MouseDownEvent, w, cx| {
@@ -757,12 +801,13 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
         );
     let change = match (panel.fonts, current) {
         (Some(_), _) => Some(l.hint(&["↵"], "Velg", true)),
-        (None, Some(Row::Font | Row::CheckNow | Row::AddRoot)) => Some(l.hint(&["↵"], "Åpne", true)),
+        (None, Some(Row::Font | Row::Version | Row::AddRoot)) => Some(l.hint(&["↵"], "Åpne", true)),
         (None, Some(Row::Root(_))) => Some(l.hint(&["⌫"], "Fjern", true)),
         (None, None) => None,
         (None, Some(_)) => Some(l.hint(&["←", "→"], "Endre", true)),
     };
-    let hints = [Some(l.hint(&["↑", "↓"], "Velg", false)), change, Some(l.hint(&["esc"], "Lukk", false))].into_iter().flatten().collect();
+    let buttons = (panel.fonts.is_none() && current == Some(Row::Version)).then(|| l.hint(&["←", "→"], "Knapp", false));
+    let hints = [Some(l.hint(&["↑", "↓"], "Velg", false)), buttons, change, Some(l.hint(&["esc"], "Lukk", false))].into_iter().flatten().collect();
     let panel = l.panel(theme).w(px(WIDTH)).child(div().flex().child(side).child(main)).child(l.meta(path, hints));
     popup::overlay_dimmed(theme, panel, |v| v.settings = None, DIM, cx)
 }

@@ -1,7 +1,7 @@
 //! The card at the foot of the list about a new release and a core to swap.
 //! `NERDR_MOCK_OPPDATERING=1` pretends there is a release that changes the core,
-//! `=app` one that does not, `=omstart` one the user has to restart for, and installs
-//! and swaps nothing.
+//! `=app` one that does not, `=omstart` one the user has to restart for, `=ingen` that
+//! the installed one is the newest, and installs and swaps nothing.
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -43,12 +43,14 @@ enum Mock {
     App,
     Core,
     Restart,
+    Newest,
 }
 
 fn mock() -> Mock {
     match std::env::var("NERDR_MOCK_OPPDATERING").as_deref() {
         Ok("app") => Mock::App,
         Ok("omstart") => Mock::Restart,
+        Ok("ingen") => Mock::Newest,
         Ok(_) => Mock::Core,
         Err(_) => Mock::No,
     }
@@ -123,6 +125,9 @@ async fn fetch(cx: &mut gpui::AsyncApp) -> std::io::Result<Release> {
         return cx.background_executor().spawn(async { release::latest(env!("CARGO_PKG_VERSION")) }).await;
     }
     cx.background_executor().timer(Duration::from_secs(3)).await;
+    if mock() == Mock::Newest {
+        return Ok(Release { version: env!("CARGO_PKG_VERSION").into(), notes: Vec::new() });
+    }
     let mut parts = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse::<u64>().unwrap_or(0));
     let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
     Ok(Release {
@@ -130,6 +135,25 @@ async fn fetch(cx: &mut gpui::AsyncApp) -> std::io::Result<Release> {
         // As many as skipping three releases gives, to show how much there is to read.
         notes: mock_notes(major, minor),
     })
+}
+
+/// For «Hva er nytt» in the settings.
+pub async fn history(cx: &mut gpui::AsyncApp) -> std::io::Result<Vec<release::Notes>> {
+    if mock() == Mock::No {
+        return cx.background_executor().spawn(async { release::history() }).await;
+    }
+    cx.background_executor().timer(Duration::from_millis(300)).await;
+    let mut parts = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    let mut notes = if mock() == Mock::Newest { Vec::new() } else { mock_notes(major, minor) };
+    let point = |version: String, text: &str| release::Notes { version, sections: vec![("Nytt".into(), vec![text.into()])] };
+    notes.push(point(env!("CARGO_PKG_VERSION").into(), "Hva er nytt kan også åpnes fra innstillingene."));
+    notes.push(point(format!("{major}.{}.0", minor.saturating_sub(1)), "En eldre versjon, så lista har noe å bla i."));
+    Ok(notes)
+}
+
+pub fn can_install() -> bool {
+    mock() != Mock::No || installed()
 }
 
 fn mock_notes(major: u64, minor: u64) -> Vec<release::Notes> {

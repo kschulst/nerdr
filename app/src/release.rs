@@ -1,4 +1,4 @@
-//! The latest release on GitHub, for the notice about a new version. It is the only
+//! The releases on GitHub, for the notice about a new version and what is new. It is the only
 //! network call nerdr makes, and only when you have turned it on.
 
 use std::io;
@@ -20,9 +20,17 @@ pub struct Notes {
     pub sections: Vec<(String, Vec<String>)>,
 }
 
-/// With `curl`, which every Mac has, instead of an HTTP client among the dependencies.
 /// The notes cover every release after `installed`, so skipping versions skips no news.
 pub fn latest(installed: &str) -> io::Result<Release> {
+    parse(&fetch()?, Some(installed)).ok_or_else(|| io::Error::other("svaret fra GitHub hadde ingen versjon"))
+}
+
+pub fn history() -> io::Result<Vec<Notes>> {
+    parse(&fetch()?, None).map(|r| r.notes).ok_or_else(|| io::Error::other("svaret fra GitHub hadde ingen versjon"))
+}
+
+/// With `curl`, which every Mac has, instead of an HTTP client among the dependencies.
+fn fetch() -> io::Result<String> {
     let out = Command::new("curl")
         .args(["-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json"])
         .arg(format!("https://api.github.com/repos/{REPO}/releases?per_page=30"))
@@ -30,11 +38,10 @@ pub fn latest(installed: &str) -> io::Result<Release> {
     if !out.status.success() {
         return Err(io::Error::other(format!("curl: {}", String::from_utf8_lossy(&out.stderr).trim())));
     }
-    parse(&String::from_utf8_lossy(&out.stdout), installed)
-        .ok_or_else(|| io::Error::other("svaret fra GitHub hadde ingen versjon"))
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn parse(json: &str, installed: &str) -> Option<Release> {
+fn parse(json: &str, installed: Option<&str>) -> Option<Release> {
     let list: Vec<serde_json::Value> = serde_json::from_str(json).ok()?;
     let mut releases: Vec<((u64, u64, u64), &str)> = list
         .iter()
@@ -43,7 +50,7 @@ fn parse(json: &str, installed: &str) -> Option<Release> {
         .collect();
     releases.sort_by_key(|r| std::cmp::Reverse(r.0));
     let (major, minor, patch) = releases.first()?.0;
-    let since = parts(installed);
+    let since = installed.and_then(parts);
     let notes = releases
         .iter()
         .take_while(|(v, _)| since.is_none_or(|s| *v > s))
@@ -106,7 +113,7 @@ mod tests {
     fn the_sections_of_the_release_without_markdown() {
         let json = list(&[release("v0.16.0", "**Nytt**\n\n- `Cmd+K` starter en Claude.\n- Varsel om ny versjon.\n\n**Rettet**\n\n- Noe annet.")]);
         assert_eq!(
-            parse(&json, "0.15.2"),
+            parse(&json, Some("0.15.2")),
             Some(Release {
                 version: "0.16.0".into(),
                 notes: vec![Notes {
@@ -125,11 +132,18 @@ mod tests {
             release("v0.19.0", "**Nytt**\n\n- A"),
             release("v0.18.3", "**Nytt**\n\n- Allerede installert"),
         ]);
-        let found = parse(&json, "0.18.3").unwrap();
+        let found = parse(&json, Some("0.18.3")).unwrap();
         assert_eq!(found.version, "0.19.1");
         let versions: Vec<_> = found.notes.iter().map(|n| n.version.as_str()).collect();
         assert_eq!(versions, ["0.19.1", "0.19.0", "0.18.4"]);
         assert_eq!(found.notes[0].sections, [section("Endret", &["C"])]);
+    }
+
+    #[test]
+    fn the_history_has_the_installed_release_and_those_before_it() {
+        let json = list(&[release("v0.19.0", "- B"), release("v0.19.1", "- C"), release("v0.18.4", "- A")]);
+        let versions: Vec<_> = parse(&json, None).unwrap().notes.into_iter().map(|n| n.version).collect();
+        assert_eq!(versions, ["0.19.1", "0.19.0", "0.18.4"]);
     }
 
     #[test]
@@ -139,15 +153,15 @@ mod tests {
             serde_json::json!({ "tag_name": "v0.19.2", "prerelease": true, "body": "- Forhånd" }),
             release("v0.19.1", "- Ute"),
         ]);
-        let found = parse(&json, "0.19.0").unwrap();
+        let found = parse(&json, Some("0.19.0")).unwrap();
         assert_eq!(found.version, "0.19.1");
         assert_eq!(found.notes, [Notes { version: "0.19.1".into(), sections: vec![section("", &["Ute"])] }]);
     }
 
     #[test]
     fn a_tag_that_is_not_a_version_gives_no_release() {
-        assert_eq!(parse(&list(&[release("nightly", "")]), "0.15.2"), None);
-        assert_eq!(parse(r#"{"message":"Not Found"}"#, "0.15.2"), None);
+        assert_eq!(parse(&list(&[release("nightly", "")]), Some("0.15.2")), None);
+        assert_eq!(parse(r#"{"message":"Not Found"}"#, Some("0.15.2")), None);
     }
 
     #[test]
