@@ -25,6 +25,12 @@ const SKIP: [&str; 12] =
     ["node_modules", "target", "build", "dist", "out", "vendor", "__pycache__", "test", "tests", "__tests__", "fixtures", "mocks"];
 /// The folders of macOS in `$HOME`, with more folders than everything else there together.
 const SYSTEM_FOLDERS: [&str; 2] = ["Library", "Applications"];
+/// Reading these makes macOS ask for access in nerdr's name. As a root in
+/// `NERDR_MAPPER` they are still read, for then the user asked for them.
+#[cfg(target_os = "macos")]
+const PROTECTED_FOLDERS: [&str; 6] = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"];
+#[cfg(not(target_os = "macos"))]
+const PROTECTED_FOLDERS: [&str; 0] = [];
 /// So many levels under the root of a git repo are searched for projects.
 /// Outside a repo all the folders count, but in a repo only the projects do,
 /// for there are many more folders than places you start a Claude.
@@ -294,7 +300,7 @@ fn is_hidden(folder: &Path) -> bool {
 /// while the rest is read, and `done` is true for the last. The roots
 /// themselves are not included.
 pub fn walk(roots: &[PathBuf], home: &Path, stop: &AtomicBool, send: impl Fn(Vec<PathBuf>, bool)) {
-    let system_folders = SYSTEM_FOLDERS.map(|m| home.join(m));
+    let left_out: Vec<PathBuf> = SYSTEM_FOLDERS.iter().chain(&PROTECTED_FOLDERS).map(|m| home.join(m)).collect();
     // The folder, how deep it is, and how deep the repo it is in starts.
     let mut queue: VecDeque<(PathBuf, usize, Option<usize>)> = roots.iter().map(|r| (r.clone(), 0, None)).collect();
     let (mut read, mut sent) = (Vec::new(), Instant::now());
@@ -322,7 +328,7 @@ pub fn walk(roots: &[PathBuf], home: &Path, stop: &AtomicBool, send: impl Fn(Vec
         }
         if in_repo.is_none_or(|d| d < PROJECT_DEPTH) {
             below.sort();
-            queue.extend(below.into_iter().filter(|m| !system_folders.contains(m)).map(|m| (m, depth + 1, repo)));
+            queue.extend(below.into_iter().filter(|m| !left_out.contains(m)).map(|m| (m, depth + 1, repo)));
         }
         if !read.is_empty() && sent.elapsed() >= SEND_EVERY {
             send(mem::take(&mut read), false);
@@ -411,6 +417,21 @@ mod tests {
         let nearest_first = ["git", "notater", "git/mono", "notater/2026", "git/mono/apps/web"];
         assert_eq!(found, nearest_first.map(PathBuf::from));
         assert!(done.into_inner());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn the_folders_macos_protects_only_as_a_root() {
+        let home = env::temp_dir().join(format!("nerdr-walk-protected-{}", std::process::id()));
+        fs::create_dir_all(home.join("Documents/prosjekt")).unwrap();
+        let found = |roots: &[PathBuf]| {
+            let found = Mutex::new(Vec::new());
+            walk(roots, &home, &AtomicBool::new(false), |folders, _| found.lock().unwrap().extend(folders));
+            found.into_inner().unwrap()
+        };
+        let under_home = found(std::slice::from_ref(&home));
+        assert_eq!(under_home.contains(&home.join("Documents/prosjekt")), cfg!(not(target_os = "macos")));
+        assert_eq!(found(&[home.join("Documents")]), [home.join("Documents/prosjekt")]);
         fs::remove_dir_all(home).unwrap();
     }
 

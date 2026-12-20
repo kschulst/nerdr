@@ -70,6 +70,11 @@ Krysset på et kort stopper Claude-en med en gang, uten å spørre.
 - nerdr ser bare Claude-er som er startet i nerdr.
 - Mappevelgeren søker i mappene du har brukt Claude i og under `~`.
   `NERDR_MAPPER=~/git:~/kode` i skallets oppstartsfil gjør at den bare søker der.
+  På macOS søker den ikke i Skrivebord, Dokumenter, Nedlastinger, Bilder, Musikk
+  og Filmer, for da spør macOS om tilgang. Står en av dem i `NERDR_MAPPER`, søker den der.
+- nerdr er en terminal, så macOS spør i nerdrs navn når noe som kjører i den leser
+  en beskyttet mappe. Det slipper du ved å gi nerdr «Full disktilgang» under
+  Personvern og sikkerhet, slik som for andre terminaler.
 - Det eneste nettverkskallet er at appen spør GitHub om siste release én gang i
   timen, og bare når du har sagt ja. nerdr oppdaterer seg ikke uten at du ber om det.
 
