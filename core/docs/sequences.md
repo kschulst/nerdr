@@ -34,7 +34,7 @@ The TUI is left out, as it only gets maintenance.
 | Sequence | What | Where it stops | Worth it |
 |---|---|---|---|
 | OSC 9;4 | Progress: percent, busy, error | No callback in the core | Yes: Claude Code sends it while it works |
-| XTVERSION, `TERM_PROGRAM` | Who the terminal is | The core answers `libghostty` and removes `TERM_PROGRAM` | Yes: programs choose features by name |
+| XTVERSION, `TERM_PROGRAM` | Who the terminal is | Nothing of ours: the core removes the inherited `TERM_PROGRAM` and leaves XTVERSION to libghostty's default | Yes: programs choose features by name |
 | BEL | Bell | `events.bell` is sent, the app ignores it | Maybe |
 | OSC 9, OSC 777, Kitty OSC 99 | Desktop notification | No callback | Little: OSC 7501 says the same for Claude |
 | OSC 133 | Prompt, command and output marks | No callback | For shells: jump between commands |
