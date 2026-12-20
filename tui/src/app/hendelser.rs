@@ -124,7 +124,7 @@ impl App {
     fn hendelse(&mut self, hendelse: Event) -> bool {
         let hendelse = match hendelse {
             Event::Screen(skjerm) => return self.ny_skjerm(*skjerm),
-            Event::Bell(_) | Event::Other { .. } => return false,
+            Event::Bell(_) | Event::Clipboard { .. } | Event::Other { .. } => return false,
             hendelse => hendelse,
         };
         match &hendelse {

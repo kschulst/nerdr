@@ -135,7 +135,7 @@ impl Roster {
             }
             Event::Labels { id, labels } => self.change(id, |t| t.set_labels(labels.clone())),
             Event::Size { id, cols, rows } => self.change(id, |t| (t.cols, t.rows) = (*cols, *rows)),
-            Event::Screen(_) | Event::Bell(_) | Event::Other { .. } => Change::Nothing,
+            Event::Screen(_) | Event::Bell(_) | Event::Clipboard { .. } | Event::Other { .. } => Change::Nothing,
         }
     }
 

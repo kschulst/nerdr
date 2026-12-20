@@ -1,6 +1,7 @@
 use crate::display::DisplaySetParams;
 use crate::events::{
-    CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent,
+    ClipboardEvent, CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent,
+    TitleEvent,
 };
 use crate::input::InputParams;
 use crate::restore::TakeResult;
@@ -140,6 +141,9 @@ notifications! {
     EventForeground "events.foreground": ForegroundEvent;
     /// The program rang the bell.
     EventBell "events.bell": IdParams;
+    /// The program asked to put text on the clipboard, with OSC 52. The core keeps no
+    /// clipboard, so a client that wants the copy writes it to its own.
+    EventClipboard "events.clipboard": ClipboardEvent;
     /// The program reported a new status, or cleared it.
     EventStatus "events.status": StatusEvent;
     /// The labels changed. Has all labels after the change.
