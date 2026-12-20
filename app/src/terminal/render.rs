@@ -294,6 +294,12 @@ impl TerminalView {
                 }
                 if v.to_program(i, &e.modifiers) {
                     v.mouse(i, MouseAction::Press, Some(e.button), e.position, &e.modifiers);
+                    // Word and line as in the shells. The program still gets the whole click,
+                    // so its own selection and copy follow along.
+                    if e.click_count >= 2 {
+                        v.mouse(i, MouseAction::Release, Some(e.button), e.position, &e.modifiers);
+                        v.select(i, e.position, e.click_count);
+                    }
                 } else {
                     v.select(i, e.position, e.click_count);
                 }
