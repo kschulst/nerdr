@@ -212,6 +212,7 @@ impl TerminalView {
                         self.task = None;
                         self.settings = None;
                         self.help = None;
+                        self.news = None;
                         self.search = Some(AgentSearch { field: TextField::new(typed), in_messages, chosen: 0 });
                         self.read_summaries(cx);
                         self.leave_list();

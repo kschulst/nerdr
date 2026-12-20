@@ -190,6 +190,7 @@ impl TerminalView {
         self.task = None;
         self.search = None;
         self.settings = None;
+        self.news = None;
         self.help = Some(Help::default());
     }
 

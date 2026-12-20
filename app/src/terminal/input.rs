@@ -53,6 +53,12 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
+        if self.news.is_some() {
+            self.news_key(k, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.help.is_some() {
             self.help_key(k);
             cx.stop_propagation();

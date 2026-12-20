@@ -9,6 +9,7 @@ mod glyphs;
 mod grid;
 mod front;
 mod help;
+mod news;
 mod keys;
 mod links;
 mod menu;

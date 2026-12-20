@@ -24,7 +24,7 @@ const HANGS: u64 = 60;
 pub enum Update {
     Ask,
     Checking,
-    Available { release: Release, notes: bool },
+    Available { release: Release },
     /// Since when, for an installer that hangs shows no other sign.
     Installing(std::time::Instant),
     CoreNeeded { core: String, app: String },
@@ -106,7 +106,7 @@ fn check(cx: &mut Context<TerminalView>) {
             let seen = [&view.skipped, &view.announced].iter().any(|v| v.as_deref() == Some(release.version.as_str()));
             if new && !seen && view.update.is_none() {
                 view.announced = Some(release.version.clone());
-                view.update = Some(Update::Available { release, notes: false });
+                view.update = Some(Update::Available { release });
                 cx.notify();
             }
         });
@@ -120,15 +120,69 @@ fn check(cx: &mut Context<TerminalView>) {
 
 async fn fetch(cx: &mut gpui::AsyncApp) -> std::io::Result<Release> {
     if mock() == Mock::No {
-        return cx.background_executor().spawn(async { release::latest() }).await;
+        return cx.background_executor().spawn(async { release::latest(env!("CARGO_PKG_VERSION")) }).await;
     }
     cx.background_executor().timer(Duration::from_secs(3)).await;
     let mut parts = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse::<u64>().unwrap_or(0));
     let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
     Ok(Release {
         version: format!("{major}.{}.0", minor + 1),
-        notes: vec!["Varsel om ny versjon i appen".into(), "Venter vises bare når noe venter".into()],
+        // As many as skipping three releases gives, to show how much there is to read.
+        notes: mock_notes(major, minor),
     })
+}
+
+fn mock_notes(major: u64, minor: u64) -> Vec<release::Notes> {
+    let notes = |version: String, sections: &[(&str, &[&str])]| release::Notes {
+        version,
+        sections: sections.iter().map(|(t, p)| (t.to_string(), p.iter().map(|p| p.to_string()).collect())).collect(),
+    };
+    vec![
+        notes(
+            format!("{major}.{}.0", minor + 1),
+            &[
+                (
+                    "Nytt",
+                    &[
+                        "Innstillingene (Cmd+,) har fått nytt design, delt i Generelt, Utseende, Agentliste og Claude Code, med brytere, valg og en forklaring under hver innstilling.",
+                        "Tastatursnarveiene (Cmd+?) har samme ramme som innstillingene.",
+                        "Når ingen terminal er åpen, viser appen hvordan du starter en ny Claude (Cmd+N) eller fortsetter en samtale (Cmd+E).",
+                    ],
+                ),
+                ("Endret", &["Skriftstørrelsen i innstillingene skalerer hele vinduet, som Cmd+ og Cmd− gjør.", "Dobbelt- og trippelklikk markerer også når Claude Code har musa, og Kopier står i høyreklikkmenyen."]),
+                ("Rettet", &["Raden under musa lyser opp med en gang i innstillingene og tastatursnarveiene."]),
+            ],
+        ),
+        notes(
+            format!("{major}.{minor}.4"),
+            &[
+                (
+                    "Nytt",
+                    &[
+                        "Cmd+E finner en sesjon på tittel, prosjekt og branch, både de som kjører og de som er lukket. Uten søk står de som kjører først.",
+                        "Cmd+R søker i alt du og Claude har skrevet i samtalene, med treffene ved siden av.",
+                        "Farger i innstillingene går fra Av til 100 i steg på 10. 50 er som før.",
+                    ],
+                ),
+                ("Endret", &["Velgeren har fanene Sesjoner og Ny, til høyre i feltet.", "Cmd+E og Cmd+N har mindre luft mellom radene."]),
+                ("Rettet", &["Cmd+Tab inn i appen var tregt mens en Claude jobbet. Appen tegner nå sjeldnere og bruker mindre GPU per bilde."]),
+            ],
+        ),
+        notes(
+            format!("{major}.{minor}.3"),
+            &[
+                (
+                    "Nytt",
+                    &[
+                        "Høyreklikk i en terminal gir en meny med kopier, lim inn, lenken under musa, nytt skall og diff.",
+                        "Midtklikk limer inn. På Linux limer det inn fra PRIMARY.",
+                        "«System» under Tema velger mørkt eller lyst etter systemet.",
+                    ],
+                ),
+                ("Endret", &["Kortet til Claude-en har også ×.", "Knappen ? heter Tastatursnarveier."]),
+            ],
+        ),
+    ]
 }
 
 /// From the menu or the settings, so a skipped version is shown again, and the answer is
@@ -151,7 +205,7 @@ pub fn check_now(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
             match found {
                 Ok(release) if release::newer(&release.version, env!("CARGO_PKG_VERSION")) => {
                     view.announced = Some(release.version.clone());
-                    view.update = Some(Update::Available { release, notes: false });
+                    view.update = Some(Update::Available { release });
                 }
                 Ok(_) => done(view, cx, format!("{} er den nyeste versjonen", env!("CARGO_PKG_VERSION"))),
                 Err(_) => view.update = Some(Update::Failed("Fikk ikke svar fra GitHub".into())),
@@ -267,7 +321,7 @@ fn relaunch(view: &mut TerminalView, cx: &mut Context<TerminalView>, done: &str)
     }
 }
 
-fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+pub(crate) fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let Some(Update::Available { release, .. }) = &view.update else { return };
     let version = release.version.clone();
     view.update = Some(Update::Installing(std::time::Instant::now()));
@@ -363,31 +417,11 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
             .child(heading(l.accent, "Si fra om nye versjoner?", &l))
             .child(detail("nerdr spør GitHub én gang i timen.", &l))
             .child(buttons(("Ja", |v, cx| answer(v, true, cx)), ("Nei", |v, cx| answer(v, false, cx)), &l, cx)),
-        Update::Available { release, notes } => {
-            let has_notes = !release.notes.is_empty();
-            let notes = *notes && has_notes;
-            column()
-                .child(heading(l.accent, format!("nerdr {} er ute", release.version), &l).when(has_notes, |d| {
-                    d.child(link("notes", if notes { "Skjul" } else { "Hva er nytt" }, &l, cx, |view, _| {
-                        if let Some(Update::Available { notes, .. }) = &mut view.update {
-                            *notes = !*notes;
-                        }
-                    }))
-                }))
-                .when(notes, |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .pl(px(16.0))
-                            .text_size(px(12.0))
-                            .text_color(l.dim)
-                            .children(release.notes.iter().take(8).map(|n| format!("· {n}"))),
-                    )
-                })
-                .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx))
-        }
+        Update::Available { release } => column()
+            .child(heading(l.accent, format!("nerdr {} er ute", release.version), &l).when(!release.notes.is_empty(), |d| {
+                d.child(link("notes", "Hva er nytt", &l, cx, |view, _| view.open_news()))
+            }))
+            .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx)),
         Update::Checking => working("Leter etter oppdateringer …", &l),
         Update::Installing(since) => {
             let seconds = since.elapsed().as_secs();

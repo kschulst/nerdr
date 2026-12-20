@@ -54,6 +54,7 @@ impl TerminalView {
         self.search = None;
         self.settings = None;
         self.help = None;
+        self.news = None;
         self.task.get_or_insert_default();
     }
 

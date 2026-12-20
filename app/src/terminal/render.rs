@@ -185,6 +185,7 @@ impl Render for TerminalView {
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
             .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
             .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
+            .children(self.news.as_ref().and_then(|n| crate::news::render(self, n, cx)))
             .children(self.menu.as_ref().map(|m| crate::menu::render(self, m, cx)))
             .child(file_drag_ended());
         frame::render(root, hsla(self.theme.ink(self.panel(), 0.15)), window)

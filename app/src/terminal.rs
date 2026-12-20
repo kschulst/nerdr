@@ -120,6 +120,7 @@ pub struct TerminalView {
     pub search_cache: std::cell::RefCell<Option<((String, bool, u64), std::rc::Rc<Vec<nerdr_client::history::Found>>)>>,
     pub settings: Option<crate::settings::Panel>,
     pub help: Option<crate::help::Help>,
+    pub news: Option<crate::news::News>,
     pub menu: Option<crate::menu::Menu>,
     /// The monospaced fonts for the settings, empty while they are read.
     pub fonts: Option<Vec<SharedString>>,
@@ -252,6 +253,7 @@ impl TerminalView {
             search_cache: Default::default(),
             settings: None,
             help: None,
+            news: None,
             menu: None,
             fonts: None,
             chosen_font: saved.get("font").map(str::to_string),
@@ -436,6 +438,7 @@ impl TerminalView {
         self.search = None;
         self.settings = None;
         self.help = None;
+        self.news = None;
         self.picker = Some(picker);
     }
 
@@ -782,7 +785,7 @@ impl TerminalView {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some()
+        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some() || self.news.is_some()
     }
 
     /// With a connection of its own, since each start waits for the one before it.
