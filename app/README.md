@@ -95,6 +95,7 @@ bundelen.
 - `topbar.rs`: linja over lista, med knappene for lista, ny sesjon og
   grupperingen av kortene, og tittelen øverst i rammen rundt terminalen.
 - `agents.rs`: lista til venstre.
+- `front.rs`: siden i kortet når ingen terminal er åpen, med Cmd+N og Cmd+E.
 - `diff.rs`: jetdiff i stedet for terminalen, i fargene til appen. jetdiff hentes fra branchen
   `nerdr-gpui-03` i forken `nicolayro/jetdiff`.
 - `core.rs`: koblingen til kjernen, med en tråd som sender meldingene videre til GPUI.

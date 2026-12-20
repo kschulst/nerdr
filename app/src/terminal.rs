@@ -725,7 +725,7 @@ impl TerminalView {
         self.theme.ink(self.terminal_bg(), 0.18)
     }
 
-    fn terminal_bg(&self) -> nerdr_core_protocol::display::Rgb {
+    pub(crate) fn terminal_bg(&self) -> nerdr_core_protocol::display::Rgb {
         self.pane().map_or(self.theme.background, |p| p.background(self.theme))
     }
 

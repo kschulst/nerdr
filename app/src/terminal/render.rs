@@ -10,8 +10,7 @@ use crate::agents;
 use crate::frame;
 use crate::picker;
 use crate::scale::px;
-use crate::shortcuts::{self, Command};
-use crate::popup::Look;
+use crate::shortcuts;
 use crate::topbar;
 use crate::element::TerminalElement;
 use crate::theme::{UI_FONT, hsla};
@@ -43,7 +42,7 @@ impl Render for TerminalView {
         let cards = if let Some(error) = &self.error {
             cards.child(lone(self).child(Self::padded(div().child(error.clone()))))
         } else if self.panes.is_empty() && !self.choosing {
-            cards.child(lone(self).child(Self::padded(div().size_full().child(self.empty(cx)))))
+            cards.child(lone(self).child(Self::padded(div().size_full().child(crate::front::render(self, cx)))))
         } else if self.panes.is_empty() {
             cards.child(lone(self))
         } else {
@@ -569,44 +568,6 @@ impl TerminalView {
             })))
     }
 
-    fn empty(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let dim = hsla(self.theme.subdued());
-        div()
-            .id("empty")
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(14.0))
-            .font_family(UI_FONT)
-            .text_size(px(13.0))
-            .text_color(dim)
-            .child("Ingen sesjoner")
-            .child(
-                div()
-                    .id("new-session")
-                    .px(px(14.0))
-                    .py(px(6.0))
-                    .rounded(px(7.0))
-                    .text_color(hsla(self.theme.foreground))
-                    .bg(hsla(self.theme.ink(self.theme.background, 0.08)))
-                    .hover(|s| s.bg(hsla(self.theme.ink(self.theme.background, 0.14))))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child("Ny sesjon")
-                    .child(Look::new(self.theme).key(shortcuts::label(Command::New)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                            view.open_picker(cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    ),
-            )
-    }
 }
 
 /// A card being moved, by the place it had.

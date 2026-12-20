@@ -34,13 +34,13 @@ mod mac {
     }
 
     impl Core {
-        fn start() -> Core {
+        fn start(name: &str) -> Core {
             let binary = std::env::var_os("NERDR_CORE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/debug/nerdr-core"));
             assert!(binary.exists(), "no core at {}, build it with `cargo build -p nerdr-core`", binary.display());
             // A socket path longer than 104 bytes does not work on macOS, and TMPDIR is long.
-            let folder = PathBuf::from(format!("/tmp/nerdr-shot-{}", std::process::id()));
+            let folder = PathBuf::from(format!("/tmp/nerdr-shot-{}{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(folder.join("state")).unwrap();
             // The core will not listen in a folder others can read.
@@ -49,7 +49,7 @@ mod mac {
             let server = Command::new(&binary)
                 .arg("server")
                 .env_remove("NERDR_CORE_TERMINAL")
-                .env("NERDR_CORE_SESSION", format!("nerdr-app-shot-{}", std::process::id()))
+                .env("NERDR_CORE_SESSION", format!("nerdr-app-shot-{}{name}", std::process::id()))
                 .env("NERDR_CORE_SOCKET", &socket)
                 .env("XDG_STATE_HOME", folder.join("state"))
                 .stdin(Stdio::null())
@@ -130,7 +130,7 @@ mod mac {
     }
 
     pub fn screenshot() {
-        let core = Core::start();
+        let core = Core::start("");
         let repo = core.make_repo();
         let id = core.start_terminal(&repo);
         let link = connect_at(&core.socket, &core.binary).unwrap();
@@ -198,5 +198,21 @@ mod mac {
             }
             save(&mut cx, &format!("hjelp-{name}.png"));
         }
+
+        // A core with no terminals, so the window shows what it has when nothing is open.
+        let empty = Core::start("-tom");
+        let mut link = Some(connect_at(&empty.socket, &empty.binary).unwrap());
+        let front = cx
+            .open_offscreen_window(size(px(1310.0), px(720.0)), |window, cx| {
+                nerdr_app::build_view(link.take().unwrap(), Target::New, &saved, window, cx)
+            })
+            .unwrap();
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(25));
+            cx.run_until_parked();
+        }
+        let file = folder.join("forside.png");
+        cx.capture_screenshot(front.into()).unwrap().save(&file).unwrap();
+        println!("{}", file.display());
     }
 }

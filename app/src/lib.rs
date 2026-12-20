@@ -7,6 +7,7 @@ mod frame;
 mod glow;
 mod glyphs;
 mod grid;
+mod front;
 mod help;
 mod keys;
 mod links;
