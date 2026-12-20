@@ -1,6 +1,7 @@
 //! The card at the foot of the list about a new release and a core to swap.
 //! `NERDR_MOCK_OPPDATERING=1` pretends there is a release that changes the core,
-//! `=app` one that does not, and installs and swaps nothing.
+//! `=app` one that does not, `=omstart` one the user has to restart for, and installs
+//! and swaps nothing.
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -29,6 +30,8 @@ pub enum Update {
     CoreNeeded { core: String, app: String },
     SwappingCore,
     Failed(String),
+    /// What was done, when the app could not start itself again.
+    Restart(String),
     Done(String),
     /// Shrunk to a line by «Senere», which opens it again.
     Later(Box<Update>),
@@ -39,11 +42,13 @@ enum Mock {
     No,
     App,
     Core,
+    Restart,
 }
 
 fn mock() -> Mock {
     match std::env::var("NERDR_MOCK_OPPDATERING").as_deref() {
         Ok("app") => Mock::App,
+        Ok("omstart") => Mock::Restart,
         Ok(_) => Mock::Core,
         Err(_) => Mock::No,
     }
@@ -242,20 +247,23 @@ fn run(
 }
 
 /// The terminals live in the core, so the window can go and come back without them.
-fn relaunch(cx: &mut Context<TerminalView>) {
-    let mut command = match bundle() {
+fn relaunch(view: &mut TerminalView, cx: &mut Context<TerminalView>, done: &str) {
+    let command = match bundle() {
         Some(app) => {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", "sleep 1; open \"$0\""]).arg(app);
-            c
+            Some(c)
         }
-        None => match std::env::current_exe() {
-            Ok(exe) => Command::new(exe),
-            Err(_) => return,
-        },
+        // The installer moves a new file in place, and Linux then gives the old one's path
+        // with « (deleted)» after it, which cannot be started.
+        None if cfg!(target_os = "linux") => None,
+        None => std::env::current_exe().ok().map(Command::new),
     };
-    if command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().is_ok() {
+    let started = command.is_some_and(|mut c| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().is_ok());
+    if started {
         cx.quit();
+    } else {
+        view.update = Some(Update::Restart(done.into()));
     }
 }
 
@@ -267,14 +275,12 @@ fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
         Mock::No => {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", &release::install_command()]);
-            run(cx, c, "oppdater.log", |_, cx| relaunch(cx));
+            run(cx, c, "oppdater.log", |view, cx| relaunch(view, cx, "nerdr er oppdatert!"));
         }
-        m => later(cx, 3, move |view, cx| {
-            if m == Mock::Core {
-                view.update = Some(Update::CoreNeeded { core: nerdr_core_protocol::CORE_VERSION.into(), app: version });
-            } else {
-                done(view, cx, format!("Oppdatert til {version}"));
-            }
+        m => later(cx, 3, move |view, cx| match m {
+            Mock::Core => view.update = Some(Update::CoreNeeded { core: nerdr_core_protocol::CORE_VERSION.into(), app: version }),
+            Mock::Restart => view.update = Some(Update::Restart("nerdr er oppdatert!".into())),
+            _ => done(view, cx, format!("Oppdatert til {version}")),
         }),
     }
 }
@@ -289,7 +295,7 @@ fn swap_core(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
         Mock::No => {
             let mut c = Command::new(nerdr_beside(std::env::current_exe().ok().as_deref()));
             c.args(["oppgrader", "--ja", "--fra", &from]);
-            run(cx, c, "oppgrader.log", |_, cx| relaunch(cx));
+            run(cx, c, "oppgrader.log", |view, cx| relaunch(view, cx, "Kjernen er byttet!"));
         }
         _ => later(cx, 3, move |view, cx| done(view, cx, format!("Kjernen er byttet, og {n} Claude-er er startet igjen"))),
     }
@@ -419,6 +425,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
             .child(heading(hsla(t.ansi[1]), "Det gikk ikke", &l))
             .child(detail(text.clone(), &l))
             .child(div().pl(px(16.0)).child(link("close", "Lukk", &l, cx, |view, _| view.update = None))),
+        Update::Restart(text) => column()
+            .child(heading(l.accent, text.clone(), &l))
+            .child(detail("Start nerdr på nytt for at endringene skal tre i kraft.", &l))
+            .child(buttons(("Avslutt nerdr", |_, cx| cx.quit()), ("Lukk", |v, _| v.update = None), &l, cx)),
         Update::Done(text) => div()
             .flex()
             .items_center()
