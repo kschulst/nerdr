@@ -134,6 +134,7 @@ impl Render for TerminalView {
                 }
             }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, window, cx| {
+                v.hover_image(e, cx);
                 if std::mem::take(&mut v.moving_window) && e.pressed_button == Some(MouseButton::Left) {
                     window.start_window_move();
                     return;
@@ -187,12 +188,24 @@ impl Render for TerminalView {
             .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
             .children(self.news.as_ref().and_then(|n| crate::news::render(self, n, cx)))
             .children(self.menu.as_ref().map(|m| crate::menu::render(self, m, cx)))
+            .children(self.preview.as_ref().and_then(|(path, at)| crate::preview::render(self, path, *at, window, cx)))
             .child(file_drag_ended());
         frame::render(root, hsla(self.theme.ink(self.panel(), 0.15)), window)
     }
 }
 
 impl TerminalView {
+    fn hover_image(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let over = (self.image_preview && e.pressed_button.is_none() && !self.popup_open())
+            .then(|| self.link_at(e.position))
+            .flatten()
+            .and_then(|(_, l)| crate::links::image(&l.url));
+        if over.as_ref() != self.preview.as_ref().map(|(p, _)| p) {
+            self.preview = over.map(|p| (p, e.position));
+            cx.notify();
+        }
+    }
+
     fn in_bar(&self, e: &MouseDownEvent, window: &Window) -> bool {
         f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT * self.zoom()
     }

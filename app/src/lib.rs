@@ -16,6 +16,7 @@ mod links;
 mod menu;
 mod picker;
 mod popup;
+mod preview;
 mod release;
 mod scale;
 mod search;

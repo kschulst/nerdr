@@ -10,7 +10,7 @@ use crate::hjelp::MERKER;
 
 /// Det brukeren vil, med musen og med tastaturet. Musen står først, for de
 /// fleste kan ikke tastene.
-const OFTEST: [(&str, &str, &str); 17] = [
+const OFTEST: [(&str, &str, &str); 18] = [
     ("Starte en ny Claude", "knappen for ny sesjon øverst i agentlista, søk fram mappa og trykk ⏎", "Cmd+N"),
     ("Spørre om noe uten et prosjekt", "", "Cmd+Shift+N"),
     ("Fortsette en tidligere samtale", "", "Cmd+R"),
@@ -27,6 +27,7 @@ const OFTEST: [(&str, &str, &str); 17] = [
     ("Bare ett kort på skjermen, eller alle igjen", "knappen ved siden av lista", "Cmd+Enter"),
     ("Kopiere tekst", "dra over teksten, og trykk Cmd+C. Sporer programmet musen, holder du Shift", "Cmd+C"),
     ("Større eller mindre skrift", "", "Cmd+plus, Cmd+minus, Cmd+0"),
+    ("Se et bilde Claude har fått eller skrevet stien til", "hold musen over lenken, og Cmd+klikk for å åpne det. Lenkene fra Claude Code slås av i innstillingene og gjelder Claude-er som startes etterpå", ""),
     ("Innstillinger og alle tastene", "", "Cmd+, og Cmd+?"),
 ];
 

@@ -188,12 +188,17 @@ pub struct TerminalView {
     pub announced: Option<String>,
     /// Start what the previous core ran, when the core has just started.
     pub restore: bool,
+    /// `FORCE_HYPERLINK` for the Claudes started from here.
+    pub claude_links: bool,
+    pub image_preview: bool,
     /// Turned off with the `×` on the hint.
     pub fullscreen_hint: bool,
     /// Until it is done, an empty list is not a reason to start a shell.
     restoring: bool,
     /// The link under the mouse while Cmd is held, and the pane it is in.
     link: Option<(usize, links::Link)>,
+    /// The image under the mouse, and where the mouse came onto the link.
+    pub(crate) preview: Option<(std::path::PathBuf, Point<Pixels>)>,
     _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
@@ -295,9 +300,12 @@ impl TerminalView {
             checking: false,
             announced: None,
             restore: saved.get("restore") == Some("on"),
+            claude_links: saved.get("links") != Some("off"),
+            image_preview: saved.get("image_preview") != Some("off"),
             fullscreen_hint: saved.get("fullscreen_hint") != Some("off"),
             restoring: false,
             link: None,
+            preview: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
             _tick: cx.spawn_in(window, async move |this, cx| loop {
@@ -377,8 +385,12 @@ impl TerminalView {
         let (cols, rows) = self.fits(crate::frame::inner_size(window));
         let cols = if self.start_beside { cols / (self.panes.len() as u16 + 1) } else { cols };
         let params = StartParams { cols: Some(cols), rows: Some(rows), ..params };
+        let links = self.claude_links && Labels::parse(&params.labels).for_claude;
         cx.spawn(async move |this, cx| {
-            let env = cx.background_executor().spawn(async { shell_env::vars() }).await;
+            let mut env = cx.background_executor().spawn(async { shell_env::vars() }).await;
+            if links {
+                launch::with_links(&mut env);
+            }
             let params = StartParams { env: Some(env), ..params };
             let _ = this.update(cx, |view, _| view.core.call::<TerminalStart>(params, Some(Pending::Start)));
         })
@@ -815,8 +827,18 @@ impl TerminalView {
     /// With a connection of its own, since each start waits for the one before it.
     fn restore_previous(&mut self, cx: &mut Context<Self>) {
         self.restoring = true;
+        let links = self.claude_links;
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async { nerdr_client::restore::restore_all(&shell_env::vars()) }).await;
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut env = shell_env::vars();
+                    if links {
+                        launch::with_links(&mut env);
+                    }
+                    nerdr_client::restore::restore_all(&env)
+                })
+                .await;
             let _ = this.update(cx, |view, cx| {
                 view.restoring = false;
                 match done {
@@ -864,6 +886,12 @@ impl TerminalView {
         }
         if self.inbox_below {
             text += "inbox=bottom\n";
+        }
+        if !self.claude_links {
+            text += "links=off\n";
+        }
+        if !self.image_preview {
+            text += "image_preview=off\n";
         }
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");

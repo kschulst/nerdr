@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use nerdr_core_protocol::screen::Row;
 
 /// Where a link is on the screen: a column range on each row it covers.
@@ -84,7 +86,8 @@ fn url_end(chars: &[char], start: usize) -> usize {
     end
 }
 
-/// The link at a cell: an OSC 8 hyperlink, or a URL written out in the text.
+/// The link at a cell: an OSC 8 hyperlink, or a URL or the path to an image written out
+/// in the text.
 pub fn at(rows: &[Row], col: usize, row: usize) -> Option<Link> {
     if row >= rows.len() {
         return None;
@@ -106,7 +109,60 @@ pub fn at(rows: &[Row], col: usize, row: usize) -> Option<Link> {
         }
         search = end.max(start + 1);
     }
-    None
+    let (start, end) = image_path(&chars, i)?;
+    let path: String = chars[start..end].iter().collect();
+    Some(Link { url: file_url(Path::new(&path)), spans: spans(&cells[start..end]) })
+}
+
+const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
+fn is_image(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| IMAGES.iter().any(|i| e.eq_ignore_ascii_case(i)))
+}
+
+/// Only images, since opening a path opens it in its app, which for a `.app` or a
+/// `.command` runs it.
+fn image_path(chars: &[char], i: usize) -> Option<(usize, usize)> {
+    let start = (0..=i).rev().find(|&s| chars[s] == '/' && (s == 0 || ends_url(chars[s - 1]) || "([".contains(chars[s - 1])))?;
+    let end = url_end(chars, start);
+    let path: String = chars[start..end].iter().collect();
+    ((start..end).contains(&i) && is_image(Path::new(&path))).then_some((start, end))
+}
+
+fn file_url(path: &Path) -> String {
+    let mut url = String::from("file://");
+    for &b in path.to_string_lossy().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+            url.push(b as char);
+        } else {
+            url.push_str(&format!("%{b:02X}"));
+        }
+    }
+    url
+}
+
+/// The image a link goes to, to show while the mouse is over it.
+pub fn image(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = rest.as_bytes();
+    let mut path = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%').then(|| rest.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(b) => {
+                path.push(b);
+                i += 3;
+            }
+            None => {
+                path.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    let path = PathBuf::from(String::from_utf8(path).ok()?);
+    (path.is_absolute() && is_image(&path)).then_some(path)
 }
 
 fn find(chars: &[char], text: &str, needle: &str, from: usize) -> Option<usize> {
@@ -158,5 +214,24 @@ mod tests {
             wrapped: false,
         }];
         assert_eq!(at(&rows, 4, 0), Some(Link { url: "https://nerdr.no".into(), spans: vec![(0, 3, 6)] }));
+    }
+
+    #[test]
+    fn a_path_to_an_image_is_a_link_and_other_paths_are_not() {
+        let rows = [row("lagret i /tmp/skjerm bilde/ø.png. og /Applications/X.app", false)];
+        assert_eq!(at(&rows, 12, 0), None);
+        let rows = [row("lagret i (/tmp/skjermbilde/ø.png). og /Applications/X.app", false)];
+        let link = at(&rows, 12, 0).unwrap();
+        assert_eq!(link.url, "file:///tmp/skjermbilde/%C3%B8.png");
+        assert_eq!(link.spans, [(0, 10, 32)]);
+        assert_eq!(image(&link.url), Some(PathBuf::from("/tmp/skjermbilde/ø.png")));
+        assert_eq!(at(&rows, 45, 0), None);
+    }
+
+    #[test]
+    fn only_images_are_shown() {
+        assert_eq!(image("file:///private/tmp/a/1.PNG"), Some(PathBuf::from("/private/tmp/a/1.PNG")));
+        assert_eq!(image("file:///tmp/a.txt"), None);
+        assert_eq!(image("https://nerdr.no/a.png"), None);
     }
 }

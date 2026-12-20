@@ -115,7 +115,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 16] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "project_roots", "font", "font_size", "animations", "inbox"];
+const KEYS: [&str; 18] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "links", "image_preview", "skipped", "project_roots", "font", "font_size", "animations", "inbox"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
@@ -196,6 +196,8 @@ enum Row {
     Placement,
     Batches,
     Replies,
+    Links,
+    ImagePreview,
     Root(usize),
     AddRoot,
 }
@@ -206,7 +208,7 @@ impl Row {
             Row::Restore | Row::FullscreenHint | Row::Updates | Row::Version => Section::General,
             Row::Theme | Row::Font | Row::Size | Row::Glow => Section::Look,
             Row::Groups | Row::Animations | Row::Placement | Row::Batches | Row::Replies => Section::List,
-            Row::Root(_) | Row::AddRoot => Section::ClaudeCode,
+            Row::Links | Row::ImagePreview | Row::Root(_) | Row::AddRoot => Section::ClaudeCode,
         }
     }
 }
@@ -227,7 +229,7 @@ const FONTS_SHOWN: usize = 11;
 
 impl TerminalView {
     fn stops(&self) -> Vec<Row> {
-        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::Version, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Animations, Row::Placement, Row::Batches, Row::Replies];
+        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::Version, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Animations, Row::Placement, Row::Batches, Row::Replies, Row::Links, Row::ImagePreview];
         // They are about the inbox layout only.
         rows.retain(|r| self.layout == Layout::Inbox || !matches!(r, Row::Animations | Row::Placement));
         rows.extend((0..self.roots_shown().len()).map(Row::Root));
@@ -376,6 +378,15 @@ impl TerminalView {
                 self.fullscreen_hint = !self.fullscreen_hint;
                 self.save_settings();
             }
+            Row::Links => {
+                self.claude_links = !self.claude_links;
+                self.save_settings();
+            }
+            Row::ImagePreview => {
+                self.image_preview = !self.image_preview;
+                self.preview = None;
+                self.save_settings();
+            }
             Row::Version => {
                 if let Some(p) = &mut self.settings {
                     p.version_button = usize::from(step > 0);
@@ -499,6 +510,8 @@ impl TerminalView {
             Row::Replies => self.replies_shown,
             Row::Restore => self.restore,
             Row::FullscreenHint => !self.fullscreen_hint,
+            Row::Links => !self.claude_links,
+            Row::ImagePreview => !self.image_preview,
             Row::Updates => self.updates == Some(true),
             Row::Version | Row::Root(_) | Row::AddRoot => false,
         }
@@ -543,6 +556,8 @@ fn texts(view: &TerminalView, row: Row) -> (SharedString, Option<&'static str>, 
         Row::Placement => ("Plassering".into(), Some("Hvor innboksen står i agentlista."), None),
         Row::Batches => ("Samle startede agenter".into(), Some("Claude-er som en annen Claude har startet, legges under den."), None),
         Row::Replies => ("Siste svar".into(), Some("Viser det siste Claude svarte, under tittelen."), key(Command::Replies)),
+        Row::Links => ("Klikkbare lenker".into(), Some("Claude-ene nerdr starter, lager lenker til bilder og filer. Gjelder nye Claude-er."), None),
+        Row::ImagePreview => ("Forhåndsvis bilder".into(), Some("Viser bildet når musa står over en lenke til det."), None),
         Row::Root(i) => (view.roots_shown().get(i).cloned().unwrap_or_default().into(), None, None),
         Row::AddRoot => ("+ Legg til mappe …".into(), None, None),
     };
@@ -567,6 +582,8 @@ fn control(view: &TerminalView, row: Row) -> Control {
         Row::Placement => Control::Segment(&["Øverst", "Nederst"], usize::from(view.inbox_below)),
         Row::Batches => Control::Switch(view.batches),
         Row::Replies => Control::Switch(view.replies_shown),
+        Row::Links => Control::Switch(view.claude_links),
+        Row::ImagePreview => Control::Switch(view.image_preview),
         Row::Root(_) => Control::Remove,
         Row::AddRoot => Control::None,
     }

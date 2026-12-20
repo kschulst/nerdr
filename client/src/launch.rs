@@ -73,6 +73,13 @@ pub fn own_env() -> BTreeMap<String, String> {
         .collect()
 }
 
+/// Claude Code writes clickable links only to terminals it recognises, and
+/// `FORCE_HYPERLINK` is how it is told about one it does not. A value the user
+/// has set, also to `0`, stays.
+pub fn with_links(env: &mut BTreeMap<String, String>) {
+    env.entry("FORCE_HYPERLINK".into()).or_insert_with(|| "1".into());
+}
+
 /// How the Claude is started. Without anything it is a new conversation without
 /// a name.
 #[derive(Clone, Copy, Default)]
@@ -166,6 +173,16 @@ mod tests {
         let env = own_env();
         assert_eq!(env.get("PATH").map(String::as_str), std::env::var("PATH").ok().as_deref());
         assert!(env.keys().all(|n| !n.is_empty() && !n.contains('=')));
+    }
+
+    #[test]
+    fn links_are_on_unless_the_user_chose() {
+        let mut env = BTreeMap::new();
+        with_links(&mut env);
+        assert_eq!(env.get("FORCE_HYPERLINK").map(String::as_str), Some("1"));
+        let mut env = BTreeMap::from([("FORCE_HYPERLINK".to_string(), "0".to_string())]);
+        with_links(&mut env);
+        assert_eq!(env.get("FORCE_HYPERLINK").map(String::as_str), Some("0"));
     }
 
     #[test]

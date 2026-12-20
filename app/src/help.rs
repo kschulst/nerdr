@@ -57,7 +57,7 @@ const SECTIONS: [(&str, &str, &[Row]); 6] = [
             ("Marker tekst", "Dobbeltklikk tar ordet, trippelklikk linja. Hold ⇧ når programmet bruker musa.", Keys::Word("dra")),
             ("Kopier", "", Keys::Of(Command::Copy)),
             ("Lim inn det som er markert", "På Linux også fra andre programmer.", Keys::Word("midtklikk")),
-            ("Åpne lenke", "Lenken er understreket når tasten holdes.", Keys::Link),
+            ("Åpne lenke", "Lenken er understreket når tasten holdes. Et bilde vises når musa står over.", Keys::Link),
             ("Rull i historikken", "Skriver du noe, går den ned igjen.", Keys::Word("hjul")),
             ("Meny", "Kopier, lim inn, lenke, nytt skall og diff. I lista ny Claude og samtaler.", Keys::Word("høyreklikk")),
             ("Stopp programmet i et skall", "En Claude får ikke tasten, så den stopper ikke.", Keys::Plain(&["Ctrl", "Z"])),
