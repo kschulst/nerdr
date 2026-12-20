@@ -4,12 +4,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use gpui::{Context, Div, Keystroke, MouseButton, MouseDownEvent, SharedString, TextSystem, Window, div, prelude::*};
+use std::time::{Duration, Instant};
+
+use gpui::{ClipboardItem, Context, Div, Keystroke, MouseButton, MouseDownEvent, PathPromptOptions, SharedString, TextSystem, Window, div, prelude::*};
 
 use crate::popup::{self, Look};
 use crate::scale::px;
 use crate::shortcuts::{self, Command};
 use crate::terminal::TerminalView;
+use crate::theme::hsla;
 
 const FILE: &str = "innstillinger";
 /// Where the app kept them before they moved to the config folder.
@@ -74,7 +77,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 13] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "font", "font_size"];
+const KEYS: [&str; 14] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "project_roots", "font", "font_size"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
@@ -112,35 +115,85 @@ fn monospaced(text: &TextSystem) -> Vec<SharedString> {
 
 #[derive(Default)]
 pub struct Panel {
-    row: usize,
+    /// Chosen with the keys. The mouse does what it clicks without choosing, so nothing is
+    /// marked until a key is used.
+    stop: Option<usize>,
+    section: Section,
+    /// The fonts are listed instead of the section, with this one chosen.
+    fonts: Option<usize>,
+    copied: Option<Instant>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Row {
-    Font,
-    Size,
-    Theme,
-    Color,
-    Replies,
-    Groups,
-    Batches,
-    Updates,
-    CheckNow,
-    Restore,
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Section {
+    #[default]
+    General,
+    Look,
+    List,
+    ClaudeCode,
 }
 
-const ROWS: [Row; 10] =
-    [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates, Row::CheckNow, Row::Restore];
-
-/// In the order of `ROWS`, so moving up and down goes from one to the next.
-const SECTIONS: [(&str, &[Row]); 4] = [
-    ("Skrift", &[Row::Font, Row::Size]),
-    ("Visning", &[Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches]),
-    ("Oppdateringer", &[Row::Updates, Row::CheckNow]),
-    ("Oppstart", &[Row::Restore]),
+const SECTIONS: [(Section, &str, &str); 4] = [
+    (Section::General, "⚙", "Generelt"),
+    (Section::Look, "◐", "Utseende"),
+    (Section::List, "≡", "Agentliste"),
+    (Section::ClaudeCode, "✻", "Claude Code"),
 ];
 
+/// What the arrow keys move between.
+#[derive(Clone, Copy, PartialEq)]
+enum Row {
+    Restore,
+    FullscreenHint,
+    Updates,
+    CheckNow,
+    Theme,
+    Font,
+    Size,
+    Glow,
+    Groups,
+    Batches,
+    Replies,
+    Root(usize),
+    AddRoot,
+}
+
+impl Row {
+    fn section(self) -> Section {
+        match self {
+            Row::Restore | Row::FullscreenHint | Row::Updates | Row::CheckNow => Section::General,
+            Row::Theme | Row::Font | Row::Size | Row::Glow => Section::Look,
+            Row::Groups | Row::Batches | Row::Replies => Section::List,
+            Row::Root(_) | Row::AddRoot => Section::ClaudeCode,
+        }
+    }
+}
+
+const GLOWS: [u8; 3] = [0, crate::terminal::DEFAULT_COLORS, 100];
+const COPIED_FOR: Duration = Duration::from_millis(1500);
+/// How many fonts the list shows around the chosen one.
+const FONTS_SHOWN: usize = 11;
+
 impl TerminalView {
+    fn stops(&self) -> Vec<Row> {
+        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::CheckNow, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Batches, Row::Replies];
+        rows.extend((0..self.roots_shown().len()).map(Row::Root));
+        rows.push(Row::AddRoot);
+        rows
+    }
+
+    /// The folders from the settings, or from `NERDR_MAPPER` and the home folder until they
+    /// are changed here.
+    fn roots_shown(&self) -> Vec<String> {
+        match &self.project_roots {
+            Some(roots) => roots.clone(),
+            None => match crate::shell_env::var(nerdr_client::search::ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
+                Some(v) => v.split(':').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
+                None => vec!["~".into()],
+            },
+        }
+    }
+
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
         if self.settings.take().is_some() {
             return;
@@ -165,18 +218,60 @@ impl TerminalView {
     }
 
     pub fn settings_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let stops = self.stops();
         let Some(p) = &mut self.settings else { return };
-        let row = ROWS[p.row];
+        if let Some(chosen) = p.fonts {
+            let count = self.fonts.as_ref().map_or(0, Vec::len);
+            match k.key.as_str() {
+                "escape" => p.fonts = None,
+                "up" | "k" => p.fonts = Some(chosen.saturating_sub(1)),
+                "down" | "j" => p.fonts = Some((chosen + 1).min(count.saturating_sub(1))),
+                "enter" | "space" => self.pick_font(chosen, window),
+                _ => {}
+            }
+            return;
+        }
+        let in_section = |s: Section| stops.iter().enumerate().filter(move |(_, r)| r.section() == s).map(|(i, _)| i);
+        let up = matches!((k.key.as_str(), k.modifiers.control), ("up" | "k", _) | ("p", true));
+        let down = matches!((k.key.as_str(), k.modifiers.control), ("down" | "j", _) | ("n", true));
+        let moved = match p.stop {
+            None if up => in_section(p.section).next_back(),
+            None if down => in_section(p.section).next(),
+            Some(i) if up => Some(i.saturating_sub(1)),
+            Some(i) if down => Some((i + 1).min(stops.len() - 1)),
+            _ => None,
+        };
+        if let Some(i) = moved {
+            p.stop = Some(i);
+            p.section = stops[i].section();
+            return;
+        }
+        if k.key == "escape" || (k.key == "c" && k.modifiers.control) {
+            self.settings = None;
+            return;
+        }
+        let Some(row) = p.stop.and_then(|i| stops.get(i).copied()) else { return };
         match k.key.as_str() {
-            "escape" => self.settings = None,
-            "c" if k.modifiers.control => self.settings = None,
-            "up" | "k" => p.row = p.row.saturating_sub(1),
-            "down" | "j" => p.row = (p.row + 1).min(ROWS.len() - 1),
-            "enter" | "space" if row == Row::CheckNow => self.change(row, 1, window, cx),
-            _ if row == Row::CheckNow => {}
+            "backspace" | "delete" => {
+                if let Row::Root(i) = row {
+                    self.remove_root(i);
+                }
+            }
+            "enter" | "space" => self.press(row, window, cx),
             "left" | "h" => self.change(row, -1, window, cx),
-            "right" | "l" | "enter" | "space" => self.change(row, 1, window, cx),
+            "right" | "l" => self.change(row, 1, window, cx),
             _ => {}
+        }
+    }
+
+    /// Enter, or a click on the row: what a button does, a switch turned, or the font list.
+    fn press(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
+        match row {
+            Row::Font => self.open_fonts(),
+            Row::CheckNow => crate::update::check_now(self, cx),
+            Row::AddRoot => self.add_root(cx),
+            Row::Root(_) => {}
+            _ => self.change(row, 1, window, cx),
         }
     }
 
@@ -186,10 +281,7 @@ impl TerminalView {
                 let Some(fonts) = self.fonts.as_ref().filter(|f| !f.is_empty()) else { return };
                 let now = fonts.iter().position(|f| *f == self.metrics.regular.family);
                 let i = now.map_or(0, |i| (i as i32 + step).rem_euclid(fonts.len() as i32) as usize);
-                let family = fonts[i].clone();
-                self.chosen_font = Some(family.to_string());
-                self.set_font(family, self.base_size, window);
-                self.save_settings();
+                self.pick_font(i, window);
             }
             Row::Size => {
                 let size = (self.base_size + step as f32).clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
@@ -200,154 +292,460 @@ impl TerminalView {
                 self.save_settings();
             }
             Row::Theme => {
-                let themes = crate::theme::THEMES;
-                let now = match self.follows_system {
-                    true => themes.len(),
-                    false => themes.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0),
-                };
-                let next = (now as i32 + step).rem_euclid(themes.len() as i32 + 1) as usize;
-                self.follows_system = next == themes.len();
-                let theme = themes.get(next).copied().unwrap_or_else(|| crate::theme::of_system(window.appearance()));
-                self.set_theme(theme, window, cx);
-                self.save_settings();
+                let next = (self.theme_index() as i32 + step).clamp(0, 2) as usize;
+                self.choose_theme(next, window, cx);
             }
-            Row::Color => self.step_colors(step),
+            Row::Glow => {
+                let next = (glow_index(self.colors) as i32 + step).clamp(0, 2) as usize;
+                self.choose_glow(next);
+            }
+            Row::Groups => {
+                if (step > 0) != self.by_state {
+                    self.toggle_groups();
+                }
+            }
             Row::Replies => self.toggle_replies(),
-            Row::Groups => self.toggle_groups(),
             Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
-            Row::CheckNow => crate::update::check_now(self, cx),
             Row::Restore => {
                 self.restore = !self.restore;
                 self.save_settings();
             }
+            Row::FullscreenHint => {
+                self.fullscreen_hint = !self.fullscreen_hint;
+                self.save_settings();
+            }
+            Row::CheckNow | Row::Root(_) | Row::AddRoot => {}
         }
     }
 
-    fn value(&self, row: Row) -> SharedString {
-        let on = |b: bool| SharedString::from(if b { "På" } else { "Av" });
-        match row {
-            Row::Font => self.metrics.regular.family.clone(),
-            Row::Size => format!("{}", self.base_size).into(),
-            Row::Theme if self.follows_system => SharedString::from("System"),
-            Row::Theme => SharedString::from(self.theme.label),
-            Row::Color if self.colors == 0 => SharedString::from("Av"),
-            Row::Color => format!("{}", self.colors).into(),
-            Row::Replies => on(self.replies_shown),
-            Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
-            Row::Batches => on(self.batches),
-            Row::Updates => on(self.updates == Some(true)),
-            Row::CheckNow => SharedString::from(if matches!(self.update, Some(crate::update::Update::Checking)) {
-                "Leter …"
-            } else {
-                "Se etter oppdateringer"
-            }),
-            Row::Restore => on(self.restore),
+    /// Mørk, Lys and then System, as the segment shows them.
+    fn theme_index(&self) -> usize {
+        match self.follows_system {
+            true => 2,
+            false => crate::theme::THEMES.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0),
         }
     }
-}
 
-fn label(row: Row) -> (&'static str, Option<&'static str>) {
-    match row {
-        Row::Font => ("Skrift", None),
-        Row::Size => ("Skriftstørrelse", None),
-        Row::Theme => ("Tema", None),
-        Row::Color => ("Farger", Some(shortcuts::label(Command::Color))),
-        Row::Replies => ("Siste melding", Some(shortcuts::label(Command::Replies))),
-        Row::Groups => ("Grupper", None),
-        Row::Batches => ("Kull", None),
-        Row::Updates => ("Si fra om nye versjoner", None),
-        Row::CheckNow => (concat!("nerdr ", env!("CARGO_PKG_VERSION")), None),
-        Row::Restore => ("Åpne sesjoner igjen etter omstart", None),
+    fn choose_theme(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.follows_system = i == 2;
+        let theme = crate::theme::THEMES.get(i).copied().unwrap_or_else(|| crate::theme::of_system(window.appearance()));
+        self.set_theme(theme, window, cx);
+        self.save_settings();
     }
-}
 
-fn index(row: Row) -> usize {
-    ROWS.iter().position(|&r| r == row).unwrap_or(0)
-}
+    fn choose_glow(&mut self, i: usize) {
+        self.colors = GLOWS[i];
+        if self.colors > 0 {
+            self.colors_on = self.colors;
+        }
+        self.save_settings();
+    }
 
-/// The sections on the left, and the settings of the one with the selected row on the right.
-pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>) -> Div {
-    let theme = view.theme;
-    let l = Look::new(theme);
-    let current = ROWS[panel.row];
-    let section = SECTIONS.iter().position(|(_, rows)| rows.contains(&current)).unwrap_or(0);
-    let sections = SECTIONS.iter().enumerate().map(|(s, (name, rows))| {
-        let first = index(rows[0]);
-        div()
-            .mx(px(6.0))
-            .px(px(10.0))
-            .py(px(7.0))
-            .rounded(px(8.0))
-            .cursor_pointer()
-            .when(s == section, |d| d.bg(l.selected))
-            .when(s != section, |d| d.text_color(l.dim))
-            .child(*name)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |v, _: &MouseDownEvent, _, cx| {
-                    if let Some(p) = &mut v.settings {
-                        p.row = first;
+    fn open_fonts(&mut self) {
+        let Some(fonts) = self.fonts.as_ref().filter(|f| !f.is_empty()) else { return };
+        let now = fonts.iter().position(|f| *f == self.metrics.regular.family).unwrap_or(0);
+        if let Some(p) = &mut self.settings {
+            p.fonts = Some(now);
+        }
+    }
+
+    fn pick_font(&mut self, i: usize, window: &mut Window) {
+        let Some(family) = self.fonts.as_ref().and_then(|f| f.get(i)).cloned() else { return };
+        self.chosen_font = Some(family.to_string());
+        self.set_font(family, self.base_size, window);
+        self.save_settings();
+        if let Some(p) = &mut self.settings {
+            p.fonts = None;
+        }
+    }
+
+    fn remove_root(&mut self, i: usize) {
+        let mut roots = self.roots_shown();
+        if i < roots.len() {
+            roots.remove(i);
+            self.project_roots = Some(roots);
+            self.save_settings();
+        }
+    }
+
+    fn add_root(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Legg til".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else { return };
+            let _ = this.update(cx, |v, cx| {
+                let mut roots = v.roots_shown();
+                for path in paths {
+                    let path = home_as_tilde(&path);
+                    if !roots.contains(&path) {
+                        roots.push(path);
                     }
-                    cx.notify();
-                }),
-            )
-    });
-    let side = div().flex().flex_col().w(px(170.0)).py(px(8.0)).border_r_1().border_color(l.line).children(sections);
-    let (name, rows) = SECTIONS[section];
-    let rows = rows.iter().map(|&row| {
-        let i = index(row);
-        let (name, key) = label(row);
-        let value = div().child(view.value(row));
-        let value = if row == Row::Font { value.font_family(view.metrics.regular.family.clone()) } else { value };
-        let button = row == Row::CheckNow;
+                }
+                v.project_roots = Some(roots);
+                v.save_settings();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn copy_path(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = file() else { return };
+        cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
+        if let Some(p) = &mut self.settings {
+            p.copied = Some(Instant::now());
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    /// Changed from what a deleted file gives.
+    fn changed(&self, row: Row) -> bool {
+        match row {
+            Row::Theme => self.theme_index() != 0,
+            Row::Font => self.chosen_font.is_some(),
+            Row::Size => self.base_size != DEFAULT_FONT_SIZE,
+            Row::Glow => self.colors != 0,
+            Row::Groups => self.by_state,
+            Row::Batches => self.batches,
+            Row::Replies => self.replies_shown,
+            Row::Restore => self.restore,
+            Row::FullscreenHint => !self.fullscreen_hint,
+            Row::Updates => self.updates == Some(true),
+            Row::CheckNow | Row::Root(_) | Row::AddRoot => false,
+        }
+    }
+}
+
+fn glow_index(colors: u8) -> usize {
+    match colors {
+        0 => 0,
+        c if c <= (GLOWS[1] + GLOWS[2]) / 2 => 1,
+        _ => 2,
+    }
+}
+
+/// What a row shows to the right of its name.
+enum Control {
+    Switch(bool),
+    Segment(&'static [&'static str], usize),
+    Stepper(String),
+    Menu(SharedString),
+    Button(&'static str),
+    Remove,
+    None,
+}
+
+/// The name and the line under it.
+fn texts(view: &TerminalView, row: Row) -> (SharedString, Option<&'static str>, Option<&'static str>) {
+    let key = |c| Some(shortcuts::label(c));
+    let (name, desc, key): (SharedString, _, _) = match row {
+        Row::Restore => ("Gjenopprett sesjoner".into(), Some("Åpner sesjonene som kjørte, når maskinen har startet på nytt."), None),
+        Row::FullscreenHint => ("Fullscreen-hint".into(), Some("Viser en linje under terminalen når Claude Code ikke er i fullscreen."), None),
+        Row::Updates => ("Si fra om nye versjoner".into(), Some("Sjekker én gang i timen. nerdr sender ingenting annet."), None),
+        Row::CheckNow => (concat!("nerdr ", env!("CARGO_PKG_VERSION")).into(), None, None),
+        Row::Theme => ("Tema".into(), Some("System følger utseendet i operativsystemet."), None),
+        Row::Font => ("Skrift".into(), Some("Brukes i terminalen. Bare skrifter med like brede tegn vises."), None),
+        Row::Size => ("Størrelse".into(), Some("Tastene for større og mindre skrift endrer den også."), None),
+        Row::Glow => ("Bakgrunnslys".into(), Some("Lilla og turkis lys bak agentlista."), key(Command::Color)),
+        Row::Groups => ("Inndeling".into(), Some("Hvordan agentene i lista deles inn."), None),
+        Row::Batches => ("Samle startede agenter".into(), Some("Claude-er som en annen Claude har startet, legges under den."), None),
+        Row::Replies => ("Siste svar".into(), Some("Viser det siste Claude svarte, under tittelen."), key(Command::Replies)),
+        Row::Root(i) => (view.roots_shown().get(i).cloned().unwrap_or_default().into(), None, None),
+        Row::AddRoot => ("+ Legg til mappe …".into(), None, None),
+    };
+    (name, desc, key)
+}
+
+fn control(view: &TerminalView, row: Row) -> Control {
+    match row {
+        Row::Restore => Control::Switch(view.restore),
+        Row::FullscreenHint => Control::Switch(view.fullscreen_hint),
+        Row::Updates => Control::Switch(view.updates == Some(true)),
+        Row::CheckNow if matches!(view.update, Some(crate::update::Update::Checking)) => Control::Button("Leter …"),
+        Row::CheckNow => Control::Button("Se etter oppdateringer"),
+        Row::Theme => Control::Segment(&["Mørk", "Lys", "System"], view.theme_index()),
+        Row::Font => Control::Menu(view.metrics.regular.family.clone()),
+        Row::Size => Control::Stepper(format!("{}", view.base_size)),
+        Row::Glow => Control::Segment(&["Av", "Svake", "Sterke"], glow_index(view.colors)),
+        Row::Groups => Control::Segment(&["Aktive og ferdige", "Venter, jobber, ledige"], view.by_state as usize),
+        Row::Batches => Control::Switch(view.batches),
+        Row::Replies => Control::Switch(view.replies_shown),
+        Row::Root(_) => Control::Remove,
+        Row::AddRoot => Control::None,
+    }
+}
+
+/// A click: the keys start again from nothing, in the section of what was clicked.
+fn clicked(v: &mut TerminalView, section: Section) {
+    if let Some(p) = &mut v.settings {
+        p.stop = None;
+        p.section = section;
+        p.fonts = None;
+    }
+}
+
+fn switch(l: &Look, on: bool, knob_on: gpui::Hsla) -> Div {
+    let knob = div().absolute().top(px(2.0)).size(px(14.0)).rounded_full().bg(if on { knob_on } else { l.dim });
+    div()
+        .relative()
+        .flex_none()
+        .w(px(30.0))
+        .h(px(18.0))
+        .rounded_full()
+        .bg(if on { l.accent } else { l.faint })
+        .child(if on { knob.right(px(2.0)) } else { knob.left(px(2.0)) })
+}
+
+fn render_control(view: &TerminalView, l: &Look, row: Row, cx: &mut Context<TerminalView>) -> Option<Div> {
+    let segment = |options: &'static [&'static str], on: usize, cx: &mut Context<TerminalView>| {
+        let parts = options.iter().enumerate().map(|(i, name)| {
+            div()
+                .px(px(10.0))
+                .py(px(2.0))
+                .rounded(px(5.0))
+                .cursor_pointer()
+                .when(i == on, |d| d.bg(l.selected).text_color(l.fg))
+                .when(i != on, |d| d.text_color(l.dim))
+                .child(*name)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                        clicked(v, row.section());
+                        match row {
+                            Row::Theme => v.choose_theme(i, w, cx),
+                            Row::Glow => v.choose_glow(i),
+                            Row::Groups if (i == 1) != v.by_state => v.toggle_groups(),
+                            _ => {}
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+        });
+        div().flex().flex_none().p(px(2.0)).rounded(px(7.0)).bg(l.key_bg()).text_size(px(12.0)).children(parts.collect::<Vec<_>>())
+    };
+    let step = |label: &'static str, by: i32, cx: &mut Context<TerminalView>| {
+        div().px(px(9.0)).text_color(l.dim).cursor_pointer().child(label).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                clicked(v, row.section());
+                v.change(row, by, w, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+    };
+    let bordered = |d: Div| d.flex().flex_none().items_center().rounded(px(6.0)).border_1().border_color(l.faint);
+    Some(match control(view, row) {
+        Control::Switch(on) => switch(l, on, hsla(view.theme.lift)),
+        Control::Segment(options, on) => segment(options, on, cx),
+        Control::Stepper(value) => bordered(div())
+            .text_size(px(12.0))
+            .child(step("−", -1, cx))
+            .child(div().px(px(4.0)).child(value))
+            .child(step("+", 1, cx)),
+        Control::Menu(font) => bordered(div())
+            .gap(px(6.0))
+            .px(px(10.0))
+            .py(px(2.0))
+            .child(div().font_family(font.clone()).child(font))
+            .child(div().text_color(l.ghost).child("▾")),
+        Control::Button(label) => bordered(div()).px(px(10.0)).py(px(2.0)).text_size(px(12.0)).child(label),
+        Control::Remove => div().px(px(4.0)).text_color(l.ghost).cursor_pointer().child("×").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+                if let Row::Root(i) = row {
+                    v.remove_root(i);
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        ),
+        Control::None => return None,
+    })
+}
+
+fn heading(l: &Look, text: &str) -> Div {
+    div().px(px(16.0)).pt(px(14.0)).pb(px(2.0)).text_size(px(11.0)).text_color(l.ghost).child(text.to_uppercase())
+}
+
+fn render_row(view: &TerminalView, l: &Look, row: Row, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Div {
+    let (name, desc, key) = texts(view, row);
+    let folder = matches!(row, Row::Root(_));
+    let name_line = div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .when(folder, |d| d.font_family(view.metrics.regular.family.clone()).text_size(px(12.5)))
+        .when(row == Row::AddRoot, |d| d.text_color(l.dim))
+        .child(name)
+        .children(key.map(|k| l.key(k)))
+        .children(view.changed(row).then(|| div().size(px(5.0)).rounded_full().bg(l.accent)));
+    let texts = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(name_line)
+        .children(desc.map(|d| div().text_size(px(11.5)).line_height(px(16.0)).text_color(l.dim).child(d)));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .mx(px(6.0))
+        .px(px(10.0))
+        .py(px(if folder { 5.0 } else { 7.0 }))
+        .rounded(px(8.0))
+        .cursor_pointer()
+        .when(folder, |d| d.mx(px(16.0)).border_1().border_color(l.line).mb(px(4.0)))
+        .when(selected, |d| d.bg(l.selected))
+        .when(!selected, |d| d.hover(|d| d.bg(hover)))
+        .child(texts)
+        .children(render_control(view, l, row, cx))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                clicked(v, row.section());
+                v.press(row, w, cx);
+                cx.notify();
+            }),
+        )
+}
+
+fn render_fonts(view: &TerminalView, l: &Look, chosen: usize, cx: &mut Context<TerminalView>) -> Vec<Div> {
+    let fonts = view.fonts.clone().unwrap_or_default();
+    let first = chosen.saturating_sub(FONTS_SHOWN / 2).min(fonts.len().saturating_sub(FONTS_SHOWN));
+    let rows = fonts.into_iter().enumerate().skip(first).take(FONTS_SHOWN).map(|(i, font)| {
         div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
             .mx(px(6.0))
             .px(px(10.0))
-            .py(px(8.0))
+            .py(px(4.0))
             .rounded(px(8.0))
             .cursor_pointer()
-            .when(i == panel.row, |d| d.bg(l.selected))
-            .child(name)
-            .children(key.map(|k| div().text_size(px(11.5)).text_color(l.ghost).child(k)))
-            .child(div().flex_1())
-            .map(|d| {
-                if button {
-                    d.child(value.px(px(10.0)).py(px(3.0)).rounded(px(6.0)).border_1().border_color(l.ghost))
-                } else {
-                    d.child(div().text_color(l.ghost).child("‹")).child(value).child(div().text_color(l.ghost).child("›"))
-                }
-            })
+            .font_family(font.clone())
+            .when(i == chosen, |d| d.bg(l.selected))
+            .when(font == view.metrics.regular.family, |d| d.text_color(l.accent))
+            .child(font)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, _: &MouseDownEvent, w, cx| {
-                    if let Some(p) = &mut v.settings {
-                        p.row = i;
-                    }
-                    v.change(row, 1, w, cx);
+                    v.pick_font(i, w);
                     cx.notify();
                 }),
             )
     });
+    rows.collect()
+}
+
+/// The sections on the left, and the settings of the one with the chosen row on the right.
+pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>) -> Div {
+    let theme = view.theme;
+    let l = Look::new(theme);
+    let stops = view.stops();
+    let current = panel.stop.and_then(|i| stops.get(i).copied());
+    let section = panel.section;
+    let hover = hsla(theme.ink(theme.raised, 0.07));
+    let sections = SECTIONS.iter().map(|&(s, icon, name)| {
+        let on = s == section;
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .mx(px(6.0))
+            .px(px(10.0))
+            .py(px(5.0))
+            .rounded(px(8.0))
+            .cursor_pointer()
+            .when(on, |d| d.bg(l.selected))
+            .when(!on, |d| d.hover(|d| d.bg(hover)))
+            .child(div().w(px(14.0)).flex().justify_center().text_color(if on { l.fg } else { l.dim }).child(icon))
+            .child(name)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+                    clicked(v, s);
+                    cx.notify();
+                }),
+            )
+    });
+    let side = div().flex().flex_col().flex_none().w(px(170.0)).py(px(8.0)).border_r_1().border_color(l.line).children(sections.collect::<Vec<_>>());
+    let title = SECTIONS.iter().find(|(s, ..)| *s == section).map_or("", |(_, _, n)| n);
+    let mut body: Vec<Div> = Vec::new();
+    if let Some(chosen) = panel.fonts {
+        body.push(heading(&l, "Skrift"));
+        body.extend(render_fonts(view, &l, chosen, cx));
+    } else {
+        for (stop, &row) in stops.iter().enumerate().filter(|(_, r)| r.section() == section) {
+            match row {
+                Row::Updates => body.push(heading(&l, "Oppdateringer")),
+                Row::Font => body.push(heading(&l, "Skrift")),
+                Row::Root(0) | Row::AddRoot if !matches!(stops.get(stop.wrapping_sub(1)), Some(Row::Root(_))) => body.push(
+                    div()
+                        .px(px(16.0))
+                        .pt(px(4.0))
+                        .pb(px(8.0))
+                        .flex()
+                        .flex_col()
+                        .child("Let etter prosjekter i")
+                        .child(div().text_size(px(11.5)).text_color(l.dim).child("Når du starter en ny Claude, viser velgeren repoene under disse mappene.")),
+                ),
+                _ => {}
+            }
+            body.push(render_row(view, &l, row, Some(stop) == panel.stop, hover, cx));
+        }
+    }
     let main = div()
+        .id("settings-section")
         .flex_1()
+        .min_w_0()
         .flex()
         .flex_col()
+        .h(px(400.0))
+        .overflow_y_scroll()
         .py(px(8.0))
-        .child(div().px(px(16.0)).pt(px(4.0)).pb(px(8.0)).text_size(px(16.0)).child(name))
-        .children(rows);
-    let path = file().map(|f| home_as_tilde(&f)).unwrap_or_default();
-    let change = if current == Row::CheckNow { l.hint(&["↵"], "Trykk", true) } else { l.hint(&["←", "→"], "Endre", true) };
-    let hints = vec![l.hint(&["↑", "↓"], "Velg", false), change, l.hint(&["esc"], "Lukk", false)];
-    let panel = l
-        .panel(theme)
-        .child(div().flex().min_h(px(230.0)).child(side).child(main))
-        .child(l.meta(div().child(path), hints));
-    popup::overlay(theme, panel, |v| v.settings = None, cx)
+        .child(div().px(px(16.0)).pt(px(4.0)).pb(px(6.0)).text_size(px(16.0)).child(title))
+        .children(body);
+    let copied = panel.copied.is_some_and(|t| t.elapsed() < COPIED_FOR);
+    let path = div()
+        .px(px(5.0))
+        .ml(px(-5.0))
+        .rounded(px(5.0))
+        .cursor_pointer()
+        .hover(|d| d.bg(l.selected).text_color(l.fg))
+        .child(if copied { "✓ Kopiert".to_string() } else { file().map(|f| home_as_tilde(&f)).unwrap_or_default() })
+        .when(copied, |d| d.text_color(hsla(theme.ansi[2])))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|v, _: &MouseDownEvent, _, cx| {
+                v.copy_path(cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+    let change = match (panel.fonts, current) {
+        (Some(_), _) => Some(l.hint(&["↵"], "Velg", true)),
+        (None, Some(Row::Font | Row::CheckNow | Row::AddRoot)) => Some(l.hint(&["↵"], "Åpne", true)),
+        (None, Some(Row::Root(_))) => Some(l.hint(&["⌫"], "Fjern", true)),
+        (None, None) => None,
+        (None, Some(_)) => Some(l.hint(&["←", "→"], "Endre", true)),
+    };
+    let hints = [Some(l.hint(&["↑", "↓"], "Velg", false)), change, Some(l.hint(&["esc"], "Lukk", false))].into_iter().flatten().collect();
+    let panel = l.panel(theme).w(px(WIDTH)).child(div().flex().child(side).child(main)).child(l.meta(path, hints));
+    popup::overlay_dimmed(theme, panel, |v| v.settings = None, DIM, cx)
 }
+
+const WIDTH: f32 = 700.0;
+/// Light, so the list and the terminal show what a change does.
+const DIM: f32 = 0.15;
 
 fn home_as_tilde(path: &Path) -> String {
     match std::env::var_os("HOME").map(PathBuf::from).and_then(|h| path.strip_prefix(h).ok().map(Path::to_path_buf)) {

@@ -163,5 +163,21 @@ mod mac {
         save(&mut cx, "vindu.png");
         core.ask_diff(&id, &repo);
         save(&mut cx, "diff.png");
+
+        window.update(&mut cx, |view, _, cx| view.toggle_settings(cx)).unwrap();
+        // Nothing is chosen at first, and the first key down chooses the first row. Claude Code
+        // has the home folder and «Legg til», since the test sets no folders.
+        for (name, down) in [("generelt", 0), ("utseende", 5), ("agentliste", 4), ("claude-code", 3)] {
+            for _ in 0..down {
+                let key = gpui::Keystroke::parse("down").unwrap();
+                window
+                    .update(&mut cx, |view, window, cx| {
+                        view.settings_key(&key, window, cx);
+                        cx.notify();
+                    })
+                    .unwrap();
+            }
+            save(&mut cx, &format!("innstillinger-{name}.png"));
+        }
     }
 }

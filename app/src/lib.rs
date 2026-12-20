@@ -172,6 +172,7 @@ pub fn prepare(saved: &settings::Saved, cx: &mut App) {
 pub fn build_view(link: Link, target: Target, saved: &settings::Saved, window: &mut Window, cx: &mut App) -> Entity<TerminalView> {
     let (core, messages) = link;
     let metrics = Metrics::new(font_family(saved, cx), saved.font_size(), window);
+    window.set_rem_size(gpui::px(scale::REM * saved.font_size() / settings::DEFAULT_FONT_SIZE));
     cx.new(|cx| TerminalView::new(core, messages, target, metrics, saved, window, cx))
 }
 

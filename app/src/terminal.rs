@@ -142,7 +142,10 @@ pub struct TerminalView {
     /// How strong the glows behind the list are, from 0 for none to 100.
     pub colors: u8,
     /// What Cmd+G turns the glows back on to.
-    colors_on: u8,
+    pub colors_on: u8,
+    /// The folders the picker looks for projects in, when set in the settings. `NERDR_MAPPER`
+    /// is then not read, so the two do not have to agree.
+    pub project_roots: Option<Vec<String>>,
     /// The pulse stops while the window is in the background.
     pub active: bool,
     /// The edge of the list is being dragged.
@@ -265,6 +268,7 @@ impl TerminalView {
             by_state: saved.get("groups") == Some("state"),
             colors,
             colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
+            project_roots: saved.get("project_roots").map(|v| v.split(':').filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).collect()),
             replies_shown: saved.get("said") == Some("on"),
             active: true,
             breath: 0,
@@ -408,9 +412,11 @@ impl TerminalView {
     pub fn open_picker(&mut self, cx: &mut Context<Self>) {
         let running: HashSet<ConversationId> =
             self.terminals.iter().filter_map(|c| self.roster.registered(&c.id)).map(|r| r.conversation.clone()).collect();
-        let roots = match shell_env::var(ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
-            Some(value) => Roots::parse(&value, &std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())),
-            None => Roots::from_env(),
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let roots = match (&self.project_roots, shell_env::var(ROOTS_VARIABLE).filter(|v| !v.trim().is_empty())) {
+            (Some(set), _) => Roots::parse(&set.join(":"), &home),
+            (None, Some(value)) => Roots::parse(&value, &home),
+            (None, None) => Roots::from_env(),
         };
         let picker = Picker::new(Search::new(false, self.claude_code.clone(), running, roots));
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
@@ -560,9 +566,11 @@ impl TerminalView {
         self.core.call::<DisplaySet>(display(theme, &self.metrics, window), None);
     }
 
-    /// How much bigger the terminal is than at the start, which the rest of the window follows.
+    /// How much bigger the terminal is than the default size, which the rest of the window
+    /// follows. From the default and not the chosen size, so the setting scales the window as
+    /// Cmd+ and Cmd− do.
     pub fn zoom(&self) -> f32 {
-        f32::from(self.metrics.size) / self.base_size
+        f32::from(self.metrics.size) / crate::settings::DEFAULT_FONT_SIZE
     }
 
     pub(crate) fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
@@ -826,6 +834,9 @@ impl TerminalView {
         }
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");
+        }
+        if let Some(roots) = &self.project_roots {
+            text += &format!("project_roots={}\n", roots.join(":"));
         }
         if let Some(font) = &self.chosen_font {
             text += &format!("font={font}\n");

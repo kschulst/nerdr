@@ -37,6 +37,10 @@ impl Look {
         }
     }
 
+    pub fn key_bg(&self) -> Hsla {
+        self.key_bg
+    }
+
     pub fn cursor(&self) -> Div {
         div().flex_none().w(px(1.5)).h(px(FIELD_SIZE + 4.0)).bg(self.accent)
     }
@@ -165,6 +169,11 @@ pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
 
 /// Over the terminal, and a click beside the panel closes it.
 pub fn overlay(theme: &Theme, panel: Div, close: fn(&mut TerminalView), cx: &mut Context<TerminalView>) -> Div {
+    overlay_dimmed(theme, panel, close, 0.45, cx)
+}
+
+/// `dim` is how much of the surround is laid over the window behind.
+pub fn overlay_dimmed(theme: &Theme, panel: Div, close: fn(&mut TerminalView), dim: f32, cx: &mut Context<TerminalView>) -> Div {
     div()
         .absolute()
         .inset_0()
@@ -175,7 +184,7 @@ pub fn overlay(theme: &Theme, panel: Div, close: fn(&mut TerminalView), cx: &mut
         .pt(px(110.0))
         .px(px(24.0))
         .pb(px(24.0))
-        .bg(Hsla { a: 0.45, ..hsla(theme.surround) })
+        .bg(Hsla { a: dim, ..hsla(theme.surround) })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, _: &MouseDownEvent, _, cx| {
