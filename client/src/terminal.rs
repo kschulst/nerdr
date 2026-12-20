@@ -171,6 +171,17 @@ pub fn ask_diff(id: &TerminalId, folder: &Path, pr: Option<&str>, at: Timestamp)
     LabelParams { id: id.to_string(), set, remove }
 }
 
+/// The core counts «1 shell still running» after «2 shells still running» as a new status,
+/// but the Claude has said nothing new, so a card you have read must not turn unread.
+fn keep_background_since(old: Option<&Status>, new: &mut Option<Status>) {
+    if let (Some(old), Some(new)) = (old, new.as_mut())
+        && crate::agent::in_background(old)
+        && crate::agent::in_background(new)
+    {
+        new.changed = old.changed;
+    }
+}
+
 fn reports_claude_code(status: Option<&Status>) -> bool {
     status.and_then(|s| s.app.as_deref()) == Some(CLAUDE_CODE)
 }
@@ -214,10 +225,18 @@ impl Terminal {
     }
 
     /// Ignored after the program has exited, since the core sends none then.
-    pub fn set_status(&mut self, status: Option<Status>) {
+    pub fn set_status(&mut self, mut status: Option<Status>) {
         if let Life::Running(old) = &mut self.life {
             self.claude = self.labels.for_claude || reports_claude_code(status.as_ref());
+            keep_background_since(old.as_ref(), &mut status);
             *old = status;
+        }
+    }
+
+    /// The status as it was before the core sent this terminal again.
+    pub fn keep_since(&mut self, before: &Terminal) {
+        if let Life::Running(status) = &mut self.life {
+            keep_background_since(before.status(), status);
         }
     }
 

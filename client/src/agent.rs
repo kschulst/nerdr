@@ -24,12 +24,19 @@ impl ClaudeState {
     pub fn of(status: &Status) -> Option<ClaudeState> {
         match status.state {
             State::Blocked => Some(ClaudeState::Asking),
+            State::Working if in_background(status) => Some(ClaudeState::Ready),
             State::Working => Some(ClaudeState::Working),
             State::Idle | State::Done => Some(ClaudeState::Ready),
             State::Error => Some(ClaudeState::Failed),
             State::Other => None,
         }
     }
+}
+
+/// The turn is over and only what Claude started in the background runs, so it waits for
+/// you. Claude Code still reports it as working, with «2 shells, 1 monitor still running».
+pub fn in_background(status: &Status) -> bool {
+    status.state == State::Working && status.message.as_deref().is_some_and(|m| m.ends_with(" still running"))
 }
 
 /// What Claude Code's registry knows about a Claude that the core does not.
@@ -240,6 +247,18 @@ mod tests {
         assert_eq!(of(State::Error), Some(ClaudeState::Failed));
         assert_eq!(of(State::Other), None);
         assert_eq!(Claude::of(&sample("t1"), None).state, None);
+    }
+
+    #[test]
+    fn a_turn_that_only_waits_on_the_background_is_ready() {
+        let with = |state, message: &str| Status { message: Some(message.into()), ..status(state, 0) };
+        let waits = with(State::Working, "2 shells, 1 monitor still running");
+        assert!(in_background(&waits));
+        assert_eq!(ClaudeState::of(&waits), Some(ClaudeState::Ready));
+        let works = with(State::Working, "Running cargo test");
+        assert!(!in_background(&works));
+        assert_eq!(ClaudeState::of(&works), Some(ClaudeState::Working));
+        assert!(!in_background(&with(State::Done, "1 shell still running")));
     }
 
     #[test]

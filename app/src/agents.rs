@@ -67,6 +67,7 @@ struct Look {
     failed: Hsla,
     done: Hsla,
     busy: Hsla,
+    shells: Hsla,
     ring: bool,
 }
 
@@ -90,6 +91,7 @@ impl Look {
             failed: hsla(theme.ansi[1]),
             done: hsla(theme.ansi[4]),
             busy: hsla(theme.ansi[2]),
+            shells: hsla(theme.ansi[6]),
             ring: view.in_list,
         }
     }
@@ -160,15 +162,31 @@ fn status_dot(c: &Card, l: &Look) -> AnyElement {
     let shade = l.theme.shade(0.6);
     let ring = halo(shade, 1.5, shade.a);
     let base = div().relative().flex_none().size(px(DOT));
-    match (c.badge, l.accent(c.badge)) {
+    let base = match (c.badge, l.accent(c.badge)) {
         (Some(Badge::Working), Some(color)) => {
             let t = breath_phase(l.now, l.scale);
-            base.child(halo(color, 3.0 + GROWTH * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
+            base.child(halo(color, 3.0 + GROWTH * t, 0.32 - 0.25 * t)).child(ring).child(dot(color))
         }
-        (Some(Badge::Starting), Some(color)) => base.child(dot(color)).into_any_element(),
-        (_, Some(color)) => base.child(halo(color, 2.5, 0.22)).child(ring).child(dot(color)).into_any_element(),
-        (_, None) => base.child(dot(gpui::transparent_black()).border(px(1.5)).border_color(l.quiet)).into_any_element(),
-    }
+        (Some(Badge::Starting), Some(color)) => base.child(dot(color)),
+        (_, Some(color)) => base.child(halo(color, 2.5, 0.22)).child(ring).child(dot(color)),
+        (_, None) => base.child(dot(gpui::transparent_black()).border(px(1.5)).border_color(l.quiet)),
+    };
+    base.when(c.background, |d| d.child(shells_mark(l))).into_any_element()
+}
+
+/// On the dot, since it is about the state: the Claude waits for you, but what it started
+/// runs on. It does not breathe, so a card that only waits on a server draws nothing.
+fn shells_mark(l: &Look) -> Div {
+    const MARK: f32 = 6.0;
+    div()
+        .absolute()
+        .right(px(-MARK / 2.0 - 0.5))
+        .bottom(px(-MARK / 2.0 - 0.5))
+        .size(px(MARK))
+        .rounded_full()
+        .bg(l.shells)
+        .border(px(1.0))
+        .border_color(l.theme.shade(0.8))
 }
 
 fn line(text: impl Into<SharedString>) -> Div {

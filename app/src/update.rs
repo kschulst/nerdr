@@ -393,7 +393,8 @@ fn claudes(view: &TerminalView) -> Vec<&nerdr_client::list::Card> {
 }
 
 fn busy(view: &TerminalView) -> Vec<&nerdr_client::list::Card> {
-    view.terminals.iter().filter(|c| matches!(c.badge, Some(Badge::Working | Badge::Asking))).collect()
+    // What runs in the background stops too when the Claude starts again.
+    view.terminals.iter().filter(|c| c.background || matches!(c.badge, Some(Badge::Working | Badge::Asking))).collect()
 }
 
 struct Look {

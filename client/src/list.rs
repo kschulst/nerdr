@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::agent::{Activity, Agent, Badge, Claude, Unseen};
+use crate::agent::{Activity, Agent, Badge, Claude, Unseen, in_background};
 use crate::id::{SessionId, TerminalId};
 use crate::repo::Repo;
 use crate::terminal::{DiffRequest, Terminal};
@@ -51,6 +51,8 @@ pub struct Card {
     pub tabs: Vec<Tab>,
     /// The first line of what the Claude last said, filled in by the view.
     pub said: Option<String>,
+    /// The turn is over, but something the Claude started runs in the background.
+    pub background: bool,
     /// The terminal that started it with `nerdr ny`.
     pub parent: Option<TerminalId>,
     /// The card at the top of the ones that started it, or the terminal when that is
@@ -236,6 +238,7 @@ fn card(t: &Terminal, repo: Option<&Repo>, current: bool, unseen: Unseen, now: T
         diff: t.labels.diff.clone(),
         tabs: Vec::new(),
         said: None,
+        background: t.status().is_some_and(in_background),
         parent: t.labels.parent.clone(),
         batch: None,
         listed: Place { activity: Activity::Idle, since: Timestamp::default() },
