@@ -209,11 +209,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> TerminalView {
         let theme = crate::theme::named(saved.get("theme"), window.appearance());
-        let colors = match saved.get("colors").and_then(|v| v.parse::<u8>().ok()) {
-            Some(c) => c.min(100),
-            None if saved.get("look") == Some("color") => DEFAULT_COLORS,
-            None => 0,
-        };
+        let colors = saved.colors();
         core.call::<DisplaySet>(display(theme, &metrics, window), None);
         core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
 
@@ -265,7 +261,7 @@ impl TerminalView {
             list_width: agents::WIDTH,
             list_hidden: false,
             in_list: false,
-            by_state: saved.get("groups") == Some("state"),
+            by_state: saved.by_state(),
             colors,
             colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
             project_roots: saved.get("project_roots").map(|v| v.split(':').filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).collect()),
@@ -284,7 +280,7 @@ impl TerminalView {
             queued_comments: Default::default(),
             diff_asked: None,
             open_batches: HashSet::new(),
-            batches: saved.get("batches") == Some("on"),
+            batches: saved.batches(),
             update: None,
             updates: saved.get("updates").map(|v| v == "on"),
             skipped: saved.get("skipped").map(str::to_string),

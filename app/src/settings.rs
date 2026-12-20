@@ -46,6 +46,25 @@ impl Saved {
         std::env::var("NERDR_FONT").ok().or_else(|| self.get("font").map(str::to_string))
     }
 
+    /// The glow behind the list. Versions before the scale wrote only `look`, so `look=flat`
+    /// is still off.
+    pub fn colors(&self) -> u8 {
+        match (self.get("colors").and_then(|v| v.parse::<u8>().ok()), self.get("look")) {
+            (Some(c), _) => c.min(100),
+            (None, Some("flat")) => 0,
+            (None, _) => crate::terminal::DEFAULT_COLORS,
+        }
+    }
+
+    /// Waiting, working and idle, unless active and done was chosen.
+    pub fn by_state(&self) -> bool {
+        self.get("groups") != Some("done")
+    }
+
+    pub fn batches(&self) -> bool {
+        self.get("batches") != Some("off")
+    }
+
     pub fn font_size(&self) -> f32 {
         let size = |s: &str| s.parse().ok().filter(|s: &f32| (MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(s));
         std::env::var("NERDR_FONT_SIZE").ok().and_then(|s| size(&s)).or_else(|| self.get("font_size").and_then(size)).unwrap_or(DEFAULT_FONT_SIZE)
@@ -413,9 +432,9 @@ impl TerminalView {
             Row::Theme => self.theme_index() != 0,
             Row::Font => self.chosen_font.is_some(),
             Row::Size => self.base_size != DEFAULT_FONT_SIZE,
-            Row::Glow => self.colors != 0,
-            Row::Groups => self.by_state,
-            Row::Batches => self.batches,
+            Row::Glow => self.colors != crate::terminal::DEFAULT_COLORS,
+            Row::Groups => !self.by_state,
+            Row::Batches => !self.batches,
             Row::Replies => self.replies_shown,
             Row::Restore => self.restore,
             Row::FullscreenHint => !self.fullscreen_hint,
@@ -760,7 +779,24 @@ fn home_as_tilde(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, with_unknown};
+    use super::{Saved, parse, with_unknown};
+
+    #[test]
+    fn a_new_file_has_the_glow_the_states_and_the_batches() {
+        let new = Saved(parse(""));
+        assert_eq!(new.colors(), crate::terminal::DEFAULT_COLORS);
+        assert!(new.by_state());
+        assert!(new.batches());
+    }
+
+    #[test]
+    fn what_was_chosen_before_is_kept() {
+        let old = Saved(parse("look=flat\ngroups=done\nbatches=off\n"));
+        assert_eq!(old.colors(), 0);
+        assert!(!old.by_state());
+        assert!(!old.batches());
+        assert_eq!(Saved(parse("colors=70\nlook=color\n")).colors(), 70);
+    }
 
     #[test]
     fn keeps_the_lines_it_does_not_write() {
