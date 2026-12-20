@@ -3621,6 +3621,7 @@ version = "0.18.3"
 dependencies = [
  "futures",
  "gpui",
+ "image",
  "jetdiff-app",
  "jetdiff-git",
  "jetdiff-ui",

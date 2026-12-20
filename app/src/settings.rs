@@ -69,7 +69,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 12] = ["theme", "groups", "look", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "font", "font_size"];
+const KEYS: [&str; 13] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "font", "font_size"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
@@ -206,7 +206,7 @@ impl TerminalView {
                 self.set_theme(theme, window, cx);
                 self.save_settings();
             }
-            Row::Color => self.toggle_color(),
+            Row::Color => self.step_colors(step),
             Row::Replies => self.toggle_replies(),
             Row::Groups => self.toggle_groups(),
             Row::Batches => self.toggle_batches(window, cx),
@@ -226,7 +226,8 @@ impl TerminalView {
             Row::Size => format!("{}", self.base_size).into(),
             Row::Theme if self.follows_system => SharedString::from("System"),
             Row::Theme => SharedString::from(self.theme.label),
-            Row::Color => on(self.color),
+            Row::Color if self.colors == 0 => SharedString::from("Av"),
+            Row::Color => format!("{}", self.colors).into(),
             Row::Replies => on(self.replies_shown),
             Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
             Row::Batches => on(self.batches),
@@ -358,6 +359,11 @@ mod tests {
     fn keeps_the_lines_it_does_not_write() {
         let old = "look=flat\nrestore=on\nlater=1\n# mine\n";
         assert_eq!(with_unknown("look=color\n", old), "look=color\nlater=1\n# mine\n");
+    }
+
+    #[test]
+    fn a_value_is_written_once() {
+        assert_eq!(with_unknown("colors=60\n", "colors=50\n"), "colors=60\n");
     }
 
     #[test]

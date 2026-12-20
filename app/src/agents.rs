@@ -416,19 +416,14 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
         .inset_0()
         .overflow_hidden()
         .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
-        .child(glow(look.theme.glows[0], 1.2, 1.0, look.zoom).top(px(-40.0)).left(px(-20.0)))
-        .child(glow(look.theme.glows[1], 1.0, 0.75, look.zoom).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
+        .child(glow(look.theme.glows[0], 550.0, 0.065, view.colors).top_0().left(px(20.0)))
+        .child(glow(look.theme.glows[1], 410.0, 0.072, view.colors).bottom(px(10.0)).left(px(view.shown_list_width() - 30.0)))
 }
 
-/// A wide faint glow with a brighter core, made of shadows since GPUI has no radial
-/// gradient. `strength` scales how strong it is, `reach` how far it spreads.
-fn glow(color: nerdr_core_protocol::display::Rgb, strength: f32, reach: f32, zoom: f32) -> Div {
-    let color = hsla(color);
-    let tone = |a: f32| Hsla { a: a * strength, ..color };
-    div().absolute().size(px(80.0)).rounded_full().shadow(vec![
-        shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach, zoom),
-        shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach, zoom),
-    ])
+/// `strength` is the alpha in the middle at the default colors, which more colors scale.
+fn glow(color: nerdr_core_protocol::display::Rgb, radius: f32, strength: f32, colors: u8) -> Div {
+    let scale = colors as f32 / crate::terminal::DEFAULT_COLORS as f32;
+    crate::glow::glow(crate::glow::Glow { color: hsla(color), radius, strength: strength * scale })
 }
 
 /// The way into the popup for those who do not know the keys: the field opens it on the

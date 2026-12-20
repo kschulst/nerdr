@@ -101,8 +101,22 @@ impl Element for TerminalElement {
             }
             let light = px((scale.max(1.0)).round() / scale).max(px(1.0));
             for (r, row) in frame.rows.iter().enumerate() {
-                for &(col, glyph, color) in &row.glyphs {
-                    let b = Bounds::from_corners(point(x(col), y(r)), point(x(col + 1), y(r + 1)));
+                // GPUI orders every quad against those it overlaps, so a line across the
+                // terminal as one quad per cell made up most of the time a frame took.
+                let mut glyphs = row.glyphs.iter().peekable();
+                while let Some(&(col, glyph, color)) = glyphs.next() {
+                    let mut last = col;
+                    if is_horizontal(glyph) {
+                        while let Some(&&(next, g, c)) = glyphs.peek()
+                            && next == last + 1
+                            && g == glyph
+                            && c == color
+                        {
+                            last = next;
+                            glyphs.next();
+                        }
+                    }
+                    let b = Bounds::from_corners(point(x(col), y(r)), point(x(last + 1), y(r + 1)));
                     paint_glyph(glyph, b, color, light, scale, window);
                 }
                 for (col, line) in &row.texts {
@@ -147,6 +161,11 @@ impl Element for TerminalElement {
             }
         });
     }
+}
+
+/// Drawn over a run of cells, it looks the same as drawn in each.
+fn is_horizontal(glyph: Glyph) -> bool {
+    matches!(glyph, Glyph::Lines([0, right, 0, left]) if right > 0 && right == left)
 }
 
 fn paint_glyph(glyph: Glyph, b: Bounds<Pixels>, color: Hsla, light: Pixels, scale: f32, window: &mut Window) {

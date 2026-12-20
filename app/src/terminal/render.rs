@@ -90,7 +90,7 @@ impl Render for TerminalView {
             .size_full()
             .relative()
             .bg(hsla(self.panel()))
-            .when(self.color, |d| d.child(agents::backdrop(self, window)))
+            .when(self.colors > 0, |d| d.child(agents::backdrop(self, window)))
             .text_color(hsla(self.theme.foreground))
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)

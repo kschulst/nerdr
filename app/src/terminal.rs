@@ -47,6 +47,9 @@ const INSET: f32 = 10.0;
 const BORDER: f32 = 1.0;
 /// How long a terminal is on the screen before it counts as read.
 const SEEN_AFTER: Duration = Duration::from_millis(1500);
+/// The glows as they were before they could be turned up.
+pub const DEFAULT_COLORS: u8 = 50;
+const COLORS_STEP: u8 = 10;
 
 /// What a session had on the screen when you left it, so it is there when you come back.
 struct Space {
@@ -136,7 +139,10 @@ pub struct TerminalView {
     /// The first line of what the Claude last said, under the title.
     pub replies_shown: bool,
     /// Purple and teal behind the window instead of the flat panel.
-    pub color: bool,
+    /// How strong the glows behind the list are, from 0 for none to 100.
+    pub colors: u8,
+    /// What Cmd+G turns the glows back on to.
+    colors_on: u8,
     /// The pulse stops while the window is in the background.
     pub active: bool,
     /// The edge of the list is being dragged.
@@ -198,6 +204,11 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> TerminalView {
         let theme = crate::theme::named(saved.get("theme"), window.appearance());
+        let colors = match saved.get("colors").and_then(|v| v.parse::<u8>().ok()) {
+            Some(c) => c.min(100),
+            None if saved.get("look") == Some("color") => DEFAULT_COLORS,
+            None => 0,
+        };
         core.call::<DisplaySet>(display(theme, &metrics, window), None);
         core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
 
@@ -250,7 +261,8 @@ impl TerminalView {
             list_hidden: false,
             in_list: false,
             by_state: saved.get("groups") == Some("state"),
-            color: saved.get("look") == Some("color"),
+            colors,
+            colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
             replies_shown: saved.get("said") == Some("on"),
             active: true,
             resizing: false,
@@ -721,7 +733,15 @@ impl TerminalView {
     }
 
     pub fn toggle_color(&mut self) {
-        self.color = !self.color;
+        self.colors = if self.colors > 0 { 0 } else { self.colors_on };
+        self.save_settings();
+    }
+
+    pub fn step_colors(&mut self, step: i32) {
+        self.colors = (self.colors as i32 + step * COLORS_STEP as i32).clamp(0, 100) as u8;
+        if self.colors > 0 {
+            self.colors_on = self.colors;
+        }
         self.save_settings();
     }
 
@@ -782,13 +802,14 @@ impl TerminalView {
 
     pub fn save_settings(&self) {
         let groups = if self.by_state { "state" } else { "done" };
-        let look = if self.color { "color" } else { "flat" };
+        // Versions before the scale read only `look`.
+        let look = if self.colors > 0 { "color" } else { "flat" };
         let said = if self.replies_shown { "on" } else { "off" };
         let batches = if self.batches { "on" } else { "off" };
         let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
         folded.sort();
         let theme = if self.follows_system { crate::theme::SYSTEM } else { self.theme.name };
-        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\nsaid={said}\nbatches={batches}\nfolded={}\n", theme, folded.join(","));
+        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\ncolors={}\nsaid={said}\nbatches={batches}\nfolded={}\n", theme, self.colors, folded.join(","));
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
