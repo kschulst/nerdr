@@ -42,6 +42,16 @@ pub fn var(name: &str) -> Option<String> {
     vars().remove(name).filter(|v| !v.is_empty())
 }
 
+/// For what is drawn: the app's own value until the shell is read, so a frame never waits.
+pub fn var_now(name: &str) -> Option<String> {
+    let read = ENV.0.lock().unwrap_or_else(|e| e.into_inner());
+    let value = match read.as_ref() {
+        Some(vars) => vars.get(name).cloned(),
+        None => std::env::var(name).ok(),
+    };
+    value.filter(|v| !v.is_empty())
+}
+
 fn set(vars: Vars) {
     let (lock, done) = &*ENV;
     *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(vars);

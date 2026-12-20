@@ -179,5 +179,24 @@ mod mac {
             }
             save(&mut cx, &format!("innstillinger-{name}.png"));
         }
+
+        window
+            .update(&mut cx, |view, _, cx| {
+                view.toggle_help();
+                cx.notify();
+            })
+            .unwrap();
+        for (name, down) in [("sesjoner", 0), ("agentliste", 1), ("terminal", 1), ("vindu", 1), ("diff", 1), ("for-claude", 1)] {
+            for _ in 0..down {
+                let key = gpui::Keystroke::parse("down").unwrap();
+                window
+                    .update(&mut cx, |view, _, cx| {
+                        view.help_key(&key);
+                        cx.notify();
+                    })
+                    .unwrap();
+            }
+            save(&mut cx, &format!("hjelp-{name}.png"));
+        }
     }
 }

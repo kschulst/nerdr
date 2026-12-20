@@ -63,7 +63,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | I lista: Cmd+↑ ↓ eller Cmd+J K | raden over eller under, som vinduet viser med en gang. Du er i lista så lenge Cmd holdes, og slipper du, er tastene i kortet igjen |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
-| Cmd+? | taster, delt i sesjoner, agentlista, visning, diff og for agenter |
+| Cmd+? | tastatursnarveier, delt i sesjoner, agentliste, terminal, vindu, diff og for Claude |
 | Cmd+, | innstillinger: skrift, skriftstørrelse, farger, siste melding, gruppering og oppdateringer |
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 | dra | markerer tekst, også forbi kanten, så kortet ruller. Dobbeltklikk tar ordet og trippelklikk linja. Bruker programmet musa, markerer du med Shift |
@@ -113,7 +113,7 @@ bundelen.
 - `popup.rs`: det popupene har felles: bakgrunnen, panelet, feltet og linja nederst med tastene.
 - `shortcuts.rs`: tastene til nerdr, i én tabell for macOS og én for Linux. Hjelpen og
   etikettene i vinduet leses derfra.
-- `help.rs`: taster (Cmd+?), som må følge tabellen over.
+- `help.rs`: tastatursnarveiene (Cmd+?), som må følge tabellen over.
 - `settings.rs`: innstillinger (Cmd+,) og fila de lagres i.
 - `task.rs`: popupen for en ny chat med oppgaven skrevet først (Cmd+Shift+N).
 - `picker.rs`: popupen for ny Claude i en mappe. Søket er `nerdr_client::search`, det

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use std::time::{Duration, Instant};
 
-use gpui::{ClipboardItem, Context, Div, Keystroke, MouseButton, MouseDownEvent, PathPromptOptions, SharedString, TextSystem, Window, div, prelude::*};
+use gpui::{AnyElement, ClipboardItem, Stateful, Context, Div, Keystroke, MouseButton, MouseDownEvent, PathPromptOptions, SharedString, TextSystem, Window, div, prelude::*, svg};
 
 use crate::popup::{self, Look};
 use crate::scale::px;
@@ -134,10 +134,10 @@ enum Section {
 }
 
 const SECTIONS: [(Section, &str, &str); 4] = [
-    (Section::General, "⚙", "Generelt"),
-    (Section::Look, "◐", "Utseende"),
-    (Section::List, "≡", "Agentliste"),
-    (Section::ClaudeCode, "✻", "Claude Code"),
+    (Section::General, "settings.svg", "Generelt"),
+    (Section::Look, "appearance.svg", "Utseende"),
+    (Section::List, "list.svg", "Agentliste"),
+    (Section::ClaudeCode, "claude.svg", "Claude Code"),
 ];
 
 /// What the arrow keys move between.
@@ -187,7 +187,7 @@ impl TerminalView {
     fn roots_shown(&self) -> Vec<String> {
         match &self.project_roots {
             Some(roots) => roots.clone(),
-            None => match crate::shell_env::var(nerdr_client::search::ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
+            None => match crate::shell_env::var_now(nerdr_client::search::ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
                 Some(v) => v.split(':').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
                 None => vec!["~".into()],
             },
@@ -578,7 +578,7 @@ fn heading(l: &Look, text: &str) -> Div {
     div().px(px(16.0)).pt(px(14.0)).pb(px(2.0)).text_size(px(11.0)).text_color(l.ghost).child(text.to_uppercase())
 }
 
-fn render_row(view: &TerminalView, l: &Look, row: Row, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Div {
+fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let (name, desc, key) = texts(view, row);
     let folder = matches!(row, Row::Root(_));
     let name_line = div()
@@ -598,6 +598,7 @@ fn render_row(view: &TerminalView, l: &Look, row: Row, selected: bool, hover: gp
         .child(name_line)
         .children(desc.map(|d| div().text_size(px(11.5)).line_height(px(16.0)).text_color(l.dim).child(d)));
     div()
+        .id(("settings-row", stop))
         .flex()
         .items_center()
         .gap(px(12.0))
@@ -654,9 +655,10 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
     let current = panel.stop.and_then(|i| stops.get(i).copied());
     let section = panel.section;
     let hover = hsla(theme.ink(theme.raised, 0.07));
-    let sections = SECTIONS.iter().map(|&(s, icon, name)| {
+    let sections = SECTIONS.iter().enumerate().map(|(i, &(s, icon, name))| {
         let on = s == section;
         div()
+            .id(("settings-section", i))
             .flex()
             .items_center()
             .gap(px(10.0))
@@ -667,7 +669,7 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
             .cursor_pointer()
             .when(on, |d| d.bg(l.selected))
             .when(!on, |d| d.hover(|d| d.bg(hover)))
-            .child(div().w(px(14.0)).flex().justify_center().text_color(if on { l.fg } else { l.dim }).child(icon))
+            .child(svg().path(icon).flex_none().size(px(16.0)).text_color(if on { l.fg } else { l.dim }))
             .child(name)
             .on_mouse_down(
                 MouseButton::Left,
@@ -679,15 +681,15 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
     });
     let side = div().flex().flex_col().flex_none().w(px(170.0)).py(px(8.0)).border_r_1().border_color(l.line).children(sections.collect::<Vec<_>>());
     let title = SECTIONS.iter().find(|(s, ..)| *s == section).map_or("", |(_, _, n)| n);
-    let mut body: Vec<Div> = Vec::new();
+    let mut body: Vec<AnyElement> = Vec::new();
     if let Some(chosen) = panel.fonts {
-        body.push(heading(&l, "Skrift"));
-        body.extend(render_fonts(view, &l, chosen, cx));
+        body.push(heading(&l, "Skrift").into_any_element());
+        body.extend(render_fonts(view, &l, chosen, cx).into_iter().map(IntoElement::into_any_element));
     } else {
         for (stop, &row) in stops.iter().enumerate().filter(|(_, r)| r.section() == section) {
             match row {
-                Row::Updates => body.push(heading(&l, "Oppdateringer")),
-                Row::Font => body.push(heading(&l, "Skrift")),
+                Row::Updates => body.push(heading(&l, "Oppdateringer").into_any_element()),
+                Row::Font => body.push(heading(&l, "Skrift").into_any_element()),
                 Row::Root(0) | Row::AddRoot if !matches!(stops.get(stop.wrapping_sub(1)), Some(Row::Root(_))) => body.push(
                     div()
                         .px(px(16.0))
@@ -696,11 +698,12 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
                         .flex()
                         .flex_col()
                         .child("Let etter prosjekter i")
-                        .child(div().text_size(px(11.5)).text_color(l.dim).child("Når du starter en ny Claude, viser velgeren repoene under disse mappene.")),
+                        .child(div().text_size(px(11.5)).text_color(l.dim).child("Når du starter en ny Claude, viser velgeren repoene under disse mappene."))
+                        .into_any_element(),
                 ),
                 _ => {}
             }
-            body.push(render_row(view, &l, row, Some(stop) == panel.stop, hover, cx));
+            body.push(render_row(view, &l, row, stop, Some(stop) == panel.stop, hover, cx).into_any_element());
         }
     }
     let main = div()
@@ -716,6 +719,7 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
         .children(body);
     let copied = panel.copied.is_some_and(|t| t.elapsed() < COPIED_FOR);
     let path = div()
+        .id("settings-path")
         .px(px(5.0))
         .ml(px(-5.0))
         .rounded(px(5.0))
