@@ -190,6 +190,12 @@ impl Row {
     }
 }
 
+/// In the order of the `by_state` index.
+const GROUPS: [(&str, &str); 2] = [
+    ("Aktivitet", "Aktive og ferdige"),
+    ("Tilstand", "Venter, jobber og ledige"),
+];
+
 const GLOWS: [u8; 3] = [0, crate::terminal::DEFAULT_COLORS, 100];
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 /// How many fonts the list shows around the chosen one.
@@ -325,9 +331,8 @@ impl TerminalView {
                 self.choose_glow(next);
             }
             Row::Groups => {
-                if (step > 0) != self.by_state {
-                    self.toggle_groups();
-                }
+                let next = (self.by_state as i32 + step).clamp(0, GROUPS.len() as i32 - 1) as usize;
+                self.choose_groups(next);
             }
             Row::Replies => self.toggle_replies(),
             Row::Batches => self.toggle_batches(window, cx),
@@ -377,6 +382,12 @@ impl TerminalView {
             self.colors_on = self.colors;
         }
         self.save_settings();
+    }
+
+    fn choose_groups(&mut self, i: usize) {
+        if (i == 1) != self.by_state {
+            self.toggle_groups();
+        }
     }
 
     fn open_fonts(&mut self) {
@@ -474,6 +485,8 @@ fn glow_index(colors: u8) -> usize {
 enum Control {
     Switch(bool),
     Segment(&'static [&'static str], usize),
+    /// Under the name instead of to the right, since each option has a line of its own.
+    Choices(&'static [(&'static str, &'static str)], usize),
     Stepper(String),
     Menu(SharedString),
     Buttons([&'static str; 2]),
@@ -493,7 +506,7 @@ fn texts(view: &TerminalView, row: Row) -> (SharedString, Option<&'static str>, 
         Row::Font => ("Skrift".into(), Some("Brukes i terminalen. Bare skrifter med like brede tegn vises."), None),
         Row::Size => ("Størrelse".into(), Some("Tastene for større og mindre skrift endrer den også."), None),
         Row::Glow => ("Bakgrunnslys".into(), Some("Lilla og turkis lys bak agentlista."), key(Command::Color)),
-        Row::Groups => ("Inndeling".into(), Some("Hvordan agentene i lista deles inn."), None),
+        Row::Groups => ("Inndeling".into(), None, None),
         Row::Batches => ("Samle startede agenter".into(), Some("Claude-er som en annen Claude har startet, legges under den."), None),
         Row::Replies => ("Siste svar".into(), Some("Viser det siste Claude svarte, under tittelen."), key(Command::Replies)),
         Row::Root(i) => (view.roots_shown().get(i).cloned().unwrap_or_default().into(), None, None),
@@ -515,12 +528,25 @@ fn control(view: &TerminalView, row: Row) -> Control {
         Row::Font => Control::Menu(view.metrics.regular.family.clone()),
         Row::Size => Control::Stepper(format!("{}", view.base_size)),
         Row::Glow => Control::Segment(&["Av", "Svake", "Sterke"], glow_index(view.colors)),
-        Row::Groups => Control::Segment(&["Aktive og ferdige", "Venter, jobber, ledige"], view.by_state as usize),
+        Row::Groups => Control::Choices(&GROUPS, view.by_state as usize),
         Row::Batches => Control::Switch(view.batches),
         Row::Replies => Control::Switch(view.replies_shown),
         Row::Root(_) => Control::Remove,
         Row::AddRoot => Control::None,
     }
+}
+
+/// An option clicked in a segment or among the choices.
+fn choose(v: &mut TerminalView, row: Row, i: usize, window: &mut Window, cx: &mut Context<TerminalView>) {
+    clicked(v, row.section());
+    match row {
+        Row::Theme => v.choose_theme(i, window, cx),
+        Row::Glow => v.choose_glow(i),
+        Row::Groups => v.choose_groups(i),
+        _ => {}
+    }
+    cx.stop_propagation();
+    cx.notify();
 }
 
 /// A click: the keys start again from nothing, in the section of what was clicked.
@@ -555,20 +581,7 @@ fn render_control(view: &TerminalView, l: &Look, row: Row, selected: bool, cx: &
                 .when(i == on, |d| d.bg(l.selected).text_color(l.fg))
                 .when(i != on, |d| d.text_color(l.dim))
                 .child(*name)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |v, _: &MouseDownEvent, w, cx| {
-                        clicked(v, row.section());
-                        match row {
-                            Row::Theme => v.choose_theme(i, w, cx),
-                            Row::Glow => v.choose_glow(i),
-                            Row::Groups if (i == 1) != v.by_state => v.toggle_groups(),
-                            _ => {}
-                        }
-                        cx.stop_propagation();
-                        cx.notify();
-                    }),
-                )
+                .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| choose(v, row, i, w, cx)))
         });
         div().flex().flex_none().p(px(2.0)).rounded(px(7.0)).bg(l.key_bg()).text_size(px(12.0)).children(parts.collect::<Vec<_>>())
     };
@@ -587,6 +600,7 @@ fn render_control(view: &TerminalView, l: &Look, row: Row, selected: bool, cx: &
     Some(match control(view, row) {
         Control::Switch(on) => switch(l, on, hsla(view.theme.lift)),
         Control::Segment(options, on) => segment(options, on, cx),
+        Control::Choices(..) => return None,
         Control::Stepper(value) => bordered(div())
             .text_size(px(12.0))
             .child(step("−", -1, cx))
@@ -638,6 +652,41 @@ fn render_control(view: &TerminalView, l: &Look, row: Row, selected: bool, cx: &
     })
 }
 
+/// One line per option, indented under the name. Only the chosen one is marked when the row
+/// is, so the whole list does not turn grey.
+fn render_choices(l: &Look, row: Row, options: &'static [(&'static str, &'static str)], on: usize, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Div {
+    let options = options.iter().enumerate().map(|(i, &(name, desc))| {
+        let chosen = i == on;
+        let radio = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(14.0))
+            .rounded_full()
+            .border_1()
+            .border_color(if chosen { l.accent } else { l.dim })
+            .when(chosen, |d| d.child(div().size(px(6.0)).rounded_full().bg(l.accent)));
+        let marked = chosen && selected;
+        div()
+            .id(("settings-choice", i))
+            .flex()
+            .items_center()
+            .gap(px(9.0))
+            .px(px(8.0))
+            .py(px(3.0))
+            .rounded(px(6.0))
+            .cursor_pointer()
+            .when(marked, |d| d.bg(l.selected))
+            .when(!marked, |d| d.hover(|d| d.bg(hover)))
+            .child(radio)
+            .child(div().flex_none().child(name))
+            .child(div().min_w_0().text_size(px(11.5)).text_color(l.dim).text_ellipsis().child(desc))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| choose(v, row, i, w, cx)))
+    });
+    div().flex().flex_col().gap(px(1.0)).ml(px(4.0)).children(options.collect::<Vec<_>>())
+}
+
 fn heading(l: &Look, text: &str) -> Div {
     div().px(px(16.0)).pt(px(14.0)).pb(px(2.0)).text_size(px(11.0)).text_color(l.ghost).child(text.to_uppercase())
 }
@@ -645,6 +694,7 @@ fn heading(l: &Look, text: &str) -> Div {
 fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let (name, desc, key) = texts(view, row);
     let folder = matches!(row, Row::Root(_));
+    let below = matches!(control(view, row), Control::Choices(..));
     let name_line = div()
         .flex()
         .items_center()
@@ -664,18 +714,22 @@ fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bo
     div()
         .id(("settings-row", stop))
         .flex()
-        .items_center()
-        .gap(px(12.0))
+        .when(below, |d| d.flex_col().gap(px(4.0)))
+        .when(!below, |d| d.items_center().gap(px(12.0)))
         .mx(px(6.0))
         .px(px(10.0))
         .py(px(if folder { 5.0 } else { 7.0 }))
         .rounded(px(8.0))
         .cursor_pointer()
         .when(folder, |d| d.mx(px(16.0)).border_1().border_color(l.line).mb(px(4.0)))
-        .when(selected, |d| d.bg(l.selected))
-        .when(!selected, |d| d.hover(|d| d.bg(hover)))
+        .when(selected && !below, |d| d.bg(l.selected))
+        .when(!selected && !below, |d| d.hover(|d| d.bg(hover)))
         .child(texts)
         .children(render_control(view, l, row, selected, cx))
+        .children(match control(view, row) {
+            Control::Choices(options, on) => Some(render_choices(l, row, options, on, selected, hover, cx)),
+            _ => None,
+        })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |v, _: &MouseDownEvent, w, cx| {
