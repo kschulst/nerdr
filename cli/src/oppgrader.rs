@@ -191,7 +191,7 @@ fn bytt(binær: &Path, flytt: &[Flytt]) -> io::Result<()> {
     for f in flytt {
         // Uten `-n`, som ville gitt samtalen sesjonsnavnet som tittel.
         let valg = Launch { conversation: Some(&f.samtale), ..Launch::default() };
-        let params = StartParams { session_name: Some(f.navn.clone()), ..launch::claude(&f.mappe, valg) };
+        let params = StartParams { session_name: Some(f.navn.clone()), ..launch::with_links_from_settings(launch::claude(&f.mappe, valg)) };
         match c.request("terminal.start", json!(params)) {
             Ok(_) => skriv(&format!("Startet {} på nytt.\n", f.navn))?,
             Err(e) => {

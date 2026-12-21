@@ -75,9 +75,51 @@ pub fn own_env() -> BTreeMap<String, String> {
 
 /// Claude Code writes clickable links only to terminals it recognises, and
 /// `FORCE_HYPERLINK` is how it is told about one it does not. A value the user
-/// has set, also to `0`, stays.
+/// has set, also to `0`, stays. Writes a file, so not for the app's main thread.
 pub fn with_links(env: &mut BTreeMap<String, String>) {
-    env.entry("FORCE_HYPERLINK".into()).or_insert_with(|| "1".into());
+    with_links_and(env, without_links_script);
+}
+
+fn with_links_and(env: &mut BTreeMap<String, String>, script: impl FnOnce() -> Option<PathBuf>) {
+    if env.contains_key("FORCE_HYPERLINK") {
+        return;
+    }
+    env.insert("FORCE_HYPERLINK".into(), "1".into());
+    // Node tools read the variable before they look for a terminal, and would write link
+    // codes into files and into what Claude reads. Claude Code runs the script before each
+    // Bash command. One the user has set is left alone.
+    if !env.contains_key("CLAUDE_ENV_FILE")
+        && let Some(script) = script()
+    {
+        env.insert("CLAUDE_ENV_FILE".into(), script.to_string_lossy().into());
+    }
+}
+
+fn without_links_script() -> Option<PathBuf> {
+    const SCRIPT: &str = "unset FORCE_HYPERLINK\n";
+    let path = dirs::data_dir()?.join("claude-uten-lenker.sh");
+    if fs::read_to_string(&path).ok().as_deref() != Some(SCRIPT) {
+        fs::create_dir_all(path.parent()?).ok()?;
+        fs::write(&path, SCRIPT).ok()?;
+    }
+    Some(path)
+}
+
+/// With links unless they are turned off in the app, which the commands follow too, so a
+/// Claude started from another terminal or again by `nerdr oppgrader` has them as well.
+/// Reads a file, so not for the app's main thread.
+pub fn with_links_from_settings(mut params: StartParams) -> StartParams {
+    let text = dirs::settings_file().and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default();
+    if !links_off(&text)
+        && let Some(env) = &mut params.env
+    {
+        with_links(env);
+    }
+    params
+}
+
+fn links_off(settings: &str) -> bool {
+    settings.lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == "links" && v.trim() == "off"))
 }
 
 /// How the Claude is started. Without anything it is a new conversation without
@@ -177,12 +219,25 @@ mod tests {
 
     #[test]
     fn links_are_on_unless_the_user_chose() {
+        let script = || Some(PathBuf::from("/x/uten.sh"));
         let mut env = BTreeMap::new();
-        with_links(&mut env);
+        with_links_and(&mut env, script);
         assert_eq!(env.get("FORCE_HYPERLINK").map(String::as_str), Some("1"));
+        assert_eq!(env.get("CLAUDE_ENV_FILE").map(String::as_str), Some("/x/uten.sh"));
         let mut env = BTreeMap::from([("FORCE_HYPERLINK".to_string(), "0".to_string())]);
-        with_links(&mut env);
+        with_links_and(&mut env, script);
         assert_eq!(env.get("FORCE_HYPERLINK").map(String::as_str), Some("0"));
+        assert!(!env.contains_key("CLAUDE_ENV_FILE"));
+        let mut env = BTreeMap::from([("CLAUDE_ENV_FILE".to_string(), "/egen.sh".to_string())]);
+        with_links_and(&mut env, script);
+        assert_eq!(env.get("CLAUDE_ENV_FILE").map(String::as_str), Some("/egen.sh"));
+    }
+
+    #[test]
+    fn links_are_off_only_when_the_settings_say_so() {
+        assert!(links_off("theme=dark\n links = off \n"));
+        assert!(!links_off("theme=dark\nlinks=on\n"));
+        assert!(!links_off(""));
     }
 
     #[test]

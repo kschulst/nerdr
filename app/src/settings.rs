@@ -16,7 +16,6 @@ use crate::shortcuts::{self, Command};
 use crate::terminal::TerminalView;
 use crate::theme::hsla;
 
-const FILE: &str = "innstillinger";
 /// Where the app kept them before they moved to the config folder.
 const OLD_FILE: &str = "app-innstillinger";
 pub const DEFAULT_FONT_SIZE: f32 = 13.0;
@@ -101,7 +100,7 @@ fn parse(text: &str) -> HashMap<String, String> {
 }
 
 pub fn file() -> Option<PathBuf> {
-    Some(nerdr_client::dirs::config_dir()?.join(FILE))
+    nerdr_client::dirs::settings_file()
 }
 
 /// Copied and not moved, so an older build still finds its own.

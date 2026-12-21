@@ -202,7 +202,7 @@ pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
         None => koble(IfDown::Start)?.ok_or_else(|| io::Error::other("fikk ikke kontakt med kjernen"))?,
     };
     let forelder = env::var("NERDR_CORE_TERMINAL").ok().filter(|t| !t.is_empty()).map(TerminalId::from);
-    let params = launch::claude(
+    let params = launch::with_links_from_settings(launch::claude(
         &mappe,
         Launch {
             conversation: samtale.as_ref(),
@@ -211,7 +211,7 @@ pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
             prompt: valg.prompt,
             parent: forelder.as_ref(),
         },
-    );
+    ));
     let svar = c.request("terminal.start", json!(params)).map_err(kjernefeil)?;
     let startet: CoreTerminal = serde_json::from_value(svar).map_err(io::Error::other)?;
     // Kjernen kan ha lagt et tall på navnet, og svaret har bare id-en.
