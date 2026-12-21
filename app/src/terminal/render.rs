@@ -284,7 +284,10 @@ impl TerminalView {
                 cx.stop_propagation();
                 v.focus.focus(w, cx);
                 v.leave_list(w, cx);
-                v.focus_pane(i, w);
+                // A focus event only when focus moves, as other terminals send it, not before every press.
+                if i != v.focused {
+                    v.focus_pane(i, w);
+                }
                 if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
                     cx.open_url(&link.url);
                     return;
@@ -326,10 +329,15 @@ impl TerminalView {
                 if shortcuts::opens_links(&e.modifiers) || v.link.is_some() {
                     cx.notify();
                 }
-                if e.pressed_button.is_none() || v.splitting || cx.has_active_drag() {
+                if v.splitting || cx.has_active_drag() {
                     return;
                 }
-                if !v.panes.get(i).is_some_and(|p| p.selecting) {
+                // Also without a button, for hover in Claude Code (1003). The encoder sends only what the mode asks for.
+                if e.pressed_button.is_none() {
+                    if v.to_program(i, &e.modifiers) {
+                        v.mouse(i, MouseAction::Motion, None, e.position, &e.modifiers);
+                    }
+                } else if !v.panes.get(i).is_some_and(|p| p.selecting) {
                     v.mouse(i, MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
                 }
             }))

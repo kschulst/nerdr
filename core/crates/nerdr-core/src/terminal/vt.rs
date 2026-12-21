@@ -14,7 +14,7 @@ const SCROLLBACK_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 pub(super) struct Effects {
     pub(super) replies: Vec<u8>,
-    size: GhosttySizeReportSize,
+    pub(super) size: GhosttySizeReportSize,
     scheme: Option<GhosttyColorScheme>,
     pub(super) renderer: Renderer,
     pub(super) history: History,
