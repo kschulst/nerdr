@@ -49,6 +49,8 @@ impl AssetSource for Icons {
             "diff.svg" => include_bytes!("../icons/diff.svg"),
             "claude.svg" => include_bytes!("../icons/claude.svg"),
             "appearance.svg" => include_bytes!("../icons/appearance.svg"),
+            "pane-zoom.svg" => include_bytes!("../icons/pane-zoom.svg"),
+            "pane-unzoom.svg" => include_bytes!("../icons/pane-unzoom.svg"),
             "window-minimize.svg" => include_bytes!("../icons/window-minimize.svg"),
             "window-maximize.svg" => include_bytes!("../icons/window-maximize.svg"),
             "window-restore.svg" => include_bytes!("../icons/window-restore.svg"),
