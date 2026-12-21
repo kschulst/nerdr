@@ -200,3 +200,19 @@ fn et_ukjent_flagg_gir_bruken() {
     assert_eq!(ut.status.code(), Some(2));
     assert!(tekst(&ut).contains("bruk: nerdr"), "{}", tekst(&ut));
 }
+
+#[test]
+fn en_samtale_som_kjører_i_en_annen_kjerne_startes_ikke_her() {
+    let m = Miljø::ny("annen");
+    let kjerne = IsolatedCore::start();
+    // En prosess som lever og ikke er i kjernen, som en Claude i en annen kjerne.
+    let pid = std::process::id();
+    let samtale = "22222222-2222-2222-2222-222222222222";
+    fs::write(m.konfig.join(format!("sessions/{pid}.json")), format!(r#"{{"sessionId":"{samtale}","kind":"interactive","updatedAt":1}}"#)).unwrap();
+
+    let ut = m.nerdr(&kjerne.socket, &["ny", "--fortsett", samtale]);
+
+    assert!(!ut.status.success());
+    assert!(tekst(&ut).contains(&format!("samtalen {samtale} kjører alt, i en annen kjerne")), "{}", tekst(&ut));
+    assert_eq!(m.json(&kjerne.socket, &["liste", "--json"])["sesjoner"], serde_json::json!([]));
+}

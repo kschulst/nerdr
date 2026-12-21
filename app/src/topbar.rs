@@ -43,6 +43,7 @@ impl AssetSource for Icons {
             "panes-all.svg" => include_bytes!("../icons/panes-all.svg"),
             "panes-one.svg" => include_bytes!("../icons/panes-one.svg"),
             "search.svg" => include_bytes!("../icons/search.svg"),
+            "pencil.svg" => include_bytes!("../icons/pencil.svg"),
             "list.svg" => include_bytes!("../icons/list.svg"),
             "terminal.svg" => include_bytes!("../icons/terminal.svg"),
             "window.svg" => include_bytes!("../icons/window.svg"),

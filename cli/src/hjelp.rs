@@ -52,6 +52,7 @@ pub fn tekst() -> String {
          nerdr forklar                     hvordan nerdr brukes, skrevet for en agent\n       \
          nerdr liste [--json]              Claude-ene i kjernen, med tilstand og terminal\n       \
          nerdr samtaler [--json]           tidligere samtaler, nyest først, med id\n       \
+         nerdr kjerner [--alle] [--json]   kjernene, med navn, tilstand og antall terminaler\n       \
          nerdr ny <mappe> [--json]         start en Claude i mappa\n       \
          nerdr ny --chat                   start en Claude uten prosjekt\n       \
          nerdr ny --fortsett <id> [mappe]  fortsett en samtale, i mappa den hørte til\n       \
@@ -61,6 +62,8 @@ pub fn tekst() -> String {
          nerdr diff [mappe | pr-lenke]     vis diffen i nerdr-app, med kommentarer til Claude-en her\n       \
          nerdr oppgrader [--ja]            bytt til kjernen som kom med nerdr, og start Claude-ene på nytt\n\n  \
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
+         --kjerne <k>   kjernen kommandoen gjelder, med id eller navn. Uten den er det kjernen\n                 \
+         terminalen hører til i nerdr, og ellers den ene som finnes\n  \
          -h, --help     denne hjelpen\n  \
          -v, --version  versjonen\n\n\
          I nerdr-app:\n",

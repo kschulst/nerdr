@@ -59,6 +59,28 @@ impl TerminalView {
             cx.notify();
             return;
         }
+        if (self.workspaces.closing || self.workspaces.menu) && self.workspaces.naming.is_none() && k.key == "escape" {
+            if !std::mem::take(&mut self.workspaces.closing) {
+                self.workspaces.menu = false;
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if let Some(naming) = &mut self.workspaces.naming {
+            match naming.key(k) {
+                crate::workspace::Typed::Close => self.workspaces.naming = None,
+                crate::workspace::Typed::Done(label) => {
+                    let space = naming.space;
+                    self.workspaces.naming = None;
+                    cx.emit(crate::workspace::Event::Name(space, label));
+                }
+                crate::workspace::Typed::Changed | crate::workspace::Typed::Unused => {}
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.help.is_some() {
             self.help_key(k);
             cx.stop_propagation();

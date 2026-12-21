@@ -186,6 +186,7 @@ impl Render for TerminalView {
                     topbar::window_buttons(self, window).map(|b| b.absolute().top_0().right(px(topbar::RIGHT)).h(px(topbar::HEIGHT))),
                 )
             })
+            .children(agents::space_menu_outside(self, cx))
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
             .children(self.task.as_ref().map(|t| crate::task::render_popup(self, t, cx)))
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))

@@ -91,27 +91,35 @@ impl ClaudeCode {
     }
 
     /// Living, interactive Claudes in the registry that no terminal in the core
-    /// has. One that crashed leaves the file behind, so the process must live.
+    /// has.
     pub fn outside_core(&self, known_pids: &[u32]) -> usize {
-        let Ok(files) = fs::read_dir(self.registry()) else { return 0 };
-        files
-            .flatten()
-            .filter(|file| {
-                let path = file.path();
-                let Some(pid) = path.file_stem().and_then(|s| s.to_str()) else { return false };
-                path.extension().is_some_and(|e| e == "json")
-                    && pid.parse::<u32>().is_ok_and(|p| !known_pids.contains(&p))
-                    && fs::read_to_string(&path).is_ok_and(|t| is_interactive(&t))
-                    && is_alive(pid)
-            })
-            .count()
+        self.living().filter(|(pid, _)| !known_pids.contains(pid)).count()
+    }
+
+    /// Also those in another core or outside nerdr, which this core knows nothing of.
+    pub fn running(&self) -> HashSet<ConversationId> {
+        self.living().filter_map(|(_, e)| ConversationId::parse(&e.session_id?)).collect()
+    }
+
+    /// One that crashed leaves the file behind, so the process must live.
+    fn living(&self) -> impl Iterator<Item = (u32, RegistryEntry)> {
+        fs::read_dir(self.registry()).into_iter().flatten().flatten().filter_map(|file| {
+            let path = file.path();
+            let pid = path.file_stem()?.to_str()?.parse::<u32>().ok()?;
+            let entry: RegistryEntry = path
+                .extension()
+                .is_some_and(|e| e == "json")
+                .then(|| serde_json::from_str(&fs::read_to_string(&path).ok()?).ok())??;
+            (is_interactive(&entry) && is_alive(pid)).then_some((pid, entry))
+        })
     }
 
     /// The `count` most recently changed conversations, newest first, without
-    /// those in `except`. Conversations without a folder that exists are left
+    /// those in `except` or running in any Claude. Conversations without a folder that exists are left
     /// out, since they cannot continue there, and so are conversations without a
     /// single message.
     pub fn recent(&self, count: usize, except: &HashSet<ConversationId>) -> Vec<Conversation> {
+        let running = self.running();
         let mut files: Vec<(SystemTime, ConversationId, PathBuf)> = fs::read_dir(self.projects())
             .into_iter()
             .flatten()
@@ -125,7 +133,7 @@ impl ClaudeCode {
                 let changed = file.metadata().ok()?.modified().ok()?;
                 Some((changed, id, path))
             })
-            .filter(|(_, id, _)| !except.contains(id))
+            .filter(|(_, id, _)| !except.contains(id) && !running.contains(id))
             .collect();
         files.sort_by_key(|f| Reverse(f.0));
 
@@ -247,13 +255,12 @@ fn read_title(text: &str) -> Option<(PathBuf, String)> {
     Some((folder?, own.or(ai).or(message)?))
 }
 
-fn is_interactive(text: &str) -> bool {
-    serde_json::from_str::<RegistryEntry>(text).is_ok_and(|e| e.kind.as_deref().is_none_or(|k| k == "interactive"))
+fn is_interactive(e: &RegistryEntry) -> bool {
+    e.kind.as_deref().is_none_or(|k| k == "interactive")
 }
 
-fn is_alive(pid: &str) -> bool {
-    pid.chars().all(|c| c.is_ascii_digit())
-        && Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+fn is_alive(pid: u32) -> bool {
+    Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 #[cfg(test)]
@@ -388,6 +395,27 @@ mod tests {
         assert_eq!(code.recent(1, &HashSet::new()).len(), 1);
         assert_eq!(code.find(&id("gammel")).map(|c| c.title).as_deref(), Some("Gammel"));
         assert_eq!(ConversationId::parse("../-a-nerdr/ny"), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_claude_in_another_core_runs_too() {
+        let dir = temp("elsewhere");
+        let project = dir.join("projects/-a-nerdr");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        let folder = dir.display().to_string();
+        for (id, title) in [("her", "Her"), ("der", "Der")] {
+            fs::write(project.join(format!("{id}.jsonl")), format!("{{\"cwd\":\"{folder}\"}}\n{{\"type\":\"ai-title\",\"aiTitle\":\"{title}\"}}\n")).unwrap();
+        }
+        let me = std::process::id();
+        fs::write(dir.join(format!("sessions/{me}.json")), r#"{"kind":"interactive","sessionId":"der"}"#).unwrap();
+        fs::write(dir.join("sessions/4000000000.json"), r#"{"kind":"interactive","sessionId":"her"}"#).unwrap();
+
+        let code = ClaudeCode::at(&dir);
+        assert_eq!(code.running(), HashSet::from([id("der")]));
+        let titles: Vec<_> = code.recent(10, &HashSet::new()).into_iter().map(|c| c.title).collect();
+        assert_eq!(titles, ["Her"]);
         fs::remove_dir_all(dir).unwrap();
     }
 

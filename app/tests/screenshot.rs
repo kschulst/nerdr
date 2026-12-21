@@ -23,7 +23,8 @@ mod mac {
     use std::time::{Duration, Instant};
 
     use gpui::{Focusable, VisualTestAppContext, px, size};
-    use nerdr_app::for_tests::{Assets, Saved, Target, connect_at};
+    use nerdr_app::for_tests::{Assets, Saved, Target, connect};
+    use nerdr_client::link;
 
     /// Its own core, which goes with the test, so it never sees the user's terminals.
     struct Core {
@@ -162,7 +163,7 @@ mod mac {
         let core = Core::start("");
         let repo = core.make_repo();
         let id = core.start_terminal(&repo);
-        let link = connect_at(&core.socket, &core.binary).unwrap();
+        let link = connect(&link::Core::at(&core.socket).with_binary(&core.binary)).unwrap();
 
         let platform = std::rc::Rc::new(gpui_platform_macos::MacPlatform::new(false));
         let mut cx = VisualTestAppContext::with_asset_source(platform, Arc::new(Assets));
@@ -190,6 +191,37 @@ mod mac {
         // The window opens without focus, and `open_window` gives it to the view.
         window.update(&mut cx, |view, window, cx| window.focus(&view.focus_handle(cx), cx)).unwrap();
         save(&mut cx, "vindu.png");
+        // As `Workspaces` tells the view, without a core for each space.
+        window
+            .update(&mut cx, |view, _, cx| {
+                view.workspaces.labels = vec!["jobb".into(), "fagdag".into()];
+                cx.notify();
+            })
+            .unwrap();
+        save(&mut cx, "spaces.png");
+        window
+            .update(&mut cx, |view, _, cx| {
+                view.workspaces.menu = true;
+                cx.notify();
+            })
+            .unwrap();
+        save(&mut cx, "spaces-meny.png");
+        window
+            .update(&mut cx, |view, _, cx| {
+                view.workspaces.labels = vec!["main".into()];
+                view.workspaces.naming = Some(nerdr_app::for_tests::Naming { text: String::new(), space: None });
+                cx.notify();
+            })
+            .unwrap();
+        save(&mut cx, "spaces-ny.png");
+        window
+            .update(&mut cx, |view, _, cx| {
+                view.workspaces.menu = false;
+                view.workspaces.naming = None;
+                view.workspaces.labels.clear();
+                cx.notify();
+            })
+            .unwrap();
         core.ask_diff(&id, &repo);
         save(&mut cx, "diff.png");
 
@@ -253,7 +285,7 @@ mod mac {
 
         // A core with no terminals, so the window shows what it has when nothing is open.
         let empty = Core::start("-tom");
-        let mut link = Some(connect_at(&empty.socket, &empty.binary).unwrap());
+        let mut link = Some(connect(&link::Core::at(&empty.socket).with_binary(&empty.binary)).unwrap());
         let front = cx
             .open_offscreen_window(size(px(1310.0), px(720.0)), |window, cx| {
                 nerdr_app::build_view(link.take().unwrap(), Target::New, &saved, window, cx)
@@ -278,7 +310,7 @@ mod mac {
         cards.mark_seen(&read);
         cards.start_claude(&repo, "jobber", "Kommentar-API i FileDiffView", "working", "Kjører cargo test");
         std::thread::sleep(Duration::from_millis(500));
-        let mut link = Some(connect_at(&cards.socket, &cards.binary).unwrap());
+        let mut link = Some(connect(&link::Core::at(&cards.socket).with_binary(&cards.binary)).unwrap());
         let work = Saved::with("groups=inbox\n");
         let list = cx
             .open_offscreen_window(size(px(1310.0), px(720.0)), |window, cx| {
@@ -305,7 +337,7 @@ mod mac {
         cx.capture_screenshot(list.into()).unwrap().save(&file).unwrap();
         println!("{}", file.display());
 
-        let mut link = Some(connect_at(&cards.socket, &cards.binary).unwrap());
+        let mut link = Some(connect(&link::Core::at(&cards.socket).with_binary(&cards.binary)).unwrap());
         let below = Saved::with("groups=inbox\ninbox=bottom\n");
         let list = cx
             .open_offscreen_window(size(px(1310.0), px(720.0)), |window, cx| {

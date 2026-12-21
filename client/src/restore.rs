@@ -13,7 +13,7 @@ use nerdr_core_protocol::terminal::{self as proto, LabelParams, StartParams};
 use crate::claude_code::ClaudeCode;
 use crate::id::{SessionId, TerminalId};
 use crate::launch::{self, Launch};
-use crate::link::{self, ConnectError, IfDown};
+use crate::link::{self, ConnectError, Core, IfDown};
 use crate::roster::Roster;
 use crate::terminal::{PARENT, Terminal, mark_conversation};
 
@@ -138,10 +138,10 @@ pub fn start(c: &mut Connection, steps: Vec<Step>) -> Outcome {
     outcome
 }
 
-/// What the previous core ran, unless someone took it first. `env` is what the terminals
-/// get, as the user's shell has it now.
-pub fn restore_all(env: &BTreeMap<String, String>) -> Result<Outcome, RestoreError> {
-    let (mut c, _) = link::connect_blocking(IfDown::Leave).map_err(RestoreError::Connect)?.ok_or(RestoreError::NoCore)?;
+/// What the previous run of `core` ran, unless someone took it first. `env` is what the
+/// terminals get, as the user's shell has it now.
+pub fn restore_all(core: &Core, env: &BTreeMap<String, String>) -> Result<Outcome, RestoreError> {
+    let (mut c, _) = link::connect_blocking(core, IfDown::Leave).map_err(RestoreError::Connect)?.ok_or(RestoreError::NoCore)?;
     let Some(previous) = take(&mut c).map_err(RestoreError::Take)? else {
         return Ok(Outcome::default());
     };

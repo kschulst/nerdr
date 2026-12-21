@@ -5,6 +5,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+libc = "0.2"
 # Already built for serde_json.
 memchr = "2"
 nerdr-core-protocol = { path = "../core/crates/protocol" }

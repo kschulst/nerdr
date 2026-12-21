@@ -128,7 +128,7 @@ fn kjør() -> io::Result<()> {
         return Err(io::Error::other("du er allerede inne i nerdr."));
     }
     tegn::bruk_farger(palett::les());
-    let (link, meldinger) = link::connect().map_err(norsk_feil)?;
+    let (link, meldinger) = link::connect(&link::Core::from_env()?).map_err(norsk_feil)?;
     let versjonsbeskjed = versjonsbeskjed(&link);
     let claude_code = ClaudeCode::from_env();
     let kjerne = Kjerne::ny(link, claude_code);

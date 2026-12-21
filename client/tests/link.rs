@@ -60,3 +60,15 @@ fn a_core_of_the_same_version_gives_no_mismatch() {
     let (link, _receiver) = core.connect();
     assert_eq!(link.version_mismatch(), None);
 }
+
+#[test]
+fn a_core_with_a_terminal_running_stops() {
+    let mut core = IsolatedCore::start();
+    let (mut link, receiver) = core.connect();
+    let start = link.call_value("terminal.start", json!({"command": ["sleep", "60"], "cwd": "/tmp"})).unwrap();
+    wait_for(&receiver, |m| matches!(m, Message::Reply { id, result: Ok(_) } if *id == start).then_some(()));
+    drop(link);
+
+    nerdr_client::link::stop(&nerdr_client::link::Core::at(&core.socket)).unwrap();
+    assert!(core.exits_within(common::WAIT), "the core did not stop");
+}

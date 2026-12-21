@@ -3555,6 +3555,7 @@ dependencies = [
 name = "nerdr-client"
 version = "0.20.1"
 dependencies = [
+ "libc",
  "memchr",
  "nerdr-core-protocol",
  "serde",

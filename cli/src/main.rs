@@ -15,19 +15,22 @@ use kommandoer::Valg;
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
     let prompt = args.iter().position(|a| a == "--").map(|i| args.split_off(i)[1..].join(" "));
-    let (Some(fortsett), Some(navn), Some(modell), Some(fra)) = (
+    let (Some(fortsett), Some(navn), Some(modell), Some(fra), Some(kjerne)) = (
         ta_verdi(&mut args, "--fortsett"),
         ta_verdi(&mut args, "--navn"),
         ta_verdi(&mut args, "--modell"),
         ta_verdi(&mut args, "--fra"),
+        ta_verdi(&mut args, "--kjerne"),
     ) else {
         bruk();
     };
+    kommandoer::velg_kjerne(kjerne);
     let json = ta_flagg(&mut args, "--json");
     let chat = ta_flagg(&mut args, "--chat");
     let ja = ta_flagg(&mut args, "--ja");
+    let alle = ta_flagg(&mut args, "--alle");
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    if fra.is_some() && args != ["oppgrader"] {
+    if (fra.is_some() && args != ["oppgrader"]) || (alle && args != ["kjerner"]) {
         bruk();
     }
     let valg = Valg {
@@ -43,6 +46,7 @@ fn main() {
         ["--tui"] if !json && !flagg_for_ny => tui::åpne(),
         ["liste"] if !flagg_for_ny => kommandoer::liste(json),
         ["samtaler"] if !flagg_for_ny => kommandoer::samtaler(json),
+        ["kjerner"] if !flagg_for_ny => kommandoer::kjerner(json, alle),
         ["forklar"] if !json && !flagg_for_ny => kommandoer::skriv(&forklar::tekst()),
         ["oppgrader"] if !json && !flagg_for_ny => oppgrader::oppgrader(ja, fra.as_deref()),
         ["diff"] if !json && !flagg_for_ny => diff::diff(None),
@@ -68,7 +72,7 @@ fn main() {
 
 fn bruk() -> ! {
     eprintln!(
-        "bruk: nerdr [--tui | liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
+        "bruk: nerdr [--tui | liste | samtaler | kjerner [--alle] | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json] [--kjerne <kjerne>], eller nerdr --help\n      \
          nerdr ny tar også --navn <navn>, --modell <modell> og -- <prompt>"
     );
     std::process::exit(2);

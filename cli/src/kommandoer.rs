@@ -7,10 +7,12 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::{env, fs};
 
 use nerdr_client::agent::{Badge, Claude, ClaudeState, Group, Unseen};
 use nerdr_client::claude_code::{ClaudeCode, Conversation};
+use nerdr_client::cores::{self, ChooseError, ListedCore};
 use nerdr_client::id::{ConversationId, TerminalId};
 use nerdr_client::launch::{self, ChatFolderError, Launch};
 use nerdr_client::link::{self, ConnectError, IfDown};
@@ -184,6 +186,12 @@ pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
     {
         return Err(io::Error::other(format!("samtalen {id} kjører alt, i {}", t.id)));
     }
+    // To Claude-er som skriver til samme samtale, ødelegger den for begge.
+    if let Some(id) = &samtale
+        && claude_code.running().contains(id)
+    {
+        return Err(io::Error::other(format!("samtalen {id} kjører alt, i en annen kjerne eller utenfor nerdr")));
+    }
     let mappe: PathBuf = match (mappe, &samtale) {
         (Some(mappe), _) => {
             fs::canonicalize(mappe).map_err(|feil| io::Error::other(format!("fant ikke mappa {mappe}: {feil}")))?
@@ -245,7 +253,87 @@ pub(crate) fn kjernefeil(feil: nerdr_core_protocol::Error) -> io::Error {
 
 /// `None` når ingen kjerne lytter og `IfDown::Leave`.
 pub(crate) fn koble(hvis_nede: IfDown) -> io::Result<Option<Connection>> {
-    Ok(link::connect_blocking(hvis_nede).map_err(norsk_tilkoblingsfeil)?.map(|(c, _)| c))
+    Ok(link::connect_blocking(&kjernen()?, hvis_nede).map_err(norsk_tilkoblingsfeil)?.map(|(c, _)| c))
+}
+
+static ØNSKET_KJERNE: OnceLock<Option<String>> = OnceLock::new();
+
+/// `--kjerne`, én gang fra `main`.
+pub fn velg_kjerne(kjerne: Option<String>) {
+    let _ = ØNSKET_KJERNE.set(kjerne);
+}
+
+pub(crate) fn ønsket_kjerne() -> Option<&'static str> {
+    ØNSKET_KJERNE.get().and_then(|k| k.as_deref())
+}
+
+pub(crate) fn kjernen() -> io::Result<link::Core> {
+    cores::choose(ønsket_kjerne()).map_err(norsk_valgfeil)
+}
+
+pub(crate) fn norsk_valgfeil(feil: ChooseError) -> io::Error {
+    match feil {
+        ChooseError::NotFound(kjerne) => io::Error::other(format!("ingen kjerne heter {kjerne}. `nerdr kjerner` viser dem som finnes")),
+        ChooseError::SameName(navn, kjerner) => {
+            io::Error::other(format!("flere kjerner heter {navn}, så bruk id-en med --kjerne:\n{}", kjerne_rader(&kjerner)))
+        }
+        ChooseError::Several(kjerner) => {
+            io::Error::other(format!("det finnes flere kjerner, så si hvilken med --kjerne:\n{}", kjerne_rader(&kjerner)))
+        }
+        ChooseError::Io(feil) => feil,
+    }
+}
+
+fn kjerne_rader(kjerner: &[ListedCore]) -> String {
+    let rad = |k: &ListedCore| match &k.name {
+        Some(navn) => format!("  {}  {navn}", k.id),
+        None => format!("  {}", k.id),
+    };
+    kjerner.iter().map(rad).collect::<Vec<_>>().join("\n")
+}
+
+/// `alle` tar med restene etter kjerner som aldri fikk navn, som testkjerner.
+pub fn kjerner(som_json: bool, alle: bool) -> io::Result<()> {
+    skriv(&kjerner_ut(&cores::list(alle)?, som_json))
+}
+
+pub(crate) fn kjerner_ut(kjerner: &[ListedCore], som_json: bool) -> String {
+    if som_json {
+        let kjerner: Vec<_> = kjerner
+            .iter()
+            .map(|k| json!({ "id": k.id, "navn": k.name, "kjører": k.running, "kjerneversjon": k.version, "terminaler": k.terminals }))
+            .collect();
+        return format!("{}\n", json!({ "versjon": VERSJON, "kjerner": kjerner }));
+    }
+    if kjerner.is_empty() {
+        return "Ingen kjerner.\n".into();
+    }
+    let rader: Vec<[String; 5]> = kjerner
+        .iter()
+        .map(|k| {
+            [
+                k.id.clone(),
+                k.name.clone().unwrap_or_default(),
+                if k.running { "kjører" } else { "stoppet" }.to_string(),
+                k.version.clone().unwrap_or_default(),
+                k.terminals.map(|n| n.to_string()).unwrap_or_default(),
+            ]
+        })
+        .collect();
+    let topp = ["ID", "NAVN", "TILSTAND", "VERSJON", "TERMINALER"].map(String::from);
+    let bredde = |kolonne: usize| std::iter::once(&topp).chain(&rader).map(|r| r[kolonne].chars().count()).max().unwrap_or(0);
+    let bredder = [bredde(0), bredde(1), bredde(2), bredde(3)];
+    let mut ut = String::new();
+    for rad in std::iter::once(&topp).chain(&rader) {
+        let mut linje = String::new();
+        for (kolonne, b) in bredder.iter().enumerate() {
+            linje += &format!("{:<b$}  ", rad[kolonne]);
+        }
+        linje += &rad[4];
+        ut += linje.trim_end();
+        ut.push('\n');
+    }
+    ut
 }
 
 pub(crate) fn norsk_tilkoblingsfeil(feil: ConnectError) -> io::Error {
@@ -376,6 +464,37 @@ fn gruppe(g: Group) -> &'static str {
 #[cfg(test)]
 mod tester {
     use super::*;
+
+    fn kjerne(id: &str, navn: Option<&str>, kjører: bool) -> ListedCore {
+        ListedCore {
+            id: id.into(),
+            name: navn.map(String::from),
+            running: kjører,
+            version: kjører.then(|| "0.19.0".into()),
+            terminals: kjører.then_some(3),
+        }
+    }
+
+    #[test]
+    fn kjerner_viser_tilstanden_og_json_har_versjon() {
+        let kjerner = [kjerne("default", Some("main"), true), kjerne("k7f3", Some("fagdag"), false)];
+        assert_eq!(
+            kjerner_ut(&kjerner, false),
+            "ID       NAVN    TILSTAND  VERSJON  TERMINALER\n\
+             default  main    kjører    0.19.0   3\n\
+             k7f3     fagdag  stoppet\n"
+        );
+        let v: Value = serde_json::from_str(&kjerner_ut(&kjerner, true)).unwrap();
+        assert_eq!(v["versjon"], 1);
+        assert_eq!(v["kjerner"][1], json!({ "id": "k7f3", "navn": "fagdag", "kjører": false, "kjerneversjon": null, "terminaler": null }));
+        assert_eq!(kjerner_ut(&[], false), "Ingen kjerner.\n");
+    }
+
+    #[test]
+    fn flere_kjerner_uten_valg_gir_lista() {
+        let feil = norsk_valgfeil(ChooseError::Several(vec![kjerne("default", None, true), kjerne("k7f3", Some("fagdag"), true)]));
+        assert_eq!(feil.to_string(), "det finnes flere kjerner, så si hvilken med --kjerne:\n  default\n  k7f3  fagdag");
+    }
 
     #[test]
     fn kjernen_som_ikke_kan_startes_gir_norsk_tekst() {

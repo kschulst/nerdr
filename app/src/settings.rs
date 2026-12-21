@@ -124,6 +124,17 @@ pub fn save(text: &str) {
     }
 }
 
+/// One line, for the keys `save` does not write.
+pub fn save_value(key: &str, value: &str) {
+    if let Some(file) = file() {
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
+        let kept = old.lines().filter(|l| !l.trim().is_empty() && l.split_once('=').is_none_or(|(k, _)| k.trim() != key));
+        let text = kept.fold(String::new(), |text, line| text + line + "\n") + &format!("{key}={value}\n");
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+        let _ = std::fs::write(file, text);
+    }
+}
+
 fn with_unknown(text: &str, old: &str) -> String {
     let unknown = old.lines().filter(|l| !l.trim().is_empty() && !l.split_once('=').is_some_and(|(k, _)| KEYS.contains(&k.trim())));
     unknown.fold(text.to_string(), |text, line| text + line + "\n")

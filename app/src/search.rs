@@ -34,6 +34,8 @@ pub struct AgentSearch {
     pub chosen: usize,
     /// Searches what was written too, which needs every transcript read, so you ask for it.
     pub in_messages: bool,
+    /// Why the chosen conversation was not continued.
+    pub refused: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -72,6 +74,7 @@ impl AgentSearch {
 
     pub fn scope(&mut self, in_messages: bool) {
         self.in_messages = in_messages;
+        self.refused = None;
         self.chosen = 0;
     }
 
@@ -82,6 +85,7 @@ impl AgentSearch {
 
     fn typed(&mut self) -> AgentSearchStep {
         self.chosen = 0;
+        self.refused = None;
         AgentSearchStep::Typed
     }
 
@@ -213,7 +217,7 @@ impl TerminalView {
                         self.settings = None;
                         self.help = None;
                         self.news = None;
-                        self.search = Some(AgentSearch { field: TextField::new(typed), in_messages, chosen: 0 });
+                        self.search = Some(AgentSearch { field: TextField::new(typed), in_messages, ..AgentSearch::default() });
                         self.read_summaries(cx);
                         self.leave_list(window, cx);
                         // The keys come here, also from the diff.
@@ -272,13 +276,38 @@ impl TerminalView {
             return;
         }
         let Some(target) = rows.get(i).and_then(target) else { return };
-        self.search = None;
         match target {
-            Target::Terminal(id) => self.switch_to(id, window, cx),
-            Target::Resume(folder, id) => {
-                self.start(launch::claude(&folder, Launch { conversation: Some(&id), ..Launch::default() }), window, cx)
+            Target::Terminal(id) => {
+                self.search = None;
+                self.switch_to(id, window, cx);
             }
+            Target::Resume(folder, id) => self.resume_unless_running(folder, id, window, cx),
         }
+    }
+}
+
+impl TerminalView {
+    /// Running here, the row goes to its card. This finds the one running in another core,
+    /// which a second `--resume` would write to at the same time.
+    fn resume_unless_running(&mut self, folder: std::path::PathBuf, id: ConversationId, window: &mut Window, cx: &mut Context<Self>) {
+        let claude_code = self.claude_code.clone();
+        let wanted = id.clone();
+        let running = cx.background_executor().spawn(async move { claude_code.running().contains(&wanted) });
+        cx.spawn_in(window, async move |this, cx| {
+            let running = running.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                if running {
+                    if let Some(s) = &mut view.search {
+                        s.refused = Some("Samtalen kjører allerede i en annen Claude".into());
+                    }
+                    cx.notify();
+                } else {
+                    view.search = None;
+                    view.start(launch::claude(&folder, Launch { conversation: Some(&id), ..Launch::default() }), window, cx)
+                }
+            });
+        })
+        .detach();
     }
 }
 
@@ -454,7 +483,9 @@ pub fn render(view: &TerminalView, s: &AgentSearch, window: &Window, cx: &mut Co
     }
     list = list.children(pinned);
 
-    let status: SharedString = if s.in_messages {
+    let status: SharedString = if let Some(refused) = &s.refused {
+        refused.clone().into()
+    } else if s.in_messages {
         let reading = if view.reading_messages() { " · leser samtalene …" } else { "" };
         match (s.query(), rows.len()) {
             (_, 0) if view.reading_messages() => "leser samtalene …".into(),
@@ -711,5 +742,12 @@ mod tests {
     #[test]
     fn only_spaces_is_no_search() {
         assert_eq!(AgentSearch { field: TextField::new("  "), ..AgentSearch::default() }.query(), None);
+    }
+
+    #[test]
+    fn what_you_write_next_takes_away_why_it_was_refused() {
+        let mut s = AgentSearch { refused: Some("nei".into()), ..AgentSearch::default() };
+        s.paste("a");
+        assert_eq!(s.refused, None);
     }
 }

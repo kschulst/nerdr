@@ -103,7 +103,7 @@ pub struct TerminalView {
     pub(crate) error: Option<String>,
     pub marked: Option<String>,
     pub picker: Option<crate::picker::Picker>,
-    claude_code: nerdr_client::claude_code::ClaudeCode,
+    pub(crate) claude_code: nerdr_client::claude_code::ClaudeCode,
     disk: disk::Disk,
     _disk_reader: Option<gpui::Task<()>>,
     pub task: Option<crate::task::Task>,
@@ -150,8 +150,11 @@ pub struct TerminalView {
     /// The folders the picker looks for projects in, when set in the settings. `NERDR_MAPPER`
     /// is then not read, so the two do not have to agree.
     pub project_roots: Option<Vec<String>>,
-    /// The pulse stops while the window is in the background.
+    /// The pulse stops while the window or the space is in the background.
     pub active: bool,
+    /// The space of this view is the one in the window.
+    shown: bool,
+    pub workspaces: crate::workspace::Bar,
     /// The edge of the list is being dragged.
     pub resizing: bool,
     /// Pressed in the bar. It moves at the first move after, since moving at the press hands
@@ -279,7 +282,9 @@ impl TerminalView {
             animations: saved.animations(),
             inbox_below: saved.inbox_below(),
             motion: Default::default(),
-            active: true,
+            active: false,
+            shown: false,
+            workspaces: Default::default(),
             breath: 0,
             resizing: false,
             moving_window: false,
@@ -367,6 +372,9 @@ impl TerminalView {
         })
         .detach();
         cx.observe_window_activation(window, |view, window, cx| {
+            if !view.shown {
+                return;
+            }
             view.active = window.is_window_active();
             // Cmd let go in another app never reaches us.
             if !view.active {
@@ -378,6 +386,30 @@ impl TerminalView {
         })
         .detach();
         view
+    }
+
+    pub fn set_shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown == shown {
+            return;
+        }
+        self.shown = shown;
+        self.active = shown && window.is_window_active();
+        if shown {
+            self.workspaces.switched = Some(std::time::Instant::now());
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(crate::workspace::SWITCHING).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+        if !shown {
+            self.leave_list(window, cx);
+            let bar = &mut self.workspaces;
+            (bar.naming, bar.menu, bar.closing) = (None, false, false);
+        }
+        let focused = self.active;
+        self.send(vec![InputEvent::Focus { focused }]);
+        cx.notify();
     }
 
     /// Right after the app starts, the shell's environment can take a second more.
@@ -821,13 +853,14 @@ impl TerminalView {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some() || self.news.is_some()
+        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some() || self.news.is_some() || self.workspaces.naming.is_some()
     }
 
     /// With a connection of its own, since each start waits for the one before it.
     fn restore_previous(&mut self, cx: &mut Context<Self>) {
         self.restoring = true;
         let links = self.claude_links;
+        let core = self.core.address().clone();
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
@@ -836,7 +869,7 @@ impl TerminalView {
                     if links {
                         launch::with_links(&mut env);
                     }
-                    nerdr_client::restore::restore_all(&env)
+                    nerdr_client::restore::restore_all(&core, &env)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
@@ -1061,6 +1094,8 @@ impl TerminalView {
         }
     }
 }
+
+impl gpui::EventEmitter<crate::workspace::Event> for TerminalView {}
 
 impl Focusable for TerminalView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
