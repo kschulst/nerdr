@@ -1,7 +1,7 @@
 ---
 name: nerdr
 description: Les, start og snakk med de andre Claude-ene i nerdr, og vis brukeren en diff. Bruk når brukeren viser til en annen sesjon eller Claude, som «spør den i api-repoet», «hva holder de andre på med» eller «start tre Claude-er som …», og når brukeren vil se diffen eller reviewe en PR med deg.
-allowed-tools: Bash(nerdr:*), Bash(printenv NERDR_CORE_TERMINAL)
+allowed-tools: Bash(nerdr liste:*), Bash(nerdr kjerner:*), Bash(nerdr les:*), Bash(nerdr send:*), Bash(nerdr vent:*), Bash(nerdr ny:*), Bash(nerdr diff:*), Bash(printenv NERDR_CORE_TERMINAL)
 ---
 
 Du er terminal !`printenv NERDR_CORE_TERMINAL`. Claude-ene i kjernen:
@@ -20,7 +20,7 @@ Du er terminal !`printenv NERDR_CORE_TERMINAL`. Claude-ene i kjernen:
   brukeren skriver der, kommer til deg som meldinger.
 
 Lista har bare Claude-ene i ditt område. `nerdr kjerner` viser områdene, og
-`nerdr --kjerne <navn> liste` Claude-ene i et annet. Start ingenting der uten at
+`nerdr liste --kjerne <navn>` Claude-ene i et annet. Start ingenting der uten at
 brukeren har bedt om det. Resten står i `nerdr --help`.
 
 Den andre vet bare det du skriver, så ta med konteksten og be om et sammendrag
