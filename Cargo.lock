@@ -3524,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "libc",
  "nerdr-client",
@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-app"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "futures",
  "gpui",
@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-client"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "memchr",
  "nerdr-core-protocol",
@@ -3583,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-tui"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "libc",
  "nerdr-client",
