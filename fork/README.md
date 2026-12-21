@@ -23,13 +23,13 @@ til `nicolayro/nerdr`.
 
 ```
 nerdr-fork status      # hva er nytt upstream, og hva er egne commits
-nerdr-fork oppgrader   # merger origin/fork og upstream/main inn i fork, bygger og pusher
+nerdr-fork oppdater    # merger origin/fork og upstream/main inn i fork, bygger og pusher
 ```
 
-`oppgrader` tar inn `origin/fork` før upstream, så endringer pushet fra en annen maskin kommer med. Er `nerdr-fork` selv endret der, fortsetter den nye versjonen. `oppdater` er det samme.
+`oppdater` tar inn `origin/fork` før upstream, så endringer pushet fra en annen maskin kommer med. Er `nerdr-fork` selv endret der, fortsetter den nye versjonen.
 Bygget kjøres fra worktreet, så `rust-toolchain.toml` velger toolchain uansett hvor kommandoen startes.
 
-Har kjernen fått ny versjon, sier `oppgrader` fra. Da startes kjernen på nytt med `nerdr oppgrader`.
+Har kjernen fått ny versjon, sier `oppdater` fra. Da startes kjernen på nytt med `nerdr oppgrader`.
 
 ## Ny feature
 

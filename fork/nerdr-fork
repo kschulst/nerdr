@@ -3,8 +3,7 @@
 
     nerdr-fork              det samme som status
     nerdr-fork status       nye versjoner og commits upstream, og egne commits på fork
-    nerdr-fork oppgrader    merger origin/fork og upstream/main inn i fork, bygger og pusher
-    nerdr-fork oppdater     det samme som oppgrader
+    nerdr-fork oppdater     merger origin/fork og upstream/main inn i fork, bygger og pusher
     nerdr-fork bygg         bygger fork-worktreet uten å hente noe
     nerdr-fork varsle       én linje hvis upstream har en nyere versjon, til .zshrc
 
@@ -72,7 +71,7 @@ def status() -> None:
         print("\n".join(f"  {c}" for c in nye[:15]))
         if len(nye) > 15:
             print(f"  … og {len(nye) - 15} til")
-        print("\nTa dem inn med: nerdr-fork oppgrader")
+        print("\nTa dem inn med: nerdr-fork oppdater")
     if egne:
         print(f"\n{len(egne)} egne commits på fork:")
         print("\n".join(f"  {c}" for c in egne))
@@ -107,11 +106,11 @@ def flett(ref: str) -> None:
         print(merge.stdout + merge.stderr)
         sys.exit(
             f"nerdr-fork: konflikt med {ref}. Løs den i {WORKTREE}, commit, og kjør "
-            "nerdr-fork oppgrader igjen. Eller avbryt med git merge --abort."
+            "nerdr-fork oppdater igjen. Eller avbryt med git merge --abort."
         )
 
 
-def oppgrader() -> None:
+def oppdater() -> None:
     if git("branch", "--show-current") != GREN:
         sys.exit(f"nerdr-fork: {WORKTREE} står ikke på {GREN}")
     if git("status", "--porcelain"):
@@ -157,10 +156,10 @@ def varsle() -> None:
         )
     upstream_tag, fork_tag = siste_tag(UPSTREAM), siste_tag(GREN)
     if upstream_tag and upstream_tag != fork_tag:
-        print(f"nerdr {upstream_tag} er ute (fork har {fork_tag}). Se nerdr-fork status, ta inn med nerdr-fork oppgrader.")
+        print(f"nerdr {upstream_tag} er ute (fork har {fork_tag}). Se nerdr-fork status, ta inn med nerdr-fork oppdater.")
 
 
-KOMMANDOER = {"status": status, "oppgrader": oppgrader, "oppdater": oppgrader, "bygg": bygg, "varsle": varsle}
+KOMMANDOER = {"status": status, "oppdater": oppdater, "bygg": bygg, "varsle": varsle}
 
 if __name__ == "__main__":
     navn = sys.argv[1] if len(sys.argv) > 1 else "status"
