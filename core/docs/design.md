@@ -442,9 +442,35 @@ for a core that does not run. Clients pick which core they mean; the core knows 
   The signals are blocked in every thread and read with `sigwait` on one. Children get an
   empty signal mask, because std leaves the parent's in place.
 
+## Upgrade in place
+
+`core.upgrade` replaces the core with another binary in the same process, and no program
+notices. `execve` keeps the pid, so the programs are still children and their exits can be
+waited for, and it keeps every descriptor without `FD_CLOEXEC`. The core clears it on the
+PTY masters, the listening socket and the lock, and sets it again once the new core owns
+them, so the programs it starts later do not inherit them.
+
+- Before anything stops, the core runs `<binary> can-take-over <format>`. A binary that
+  cannot read the handover is never run, and the core goes on.
+- Each terminal thread writes out what it owes the program, gives up its master, its
+  screen as VT with the modes, and what is still unwritten, and ends without signalling
+  the program. The screen leaves out the palette, which a client sets again.
+- `handover.json` in the state directory has the descriptors, the terminals and the
+  sessions, and `handover/` the screens. The new core reads and removes them before it
+  closes the descriptors it did not get. It takes a pid only if it is its child, and a
+  descriptor only if it is a terminal.
+- `NERDR_CORE_SESSION` and `NERDR_CORE_SOCKET` are set again for the new core, since the
+  core removed them from its own environment.
+- A failed `exec` gives the terminals back to new threads in the old core.
+- Clients lose their connection and connect again. One that connects during the exec waits
+  in the socket's queue.
+
+The environment of a running program does not change: what a client sets at start, like
+`FORCE_HYPERLINK`, reaches a program the next time it starts.
+
 ## Restart
 
-A reboot, a crash or `nerdr oppgrader` ends every terminal with the core. The core keeps a
+A reboot or a crash ends every terminal with the core. The core keeps a
 list of what ran, so the next core can hand it to a client, and the client decides what to
 start again. The core knows no programs: a client that wants to resume one puts what it
 needs in a label.
@@ -495,8 +521,7 @@ needs in a label.
   both at once. Every process then has a kind, and the API splits into general
   methods for all processes (list, get, labels, status, stop, events) and
   `terminal.*` for terminal-only ones.
-- Holder process per terminal, or handing PTY fds to a new core with
-  `snapshot.h`, so terminals survive core restarts.
+- Holder process per terminal, so terminals survive a crash of the core too.
 - `exec` and `files` for remote clients; uploads for images.
 - An opaque document store with change events, if clients need to share layout.
 - Measure `terminal.scrollback` with 1000 rows near the history limit, in a release

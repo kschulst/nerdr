@@ -63,7 +63,7 @@ pub fn tekst() -> String {
          nerdr send <terminal> <tekst>     send en melding til en Claude\n       \
          nerdr vent <terminal>             vent på svaret på meldingen din, og skriv det\n       \
          nerdr diff [mappe | pr-lenke]     vis diffen i nerdr-app, med kommentarer til Claude-en her\n       \
-         nerdr oppgrader [--ja]            bytt til kjernen som kom med nerdr, og start Claude-ene på nytt\n\n  \
+         nerdr oppgrader [--ja]            bytt til kjernen som kom med nerdr, uten å stoppe noe\n\n  \
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
          --kjerne <k>   kjernen kommandoen gjelder, med id eller navn. Uten den er det kjernen\n                 \
          terminalen hører til i nerdr, og ellers den ene som finnes\n  \
