@@ -17,7 +17,7 @@ rot=$(cd "$(dirname "$0")/.." && pwd)
 logo=${1:-$rot/app/ikon.png}
 kjerne=${NERDR_CORE_SESSION:-default}
 navn=${NERDR_APP_NAVN:-nerdr dev}
-id=nerdr.$(printf %s "$navn" | sed 's/^nerdr[ -]*//' | tr -c 'a-zA-Z0-9\n' '-')
+id=nerdr.$(printf %s "$navn" | sed 's/^nerdr *//' | tr -c 'a-zA-Z0-9\n' '-')
 app="$HOME/Applications/$navn.app"
 program="$rot/target/release/nerdr-app"
 
@@ -45,7 +45,7 @@ EOF
 # startes i hjemmemappa i stedet for /.
 cat > "$app/Contents/MacOS/nerdr" <<EOF
 #!/bin/sh
-cd ~ && exec env -u NERDR_CORE -u NERDR_CORE_SOCKET NERDR_CORE_SESSION=$kjerne NERDR_APP_BUNDLE="$app" "$program" "\$@"
+cd ~ && exec env -u NERDR_CORE -u NERDR_CORE_SOCKET NERDR_CORE_SESSION=$kjerne "$program" "\$@"
 EOF
 chmod +x "$app/Contents/MacOS/nerdr"
 

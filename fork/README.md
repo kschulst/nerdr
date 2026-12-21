@@ -15,7 +15,11 @@ til `nicolayro/nerdr`.
   De står før `~/opt/bin` i PATH, så den installerte versjonen fra `installer.sh` står urørt der som reserve.
 - `~/Applications/nerdr-fork.app` starter `nerdr-app` fra det samme bygget mot kjernen `default`.
   Ikonet er `fork/ikon.svg`. Det tegnes til PNG med `qlmanage -t -s 1024 -o <mappe> fork/ikon.svg`
-  og legges inn med `NERDR_APP_NAVN="nerdr-fork" scripts/app-dev.sh fork/ikon.png`.
+  og appen lages med `nerdr-fork app`.
+- `nerdr-fork app` kjører upstream sin `scripts/app-dev.sh` og retter bundlen etterpå: bundle-ID-en
+  `io.github.nicolayro.nerdr.fork` og `NERDR_APP_BUNDLE` i startscriptet. Med den starter appen seg på
+  nytt som `nerdr-fork.app` etter kjernebytte og oppdatering (`relaunch_target()` i `app/src/update.rs`).
+  Forkens endringer utenfor `fork/` er bare den funksjonen og kallet til den i `relaunch`.
 
 ## Ta inn nye endringer fra Nicolai
 

@@ -5,6 +5,7 @@
     nerdr-fork status       nye versjoner og commits upstream, og egne commits på fork
     nerdr-fork oppdater     merger origin/fork og upstream/main inn i fork, bygger og pusher
     nerdr-fork bygg         bygger fork-worktreet uten å hente noe
+    nerdr-fork app          lager ~/Applications/nerdr-fork.app med fork/ikon.png
     nerdr-fork varsle       én linje hvis upstream har en nyere versjon, til .zshrc
 
 Worktreet med branchen fork er det `nerdr` i ~/.local/bin peker på. Klonen med main
@@ -22,6 +23,13 @@ WORKTREE = Path(__file__).resolve().parent.parent
 GREN = "fork"
 UPSTREAM = "upstream/main"
 STEMPEL = Path.home() / ".cache" / "nerdr-fork" / "sist-hentet"
+APPNAVN = "nerdr-fork"
+APP = Path.home() / "Applications" / f"{APPNAVN}.app"
+BUNDLE_ID = "io.github.nicolayro.nerdr.fork"
+LSREGISTER = (
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+    "LaunchServices.framework/Support/lsregister"
+)
 HENT_HVER = 6 * 3600
 
 
@@ -97,6 +105,26 @@ def bygg() -> None:
     print(f"Bygget {git('log', '--oneline', '-1')}")
 
 
+def app() -> None:
+    """Lager appen med upstream sin app-dev.sh og retter bundlen etterpå, så scriptet står urørt."""
+    miljø = {**os.environ, "NERDR_APP_NAVN": APPNAVN}
+    if subprocess.run([str(WORKTREE / "scripts" / "app-dev.sh"), str(WORKTREE / "fork" / "ikon.png")], env=miljø).returncode:
+        sys.exit("nerdr-fork: app-dev.sh feilet")
+    # app-dev.sh fjerner bare «nerdr » med mellomrom, så ID-en ville blitt nerdr.nerdr-fork.
+    plist = APP / "Contents" / "Info.plist"
+    subprocess.run(["plutil", "-replace", "CFBundleIdentifier", "-string", BUNDLE_ID, str(plist)], check=True)
+    # NERDR_APP_BUNDLE gjør at appen starter seg på nytt som denne bundlen, se relaunch_target() i app/src/update.rs.
+    starter = APP / "Contents" / "MacOS" / "nerdr"
+    linjer = starter.read_text().splitlines()
+    # Foran programstien, som er første ` "`: BSD env tar -u bare før variablene.
+    linjer = [l.replace(' "', f' NERDR_APP_BUNDLE="{APP}" "', 1) if " exec env " in l else l for l in linjer]
+    if not any("NERDR_APP_BUNDLE" in l for l in linjer):
+        sys.exit(f"nerdr-fork: fant ikke exec env i {starter}, app-dev.sh har endret seg")
+    starter.write_text("\n".join(linjer) + "\n")
+    subprocess.run([LSREGISTER, "-f", str(APP)], check=True)
+    print(f"Rettet {APP}: {BUNDLE_ID} og NERDR_APP_BUNDLE.")
+
+
 def flett(ref: str) -> None:
     merge = subprocess.run(
         ["git", "-C", str(WORKTREE), "merge", "--no-edit", ref],
@@ -154,7 +182,7 @@ def varsle() -> None:
         print(f"nerdr {upstream_tag} er ute (fork har {fork_tag}). Se nerdr-fork status, ta inn med nerdr-fork oppdater.")
 
 
-KOMMANDOER = {"status": status, "oppdater": oppdater, "bygg": bygg, "varsle": varsle}
+KOMMANDOER = {"status": status, "oppdater": oppdater, "bygg": bygg, "app": app, "varsle": varsle}
 
 if __name__ == "__main__":
     navn = sys.argv[1] if len(sys.argv) > 1 else "status"

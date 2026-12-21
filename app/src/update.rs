@@ -62,6 +62,12 @@ fn bundle() -> Option<PathBuf> {
     exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(PathBuf::from)
 }
 
+/// Fork: the bundle made by `nerdr-fork app` runs the build under `target/` with exec, so
+/// `bundle()` does not find it. It is kept out of `bundle()`, which also decides `installed()`.
+fn relaunch_target() -> Option<PathBuf> {
+    std::env::var_os("NERDR_APP_BUNDLE").map(PathBuf::from).filter(|p| p.is_dir()).or_else(bundle)
+}
+
 /// On Linux there is no bundle to recognise, so a build under `target/` is the one
 /// that `installer.sh` did not put in place.
 pub(crate) fn installed() -> bool {
@@ -326,9 +332,7 @@ fn run(
 
 /// The terminals live in the core, so the window can go and come back without them.
 fn relaunch(view: &mut TerminalView, cx: &mut Context<TerminalView>, done: &str) {
-    // Fork: bundlene fra app-dev.sh kjører bygget under target/ med exec, så bundle() finner dem ikke.
-    let wrapper = std::env::var_os("NERDR_APP_BUNDLE").map(PathBuf::from).filter(|p| p.is_dir());
-    let command = match wrapper.or_else(bundle) {
+    let command = match relaunch_target() {
         Some(app) => {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", "sleep 1; open \"$0\""]).arg(app);
