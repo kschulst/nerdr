@@ -33,6 +33,9 @@ Si fra til brukeren, og bruk ikke tmux.
   endringene eller reviewe en PR sammen med deg.
 - **Vente på svar:** `nerdr-core wait <terminal> --status idle,done --since-input --timeout 600`,
   og les så svaret.
+- **Andre områder:** lista over har bare Claude-ene i ditt område. `nerdr kjerner`
+  lister områdene, og `nerdr --kjerne <navn> liste` viser Claude-ene i et annet.
+  Start ingenting der uten at brukeren har bedt om det.
 
 Den andre Claude-en vet bare det du skriver til den, så ta med konteksten den
 trenger, og be den avslutte med et sammendrag. Skal flere endre filer i samme
