@@ -1,7 +1,7 @@
 //! The terminal view, and the screen without a terminal.
 
 use gpui::{
-    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div,
+    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div, svg,
     prelude::*, relative,
 };
 use nerdr_core_protocol::input::MouseAction;
@@ -412,9 +412,14 @@ impl TerminalView {
             cx.notify();
         }));
         let whole = self.zoomed && i == self.focused;
-        let square = div().size(px(9.0)).rounded(px(2.0)).border_1().border_color(dim).when(whole, |d| d.bg(dim));
         let zoom = self.split_panes().then(|| {
-            button("zoom-pane", "").child(square).on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+            let group = format!("zoom-pane-{i}");
+            let arrows = svg()
+                .path(if whole { "pane-unzoom.svg" } else { "pane-zoom.svg" })
+                .size(px(12.0))
+                .text_color(dim)
+                .group_hover(group.clone(), move |s| s.text_color(bright));
+            button("zoom-pane", "").group(group).child(arrows).on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
                 v.zoom_pane(i, w);
                 cx.stop_propagation();
                 cx.notify();
