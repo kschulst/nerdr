@@ -1,0 +1,64 @@
+# Lager cachene release.yml og linux-bygg.yml henter: libghostty og
+# avhengighetene i release for hvert target. En cache fra en tag kan bare
+# leses av den taggen, så de lages her på main. Stegene og bygget må være
+# like dem i release.yml, ellers treffer ikke nøklene.
+name: Cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/Cargo.toml"
+      - Cargo.lock
+      - rust-toolchain.toml
+      - core/crates/ghostty-sys/ghostty.commit
+      - .github/workflows/cache.yml
+  # GitHub sletter en cache som ikke er hentet på 7 dager.
+  schedule:
+    - cron: "0 4 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bygg:
+    # En versjonsbump fra release.sh endrer ikke nøklene, og jobben ville tatt
+    # macOS-runnere fra releasen som starter samtidig.
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Versjon ')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev
+      - run: rustup target add ${{ matrix.target }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+      - id: ghostty
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/nerdr-core/ghostty/lib
+          key: ghostty-${{ matrix.target }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
+      - if: steps.ghostty.outputs.cache-hit != 'true'
+        run: core/scripts/fetch-ghostty.sh
+      - id: rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.target }}
+      - if: steps.rust.outputs.cache-hit != 'true' || steps.ghostty.outputs.cache-hit != 'true'
+        run: cargo build --release --locked --target ${{ matrix.target }} --workspace

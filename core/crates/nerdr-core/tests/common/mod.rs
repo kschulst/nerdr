@@ -82,6 +82,11 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            if let Ok(log) = fs::read_to_string(self.log()) {
+                eprintln!("core.log:\n{log}");
+            }
+        }
         let _ = fs::remove_dir_all(&self.dir);
     }
 }

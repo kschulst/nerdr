@@ -1,7 +1,7 @@
 //! The terminal view, and the screen without a terminal.
 
 use gpui::{
-    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div,
+    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div,
     prelude::*, relative,
 };
 use nerdr_core_protocol::input::MouseAction;
@@ -10,8 +10,7 @@ use crate::agents;
 use crate::frame;
 use crate::picker;
 use crate::scale::px;
-use crate::shortcuts::{self, Command};
-use crate::popup::Look;
+use crate::shortcuts;
 use crate::topbar;
 use crate::element::TerminalElement;
 use crate::theme::{UI_FONT, hsla};
@@ -36,14 +35,14 @@ impl Render for TerminalView {
             .min_h_0()
             .mr(px(INSET))
             .mb(px(INSET))
-            // Below the bar macOS moves the window with, or holding a title moves the window.
-            .when(side, |d| d.mt(px(topbar::HEIGHT)))
+            // The buttons GNOME would put in the frame stand above the cards.
+            .when(side, |d| d.mt(px(if topbar::own_frame(window) { topbar::HEIGHT } else { INSET })))
             .when(!side, |d| d.ml(px(INSET)));
         let lone = |view: &Self| view.card(hsla(view.terminal_bg()), false).when(side, |d| d.child(topbar::title(view, "")));
         let cards = if let Some(error) = &self.error {
             cards.child(lone(self).child(Self::padded(div().child(error.clone()))))
         } else if self.panes.is_empty() && !self.choosing {
-            cards.child(lone(self).child(Self::padded(div().size_full().child(self.empty(cx)))))
+            cards.child(lone(self).child(Self::padded(div().size_full().child(crate::front::render(self, cx)))))
         } else if self.panes.is_empty() {
             cards.child(lone(self))
         } else {
@@ -79,7 +78,7 @@ impl Render for TerminalView {
                         .w(px(self.list_width))
                         .child(topbar::render(self, true, window, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
-                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink()))),
+                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink(1.0)))),
                 )
                 .child(cards)
         } else {
@@ -90,11 +89,15 @@ impl Render for TerminalView {
             .size_full()
             .relative()
             .bg(hsla(self.panel()))
-            .when(self.color, |d| d.child(agents::backdrop(self, window)))
+            .when(self.colors > 0, |d| d.child(agents::backdrop(self, window)))
             .text_color(hsla(self.theme.foreground))
             .font_family(self.metrics.regular.family.clone())
             .text_size(self.metrics.size)
             .track_focus(&self.focus)
+            .on_action(cx.listener(|v, _: &crate::CheckForUpdates, _, cx| {
+                crate::update::check_now(v, cx);
+                cx.notify();
+            }))
             // jetdiff's keys have no Alt, so the diff would take Alt+D as d.
             .capture_key_down(cx.listener(Self::shortcut_key))
             .on_key_down(cx.listener(Self::key_down))
@@ -105,21 +108,23 @@ impl Render for TerminalView {
                 cx.notify();
             }))
             .when(self.resizing || self.splitting, |d| d.cursor_col_resize())
-            // The window covers the transparent title bar, so macOS does not see the double
-            // click. Here it also reaches the room above the cards, which is no element's.
+            // The window covers the transparent title bar, so macOS sees neither the double
+            // click nor the drag. What gets here is pressed on no button, row or terminal.
             .on_mouse_down(MouseButton::Left, cx.listener(|v, e: &MouseDownEvent, window, _| {
-                if !v.in_bar(e, window) {
-                    return;
-                }
-                match (e.click_count, topbar::own_frame(window)) {
-                    // macOS does what the double click is set to in System Settings.
-                    (2, false) => window.titlebar_double_click(),
-                    // No desktop sees the click in a frame the window draws, so it maximizes
-                    // here, as a double click on a title bar does in GNOME.
-                    (2, true) => window.zoom_window(),
+                let on_title = std::mem::take(&mut v.on_title);
+                match e.click_count {
+                    2 if on_title || v.in_bar(e, window) => {
+                        if topbar::own_frame(window) {
+                            // No desktop sees the click in a frame the window draws, so it
+                            // maximizes here, as a double click on a title bar does in GNOME.
+                            window.zoom_window();
+                        } else {
+                            // macOS does what the double click is set to in System Settings.
+                            window.titlebar_double_click();
+                        }
+                    }
                     // The move starts in `on_mouse_move`, see `moving_window`.
-                    (1, true) => v.moving_window = true,
-                    // A frame from the system moves the window itself.
+                    1 if if on_title { !v.cards_move() } else { v.in_bar(e, window) } => v.moving_window = true,
                     _ => {}
                 }
             }))
@@ -136,7 +141,7 @@ impl Render for TerminalView {
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
                     match e.pressed_button {
                         Some(MouseButton::Left) => v.drag_selection(i, e.position),
-                        _ => v.end_selection(i),
+                        _ => v.end_selection(i, cx),
                     }
                     cx.notify();
                     return;
@@ -158,7 +163,7 @@ impl Render for TerminalView {
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _: &MouseUpEvent, _, cx| {
                 v.moving_window = false;
                 if let Some(i) = v.panes.iter().position(|p| p.selecting) {
-                    v.end_selection(i);
+                    v.end_selection(i, cx);
                     cx.notify();
                 }
                 let was = v.dragging.take().is_some();
@@ -180,6 +185,8 @@ impl Render for TerminalView {
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
             .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
             .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
+            .children(self.news.as_ref().and_then(|n| crate::news::render(self, n, cx)))
+            .children(self.menu.as_ref().map(|m| crate::menu::render(self, m, cx)))
             .child(file_drag_ended());
         frame::render(root, hsla(self.theme.ink(self.panel(), 0.15)), window)
     }
@@ -188,6 +195,11 @@ impl Render for TerminalView {
 impl TerminalView {
     fn in_bar(&self, e: &MouseDownEvent, window: &Window) -> bool {
         f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT * self.zoom()
+    }
+
+    /// Whether holding a title moves the card. When not, it moves the window.
+    fn cards_move(&self) -> bool {
+        self.panes.len() > 1 && !self.zoomed
     }
 
     fn padded(d: gpui::Div) -> gpui::Div {
@@ -226,6 +238,7 @@ impl TerminalView {
             .group(pane_group(i))
             .when(side, |d| d.child(self.pane_title(i, cx)))
             .child(content)
+            .children(terminal.then(|| self.fullscreen_hint(i, cx)).flatten())
             // The place it leaves stays, so the others do not jump while you move it.
             .when(moving, |d| d.opacity(0.25))
             .when(terminal, |d| d.child(self.file_drop(i, cx)));
@@ -243,9 +256,9 @@ impl TerminalView {
         if i == self.focused {
             // The popups read their keys in `key_down`, which the diff would take first.
             if self.popup_open() {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
             } else if self.focus.is_focused(window) {
-                window.focus(&view.focus_handle(cx));
+                window.focus(&view.focus_handle(cx), cx);
             }
         }
         div()
@@ -253,6 +266,7 @@ impl TerminalView {
             .min_w_0()
             .min_h_0()
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                cx.stop_propagation();
                 v.focus_pane(i, w);
                 cx.notify();
             }))
@@ -267,7 +281,8 @@ impl TerminalView {
         Self::padded(div())
             .when(self.link.as_ref().is_some_and(|(at, _)| *at == i), |d| d.cursor_pointer())
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
-                v.focus.focus(w);
+                cx.stop_propagation();
+                v.focus.focus(w, cx);
                 v.leave_list();
                 v.focus_pane(i, w);
                 if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
@@ -279,9 +294,25 @@ impl TerminalView {
                 }
                 if v.to_program(i, &e.modifiers) {
                     v.mouse(i, MouseAction::Press, Some(e.button), e.position, &e.modifiers);
+                    // Word and line as in the shells. The program still gets the whole click,
+                    // so its own selection and copy follow along.
+                    if e.click_count >= 2 {
+                        v.mouse(i, MouseAction::Release, Some(e.button), e.position, &e.modifiers);
+                        v.select(i, e.position, e.click_count);
+                    }
                 } else {
                     v.select(i, e.position, e.click_count);
                 }
+                cx.notify();
+            }))
+            // Right and middle not to the program even when it tracks the mouse, as Claude Code
+            // does nothing with them.
+            .on_mouse_down(MouseButton::Right, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
+                v.right_click(i, e.position, w, cx);
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Middle, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+                v.middle_click(i, w, cx);
                 cx.notify();
             }))
             // The selection is dragged and let go in the whole window, so it is in `render`.
@@ -302,7 +333,7 @@ impl TerminalView {
                     v.mouse(i, MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
                 }
             }))
-            .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(move |v, e: &ScrollEvent, _, cx| {
                 v.scroll(i, e);
                 cx.notify();
             }))
@@ -325,7 +356,7 @@ impl TerminalView {
             line: hsla(self.line()),
             shadow: self.theme.shade(0.45),
         };
-        let movable = self.panes.len() > 1 && !self.zoomed;
+        let movable = self.cards_move();
         let view = cx.entity().downgrade();
         div()
             .id(("pane-title", i))
@@ -334,7 +365,8 @@ impl TerminalView {
             .child(topbar::title(self, &title))
             .child(self.title_buttons(i, cx))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
-                v.focus.focus(w);
+                v.on_title = true;
+                v.focus.focus(w, cx);
                 v.leave_list();
                 v.focus_pane(i, w);
                 cx.notify();
@@ -350,11 +382,9 @@ impl TerminalView {
             })
     }
 
-    /// There while the mouse is on the card, as on the rows in the list. The agent has no `×`,
-    /// so a click does not stop the Claude.
+    /// There while the mouse is on the card, as on the rows in the list.
     fn title_buttons(&self, i: usize, cx: &mut Context<Self>) -> gpui::Div {
         let id = self.panes[i].id.clone();
-        let agent = self.is_agent(&id);
         let dim = hsla(self.theme.dim());
         let bright = hsla(self.theme.foreground);
         let hover = hsla(self.theme.ink(self.terminal_bg(), 0.12));
@@ -388,13 +418,11 @@ impl TerminalView {
                 cx.notify();
             }))
         });
-        let close = (!agent).then(|| {
-            button("close-pane", "×").on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, _, cx| {
-                v.close(&id);
-                cx.stop_propagation();
-                cx.notify();
-            }))
-        });
+        let close = button("close-pane", "×").on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, _, cx| {
+            v.close(&id);
+            cx.stop_propagation();
+            cx.notify();
+        }));
         div()
             .absolute()
             .top(px(6.0))
@@ -405,7 +433,7 @@ impl TerminalView {
             .group_hover(pane_group(i), |s| s.opacity(1.0))
             .child(new)
             .children(zoom)
-            .children(close)
+            .child(close)
     }
 
     /// Where a card dropped on pane `i` goes: beside it in the third at each side, and over or
@@ -463,6 +491,46 @@ impl TerminalView {
             }))
     }
 
+    /// Under the screen and not over it, so it hides none of what Claude shows at the bottom.
+    fn fullscreen_hint(&self, i: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let pane = &self.panes[i];
+        let badge = self.terminals.iter().find(|c| c.id == pane.id).and_then(|c| c.badge);
+        if !self.fullscreen_hint || !super::pane::wants_fullscreen(badge, pane.main_screen_since, std::time::Instant::now()) {
+            return None;
+        }
+        let dim = hsla(self.theme.dim());
+        let bright = hsla(self.theme.foreground);
+        let hover = hsla(self.theme.ink(self.terminal_bg(), 0.12));
+        let close = div()
+            .id(("fullscreen-hint-close", i))
+            .px(px(4.0))
+            .rounded(px(4.0))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover).text_color(bright))
+            .child("×")
+            .on_mouse_down(MouseButton::Left, cx.listener(|v, _: &MouseDownEvent, _, cx| {
+                v.fullscreen_hint = false;
+                v.save_settings();
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(PADDING_SIDE))
+                .py(px(6.0))
+                .border_t_1()
+                .border_color(hsla(self.line()))
+                .font_family(UI_FONT)
+                .text_size(px(12.0))
+                .text_color(dim)
+                .child(div().flex_1().child("nerdr fungerer best med Claude Code i fullscreen-modus. Skriv /tui fullscreen for å slå det på."))
+                .child(close),
+        )
+    }
+
     /// Over the whole card, and lit while a file from outside is held over it.
     fn file_drop(&self, i: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let accent = hsla(self.theme.accent);
@@ -482,7 +550,7 @@ impl TerminalView {
                 s.border_2().border_color(Hsla { a: 0.6, ..accent }).bg(Hsla { a: 0.08, ..accent })
             })
             .on_drop(cx.listener(move |v, paths: &ExternalPaths, w, cx| {
-                v.drop_files(i, paths, w);
+                v.drop_files(i, paths, w, cx);
                 cx.notify();
             }))
     }
@@ -501,44 +569,6 @@ impl TerminalView {
             })))
     }
 
-    fn empty(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let dim = hsla(self.theme.subdued());
-        div()
-            .id("empty")
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(14.0))
-            .font_family(UI_FONT)
-            .text_size(px(13.0))
-            .text_color(dim)
-            .child("Ingen sesjoner")
-            .child(
-                div()
-                    .id("new-session")
-                    .px(px(14.0))
-                    .py(px(6.0))
-                    .rounded(px(7.0))
-                    .text_color(hsla(self.theme.foreground))
-                    .bg(hsla(self.theme.ink(self.theme.background, 0.08)))
-                    .hover(|s| s.bg(hsla(self.theme.ink(self.theme.background, 0.14))))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child("Ny sesjon")
-                    .child(Look::new(self.theme).key(shortcuts::label(Command::New)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|view, _: &MouseDownEvent, _, cx| {
-                            view.open_picker(false, cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    ),
-            )
-    }
 }
 
 /// A card being moved, by the place it had.
@@ -575,6 +605,7 @@ impl Render for Ghost {
                 offset: gpui::point(gpui::px(0.0), gpui::px(10.0)),
                 blur_radius: gpui::px(30.0),
                 spread_radius: gpui::px(0.0),
+                inset: false,
             }])
             .overflow_hidden()
             .child(

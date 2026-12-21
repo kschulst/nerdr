@@ -20,7 +20,6 @@ pub struct Look {
     pub line: Hsla,
     pub selected: Hsla,
     pub accent: Hsla,
-    pub surround: Hsla,
     key_bg: Hsla,
 }
 
@@ -34,9 +33,12 @@ impl Look {
             line: hsla(theme.ink(theme.raised, 0.12)),
             selected: hsla(theme.ink(theme.raised, 0.14)),
             accent: hsla(theme.accent),
-            surround: hsla(theme.surround),
             key_bg: hsla(theme.ink(theme.raised, 0.04)),
         }
+    }
+
+    pub fn key_bg(&self) -> Hsla {
+        self.key_bg
     }
 
     pub fn cursor(&self) -> Div {
@@ -77,11 +79,11 @@ impl Look {
     }
 
     pub fn field(&self) -> Div {
-        div().flex().items_center().gap(px(10.0)).px(px(16.0)).py(px(14.0))
+        div().flex().items_center().gap(px(10.0)).px(px(16.0)).py(px(11.0))
     }
 
     pub fn field_text(&self) -> Div {
-        div().text_size(px(FIELD_SIZE)).font_weight(FontWeight::LIGHT)
+        div().text_size(px(FIELD_SIZE)).line_height(px(28.0)).font_weight(FontWeight::LIGHT)
     }
 
     pub fn meta(&self, status: impl IntoElement, hints: Vec<AnyElement>) -> Div {
@@ -105,6 +107,9 @@ impl Look {
             .flex()
             .flex_col()
             .w(px(WIDTH))
+            // With a big zoom the panel would be bigger than the window.
+            .max_w_full()
+            .max_h_full()
             .overflow_hidden()
             .rounded(px(14.0))
             .bg(hsla(theme.raised))
@@ -127,13 +132,15 @@ pub enum Tab {
     New,
 }
 
+/// Over the field, so the field has its width and you see where you are before you type.
+/// The search in what was written is wide and has none, since a tab is the same window.
 pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
     let tab = |tab: Tab, label: &'static str, shortcut: &'static str| {
         div()
             .flex()
             .gap(px(5.0))
-            .px(px(9.0))
-            .py(px(3.0))
+            .px(px(10.0))
+            .py(px(4.0))
             .rounded(px(6.0))
             .when(tab == on, |d| d.bg(l.selected).text_color(l.fg))
             .when(tab != on, |d| {
@@ -152,20 +159,21 @@ pub fn tabs(l: &Look, on: Tab, cx: &mut Context<TerminalView>) -> Div {
     div()
         .flex()
         .flex_none()
+        .items_center()
         .gap(px(2.0))
-        .p(px(2.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(l.line)
-        .bg(l.surround)
-        .text_size(px(11.5))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::NORMAL)
         .child(tab(Tab::Sessions, "Sesjoner", shortcuts::label(Command::Sessions)))
-        .child(tab(Tab::Resume, "Fortsett", shortcuts::label(Command::Resume)))
         .child(tab(Tab::New, "Ny", shortcuts::label(Command::New)))
 }
 
 /// Over the terminal, and a click beside the panel closes it.
 pub fn overlay(theme: &Theme, panel: Div, close: fn(&mut TerminalView), cx: &mut Context<TerminalView>) -> Div {
+    overlay_dimmed(theme, panel, close, 0.45, cx)
+}
+
+/// `dim` is how much of the surround is laid over the window behind.
+pub fn overlay_dimmed(theme: &Theme, panel: Div, close: fn(&mut TerminalView), dim: f32, cx: &mut Context<TerminalView>) -> Div {
     div()
         .absolute()
         .inset_0()
@@ -174,7 +182,9 @@ pub fn overlay(theme: &Theme, panel: Div, close: fn(&mut TerminalView), cx: &mut
         .justify_center()
         .items_start()
         .pt(px(110.0))
-        .bg(Hsla { a: 0.45, ..hsla(theme.surround) })
+        .px(px(24.0))
+        .pb(px(24.0))
+        .bg(Hsla { a: dim, ..hsla(theme.surround) })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |view, _: &MouseDownEvent, _, cx| {

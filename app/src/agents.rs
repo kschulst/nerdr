@@ -113,14 +113,28 @@ impl Look {
 
 const DOT: f32 = 8.0;
 
-/// Pulses are drawn from the clock and the list is drawn again on `PULSE`, not on every
-/// frame as GPUI animations are, since each frame draws the whole window.
+/// Pulses are drawn from the clock and looked at on `PULSE`, not on every frame as GPUI
+/// animations are, since each frame draws the whole window.
 pub const PULSE: Duration = Duration::from_millis(100);
+
+const BREATH: u64 = 2400;
+const GROWTH: f32 = 2.0;
 
 /// From 0 to 1 and back once per `period` milliseconds.
 fn phase(now: u64, period: u64) -> f32 {
     let x = (now % period) as f32 / period as f32;
     (1.0 - (x * std::f32::consts::TAU).cos()) / 2.0
+}
+
+/// The halo's size is rounded to device pixels, so between two of them only its alpha
+/// moves. Stepping the phase with the size draws the window a third as often.
+pub fn breath(now: u64, scale: f32) -> u32 {
+    let steps = (GROWTH * scale).round().max(1.0);
+    (phase(now, BREATH) * steps).round() as u32
+}
+
+fn breath_phase(now: u64, scale: f32) -> f32 {
+    breath(now, scale) as f32 / (GROWTH * scale).round().max(1.0)
 }
 
 /// A circle of its own behind the dot, because a shadow keeps the corners of the dot and
@@ -148,8 +162,8 @@ fn status_dot(c: &Card, l: &Look) -> AnyElement {
     let base = div().relative().flex_none().size(px(DOT));
     match (c.badge, l.accent(c.badge)) {
         (Some(Badge::Working), Some(color)) => {
-            let t = phase(l.now, 2400);
-            base.child(halo(color, 3.0 + 2.0 * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
+            let t = breath_phase(l.now, l.scale);
+            base.child(halo(color, 3.0 + GROWTH * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
         }
         (Some(Badge::Starting), Some(color)) => base.child(dot(color)).into_any_element(),
         (_, Some(color)) => base.child(halo(color, 2.5, 0.22)).child(ring).child(dot(color)).into_any_element(),
@@ -253,7 +267,7 @@ pub fn rows(view: &TerminalView) -> Vec<TerminalId> {
 pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view, window.scale_factor());
     let now = Timestamp::now().millis();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, view.terminals.is_empty(), cx));
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, cx));
     for (kind, entries) in sections(view) {
         let (key, title) = (kind.key(), title_of(kind));
         let folded = view.folded.contains(key);
@@ -278,7 +292,22 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         .w(px(view.list_width))
         .font_family(UI_FONT)
         .text_size(px(13.0))
-        .child(div().id("cards").flex_1().min_h_0().overflow_y_scroll().pb(px(10.0)).child(list))
+        .child(
+            div()
+                .id("cards")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .pb(px(10.0))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|view, e: &MouseDownEvent, _, cx| {
+                        view.menu = Some(crate::menu::Menu::list(e.position));
+                        cx.notify();
+                    }),
+                )
+                .child(list),
+        )
         .children(crate::update::render(view, cx))
         .child(
             div()
@@ -401,30 +430,20 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
         .inset_0()
         .overflow_hidden()
         .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
-        .child(glow(look.theme.glows[0], 1.2, 1.0, look.zoom).top(px(-40.0)).left(px(-20.0)))
-        .child(glow(look.theme.glows[1], 1.0, 0.75, look.zoom).bottom(px(-30.0)).left(px(view.shown_list_width() - 70.0)))
+        .child(glow(look.theme.glows[0], 550.0, 0.065, view.colors).top_0().left(px(20.0)))
+        .child(glow(look.theme.glows[1], 410.0, 0.072, view.colors).bottom(px(10.0)).left(px(view.shown_list_width() - 30.0)))
 }
 
-/// A wide faint glow with a brighter core, made of shadows since GPUI has no radial
-/// gradient. `strength` scales how strong it is, `reach` how far it spreads.
-fn glow(color: nerdr_core_protocol::display::Rgb, strength: f32, reach: f32, zoom: f32) -> Div {
-    let color = hsla(color);
-    let tone = |a: f32| Hsla { a: a * strength, ..color };
-    div().absolute().size(px(80.0)).rounded_full().shadow(vec![
-        shadow(tone(0.3), 0.0, 340.0 * reach, 90.0 * reach, zoom),
-        shadow(tone(0.4), 0.0, 170.0 * reach, 20.0 * reach, zoom),
-    ])
+/// `strength` is the alpha in the middle at the default colors, which more colors scale.
+fn glow(color: nerdr_core_protocol::display::Rgb, radius: f32, strength: f32, colors: u8) -> Div {
+    let scale = colors as f32 / crate::terminal::DEFAULT_COLORS as f32;
+    crate::glow::glow(crate::glow::Glow { color: hsla(color), radius, strength: strength * scale })
 }
 
 /// The way into the popup for those who do not know the keys: the field opens it on the
-/// sessions, and + on a new one. With nothing in the list there is nothing to search, so
-/// the field starts a new one instead.
-fn search_field(l: &Look, empty: bool, cx: &mut Context<TerminalView>) -> Stateful<Div> {
-    let (icon, text, command, tab) = if empty {
-        ("new.svg", "Start en Claude …", Command::New, crate::popup::Tab::New)
-    } else {
-        ("search.svg", "Søk eller start …", Command::Sessions, crate::popup::Tab::Sessions)
-    };
+/// sessions, and + on a new one. It searches also when the list is empty, since the page in
+/// the card shows how to start one then.
+fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let new = div()
         .id("new-session-button")
         .flex()
@@ -463,14 +482,14 @@ fn search_field(l: &Look, empty: bool, cx: &mut Context<TerminalView>) -> Statef
         .text_color(l.quiet)
         .cursor_pointer()
         .hover(|s| s.bg(l.glass(0.06)))
-        .child(svg().path(icon).flex_none().size(px(13.0)).text_color(l.quiet))
-        .child(div().flex_1().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child(text))
-        .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(command)))
-        .when(!empty, |d| d.child(new))
+        .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.quiet))
+        .child(div().flex_1().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
+        .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(Command::Sessions)))
+        .child(new)
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                view.open_tab(tab, window, cx);
+            cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                view.open_tab(crate::popup::Tab::Sessions, window, cx);
                 cx.stop_propagation();
                 cx.notify();
             }),
@@ -482,43 +501,29 @@ pub fn dot(view: &TerminalView, scale: f32, c: &Card) -> AnyElement {
     status_dot(c, &Look::new(view, scale))
 }
 
-pub struct Hit<'a> {
-    pub card: &'a Card,
-    /// The chars in the title the search found.
-    pub title: Vec<usize>,
-}
-
 /// Each word is in the title, project or branch, as the picker finds folders, or else word for
 /// word in what the Claude said last, since a long text has the letters of almost any word.
 /// Equally good ones keep the order of the list.
-pub fn hits<'a>(cards: &'a [Card], query: &str) -> Vec<Hit<'a>> {
-    let score = |c: &'a Card| -> Option<(i32, Hit<'a>)> {
+pub fn hits<'a>(cards: &'a [Card], query: &str) -> Vec<&'a Card> {
+    let score = |c: &'a Card| -> Option<(i32, &'a Card)> {
         let mut sum = 0;
-        let mut title = Vec::new();
         for word in query.split_whitespace() {
-            let in_title = nerdr_client::search::score(word, &c.title);
-            let elsewhere = [c.project.as_str(), c.branch.as_deref().unwrap_or_default()]
+            let best = [c.title.as_str(), c.project.as_str(), c.branch.as_deref().unwrap_or_default()]
                 .iter()
                 .filter_map(|f| nerdr_client::search::score(word, f).map(|(p, _)| p))
                 .max();
             let said = c.said.as_ref().is_some_and(|s| s.to_lowercase().contains(&word.to_lowercase()));
-            match (in_title, elsewhere) {
-                (Some((p, chars)), e) if e.is_none_or(|e| p >= e) => {
-                    sum += p;
-                    title.extend(chars);
-                }
-                (_, Some(e)) => sum += e,
-                _ if said => {}
-                _ => return None,
+            match best {
+                Some(p) => sum += p,
+                None if said => {}
+                None => return None,
             }
         }
-        title.sort_unstable();
-        title.dedup();
-        Some((sum, Hit { card: c, title }))
+        Some((sum, c))
     };
-    let mut scored: Vec<(i32, Hit)> = cards.iter().filter_map(score).collect();
+    let mut scored: Vec<(i32, &Card)> = cards.iter().filter_map(score).collect();
     scored.sort_by_key(|(p, _)| std::cmp::Reverse(*p));
-    scored.into_iter().map(|(_, h)| h).collect()
+    scored.into_iter().map(|(_, c)| c).collect()
 }
 
 /// A divider that folds the rows under it, lit with them while the mouse is on it so it
@@ -605,11 +610,12 @@ enum Shown {
 /// A click goes to the row's agent and gives the row the keys.
 fn on_click(row: Stateful<Div>, id: &TerminalId, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let id = id.clone();
-    row.on_mouse_down(
+    // The list's menu is not about the card, and a card has none of its own.
+    row.on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation()).on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, _: &MouseDownEvent, window, cx| {
             view.leave_list();
-            view.switch_to(id.clone(), window);
+            view.switch_to(id.clone(), window, cx);
             cx.stop_propagation();
             cx.notify();
         }),
@@ -727,6 +733,7 @@ fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, zoom: f32) -> BoxShadow {
         offset: point(gpui::px(0.0), gpui::px(y * zoom)),
         blur_radius: gpui::px(blur * zoom),
         spread_radius: gpui::px(spread * zoom),
+        inset: false,
     }
 }
 
@@ -896,13 +903,12 @@ mod tests {
             (c.title, c.project, c.said) = (title.into(), project.into(), said.map(String::from));
             c.branch = None;
         }
-        let name = |q: &str| hits(&cards, q).iter().map(|h| h.card.title.clone()).collect::<Vec<_>>();
+        let name = |q: &str| hits(&cards, q).iter().map(|c| c.title.clone()).collect::<Vec<_>>();
         assert_eq!(name("nerdr søk"), ["Søk i sesjoner"]);
         assert_eq!(name("testene").len(), 2);
         assert_eq!(name("grønne"), ["Rydd i lista"]);
         assert_eq!(name("bmc"), ["Rydd i lista"]);
         assert_eq!(name("").len(), 3);
         assert!(name("zzz").is_empty());
-        assert_eq!(hits(&cards, "nerdr søk")[0].title, [0, 1, 2]);
     }
 }

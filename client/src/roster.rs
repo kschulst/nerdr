@@ -142,6 +142,13 @@ impl Roster {
         if *t == before { Change::Nothing } else { Change::Terminal(id.clone()) }
     }
 
+    /// Every terminal again, as when the registry has been read anew. True when one changed.
+    pub fn look_up_all(&mut self, registry: &impl Registry) -> bool {
+        let before = self.registered.clone();
+        (0..self.terminals.len()).for_each(|i| self.look_up(i, registry));
+        before != self.registered
+    }
+
     fn look_up_id(&mut self, id: &TerminalId, registry: &impl Registry) {
         if let Some(i) = self.terminals.iter().position(|t| t.id == *id) {
             self.look_up(i, registry);

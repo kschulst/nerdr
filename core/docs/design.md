@@ -377,7 +377,10 @@ because screen state needs no byte streams or credit-based flow control.
 core the environment of the shell it runs in. `wait <id> --status
 idle[,done...] [--timeout SECONDS] [--since-input]` prints the status it reached; use
 `--since-input` after `send`. `label <id> [key=value]... [--remove key]...` prints the labels after the change, and `ls` shows them, and the title. `send`
-is a `paste` and optionally Enter through `terminal.input`. Every command is one API
+is a `paste` and optionally Enter through `terminal.input`. Run in one of the core's
+terminals, it puts `[nerdr from t3]` before the text, so a hook in the receiver can tell
+the user did not type it. A slash command is marked too, so another Claude picks the model with `nerdr ny --modell`. The CLI does that and not the core, so it supports hooks and is no
+security boundary: anything that calls `terminal.input` itself sends without the mark. Every command is one API
 call, and `--json` prints the result.
 
 `nerdr-core events` is a hidden test client too: it subscribes and prints every `events.*` notification as a JSON line.

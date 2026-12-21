@@ -18,35 +18,42 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    env:
+      # Gir mindre cache og raskere bygg, og backtraces har fortsatt linjenumre.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Testene starter zsh, og pakkene til appen står i README.
       - if: runner.os == 'Linux'
         run: >-
           sudo apt-get update && sudo apt-get install -y zsh
-          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
-      # Kjernen bygger libghostty med Zig én gang per Ghostty-commit, i cachen
-      # build.rs leser.
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev
+      # build.rs spør alltid Zig om versjonen, også når libghostty er i cachen.
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Bare biblioteket caches. Finnes det, trenger build.rs verken kilden
+      # eller Zig-pakkene. Nøkkelen er Rust-targetet og ikke runneren, fordi
+      # x86_64-apple-darwin bygges på en ARM-runner.
+      - id: ghostty
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/nerdr-core/ghostty
-          key: ghostty-${{ runner.os }}-${{ runner.arch }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
-      - run: core/scripts/fetch-ghostty.sh
+          path: ~/.cache/nerdr-core/ghostty/lib
+          key: ghostty-${{ matrix.target }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
+      - if: steps.ghostty.outputs.cache-hit != 'true'
+        run: core/scripts/fetch-ghostty.sh
+      # Bare main lagrer, fordi en cache fra en PR eller tag bare kan leses der.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check -p nerdr-core -p nerdr-core-protocol -p ghostty-sys
-      # GPUI bygges bare her, så cargo-cachen bærer det meste av tiden appen legger til.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
       - run: cargo test --locked
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test -p nerdr-app --locked

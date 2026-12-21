@@ -26,6 +26,7 @@ use crate::shell_env;
 use crate::topbar;
 use crate::theme::Theme;
 
+mod disk;
 mod history;
 mod input;
 mod messages;
@@ -46,6 +47,9 @@ const INSET: f32 = 10.0;
 const BORDER: f32 = 1.0;
 /// How long a terminal is on the screen before it counts as read.
 const SEEN_AFTER: Duration = Duration::from_millis(1500);
+/// The glows as they were before they could be turned up.
+pub const DEFAULT_COLORS: u8 = 50;
+const COLORS_STEP: u8 = 10;
 
 /// What a session had on the screen when you left it, so it is there when you come back.
 struct Space {
@@ -65,6 +69,7 @@ pub struct TerminalView {
     pub(crate) focus: FocusHandle,
     pub metrics: Metrics,
     pub theme: &'static Theme,
+    pub follows_system: bool,
     /// The terminals shown side by side, which are the rows marked in the list.
     panes: Vec<Pane>,
     focused: usize,
@@ -93,17 +98,30 @@ pub struct TerminalView {
     listing: bool,
     list_stale: bool,
     cards_stale: bool,
-    /// Started without a terminal: the first list picks the top card, and only an
-    /// empty core gets a new shell, so every start does not leave one behind.
+    /// Started without a terminal: the first list picks the top card.
     choosing: bool,
     pub(crate) error: Option<String>,
     pub marked: Option<String>,
     pub picker: Option<crate::picker::Picker>,
     claude_code: nerdr_client::claude_code::ClaudeCode,
+    disk: disk::Disk,
+    _disk_reader: Option<gpui::Task<()>>,
     pub task: Option<crate::task::Task>,
     pub search: Option<crate::search::AgentSearch>,
+    /// Everything said in the conversations, read again in the background each time the
+    /// search opens.
+    pub history: std::sync::Arc<nerdr_client::history::History>,
+    /// Goes up each time the history is read, so the search knows to search again.
+    pub history_version: u64,
+    _history_reader: Option<gpui::Task<()>>,
+    _summary_reader: Option<gpui::Task<()>>,
+    /// The query, the history it was found in, and what was found.
+    #[allow(clippy::type_complexity)]
+    pub search_cache: std::cell::RefCell<Option<((String, bool, u64), std::rc::Rc<Vec<nerdr_client::history::Found>>)>>,
     pub settings: Option<crate::settings::Panel>,
     pub help: Option<crate::help::Help>,
+    pub news: Option<crate::news::News>,
+    pub menu: Option<crate::menu::Menu>,
     /// The monospaced fonts for the settings, empty while they are read.
     pub fonts: Option<Vec<SharedString>>,
     /// What the settings have saved, so a font from `NERDR_FONT` is not written to the file.
@@ -122,14 +140,22 @@ pub struct TerminalView {
     /// The first line of what the Claude last said, under the title.
     pub replies_shown: bool,
     /// Purple and teal behind the window instead of the flat panel.
-    pub color: bool,
+    /// How strong the glows behind the list are, from 0 for none to 100.
+    pub colors: u8,
+    /// What Cmd+G turns the glows back on to.
+    pub colors_on: u8,
+    /// The folders the picker looks for projects in, when set in the settings. `NERDR_MAPPER`
+    /// is then not read, so the two do not have to agree.
+    pub project_roots: Option<Vec<String>>,
     /// The pulse stops while the window is in the background.
     pub active: bool,
     /// The edge of the list is being dragged.
     pub resizing: bool,
-    /// Pressed in the bar of a window with its own frame. It moves at the first move after,
-    /// since moving at the press hands the mouse to the desktop before a double click.
+    /// Pressed in the bar. It moves at the first move after, since moving at the press hands
+    /// the mouse to the desktop before a double click.
     moving_window: bool,
+    /// Pressed on the title of a card, which the press in the window reads on its way up.
+    on_title: bool,
     /// The sections in the list that are folded, by name.
     pub folded: std::collections::HashSet<String>,
     pub hovered_section: Option<String>,
@@ -159,6 +185,8 @@ pub struct TerminalView {
     pub announced: Option<String>,
     /// Start what the previous core ran, when the core has just started.
     pub restore: bool,
+    /// Turned off with the `×` on the hint.
+    pub fullscreen_hint: bool,
     /// Until it is done, an empty list is not a reason to start a shell.
     restoring: bool,
     /// The link under the mouse while Cmd is held, and the pane it is in.
@@ -166,6 +194,8 @@ pub struct TerminalView {
     _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
+    /// The step of the pulse last drawn, see `agents::breath`.
+    breath: u32,
     _pulse: gpui::Task<()>,
 }
 
@@ -179,7 +209,8 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TerminalView {
-        let theme = crate::theme::named(saved.get("theme"));
+        let theme = crate::theme::named(saved.get("theme"), window.appearance());
+        let colors = saved.colors();
         core.call::<DisplaySet>(display(theme, &metrics, window), None);
         core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
 
@@ -188,6 +219,7 @@ impl TerminalView {
             focus: cx.focus_handle(),
             metrics,
             theme,
+            follows_system: saved.get("theme") == Some(crate::theme::SYSTEM),
             panes: Vec::new(),
             focused: 0,
             split: 0.5,
@@ -210,10 +242,19 @@ impl TerminalView {
             marked: None,
             picker: None,
             claude_code: nerdr_client::claude_code::ClaudeCode::from_env(),
+            disk: Default::default(),
+            _disk_reader: None,
             task: None,
             search: None,
+            history: Default::default(),
+            history_version: 0,
+            _history_reader: None,
+            _summary_reader: None,
+            search_cache: Default::default(),
             settings: None,
             help: None,
+            news: None,
+            menu: None,
             fonts: None,
             chosen_font: saved.get("font").map(str::to_string),
             chosen_size: saved.get("font_size").and_then(|s| s.parse().ok()),
@@ -222,12 +263,16 @@ impl TerminalView {
             list_width: agents::WIDTH,
             list_hidden: false,
             in_list: false,
-            by_state: saved.get("groups") == Some("state"),
-            color: saved.get("look") == Some("color"),
+            by_state: saved.by_state(),
+            colors,
+            colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
+            project_roots: saved.get("project_roots").map(|v| v.split(':').filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).collect()),
             replies_shown: saved.get("said") == Some("on"),
             active: true,
+            breath: 0,
             resizing: false,
             moving_window: false,
+            on_title: false,
             folded: saved.get("folded").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
             hovered_section: None,
             diffs: Default::default(),
@@ -237,13 +282,14 @@ impl TerminalView {
             queued_comments: Default::default(),
             diff_asked: None,
             open_batches: HashSet::new(),
-            batches: saved.get("batches") == Some("on"),
+            batches: saved.batches(),
             update: None,
             updates: saved.get("updates").map(|v| v == "on"),
             skipped: saved.get("skipped").map(str::to_string),
             checking: false,
             announced: None,
             restore: saved.get("restore") == Some("on"),
+            fullscreen_hint: saved.get("fullscreen_hint") != Some("off"),
             restoring: false,
             link: None,
             _picker_reader: None,
@@ -260,12 +306,16 @@ impl TerminalView {
                     break;
                 }
             }),
-            _pulse: cx.spawn(async move |this, cx| loop {
+            _pulse: cx.spawn_in(window, async move |this, cx| loop {
                 cx.background_executor().timer(agents::PULSE).await;
-                let alive = this.update(cx, |v, cx| {
+                let alive = this.update_in(cx, |v, window, cx| {
                     v.mark_dwelled();
                     if v.active && v.terminals.iter().any(agents::pulses) {
-                        cx.notify();
+                        let breath = agents::breath(nerdr_client::time::Timestamp::now().millis(), window.scale_factor());
+                        if breath != v.breath {
+                            v.breath = breath;
+                            cx.notify();
+                        }
                     }
                 });
                 if alive.is_err() {
@@ -283,13 +333,22 @@ impl TerminalView {
             }),
         };
         crate::update::start(&mut view, cx);
+        // So the sessions are in the search when you open it, and do not come in as you read.
+        view.read_summaries(cx);
         if view.restore {
             view.restore_previous(cx);
         }
         match target {
-            Target::Existing(id) => view.show(vec![id.clone()], &id, window),
+            Target::Existing(id) => view.show(vec![id.clone()], &id, window, cx),
             Target::New => view.choosing = true,
         }
+        cx.observe_window_appearance(window, |view, window, cx| {
+            if view.follows_system {
+                view.set_theme(crate::theme::of_system(window.appearance()), window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |view, window, cx| {
             view.active = window.is_window_active();
             // Cmd let go in another app never reaches us.
@@ -348,14 +407,16 @@ impl TerminalView {
 
     /// Reading the folders and conversations takes up to seconds, so the picker opens
     /// at once and gets them as they are read.
-    pub fn open_picker(&mut self, resume: bool, cx: &mut Context<Self>) {
+    pub fn open_picker(&mut self, cx: &mut Context<Self>) {
         let running: HashSet<ConversationId> =
             self.terminals.iter().filter_map(|c| self.roster.registered(&c.id)).map(|r| r.conversation.clone()).collect();
-        let roots = match shell_env::var(ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
-            Some(value) => Roots::parse(&value, &std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())),
-            None => Roots::from_env(),
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let roots = match (&self.project_roots, shell_env::var(ROOTS_VARIABLE).filter(|v| !v.trim().is_empty())) {
+            (Some(set), _) => Roots::parse(&set.join(":"), &home),
+            (None, Some(value)) => Roots::parse(&value, &home),
+            (None, None) => Roots::from_env(),
         };
-        let picker = Picker::new(Search::new(resume, self.claude_code.clone(), running, roots));
+        let picker = Picker::new(Search::new(false, self.claude_code.clone(), running, roots));
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         picker.search.read_in_background(move |found| {
             let _ = tx.unbounded_send(found);
@@ -377,7 +438,102 @@ impl TerminalView {
         self.search = None;
         self.settings = None;
         self.help = None;
+        self.news = None;
         self.picker = Some(picker);
+    }
+
+    /// The search shows what was read last, and gets the new when it has been read.
+    /// The title, the first and last prompt, the folder and the branch of every
+    /// conversation, which is what finding a session needs. Only what has grown is read
+    /// again.
+    pub fn read_summaries(&mut self, cx: &mut Context<Self>) {
+        if self._summary_reader.is_some() || self._history_reader.is_some() {
+            return;
+        }
+        let (mut history, claude_code) = ((*self.history).clone(), self.claude_code.clone());
+        let (tx, mut read) = futures::channel::mpsc::unbounded();
+        let spawned = std::thread::Builder::new().name("summaries".into()).spawn(move || {
+            lower_priority();
+            history.refresh_summaries(&claude_code, |so_far| {
+                let _ = tx.unbounded_send(so_far.clone());
+            });
+            let _ = tx.unbounded_send(history);
+        });
+        if spawned.is_err() {
+            return;
+        }
+        let mut expected = self.history_version;
+        self._summary_reader = Some(cx.spawn(async move |this, cx| {
+            while let Some(history) = read.next().await {
+                let applied = this.update(cx, |view, cx| {
+                    // The search in what was written has read them too, and more.
+                    if view.history_version != expected {
+                        return false;
+                    }
+                    view.set_history(history);
+                    expected = view.history_version;
+                    cx.notify();
+                    true
+                });
+                if !matches!(applied, Ok(true)) {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |view, cx| {
+                view._summary_reader = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Every transcript, for the search in what was written. What it has read so far is
+    /// shown while it reads, the newest first.
+    pub fn read_history(&mut self, cx: &mut Context<Self>) {
+        if self._history_reader.is_some() {
+            return;
+        }
+        let (mut history, claude_code) = ((*self.history).clone(), self.claude_code.clone());
+        let (tx, mut read) = futures::channel::mpsc::unbounded();
+        // The first time it reads every transcript, so it gets a thread of its own that the
+        // system can give less than the window.
+        let spawned = std::thread::Builder::new().name("history".into()).spawn(move || {
+            lower_priority();
+            history.refresh_with(&claude_code, |so_far| {
+                let _ = tx.unbounded_send(so_far.clone());
+            });
+            let _ = tx.unbounded_send(history);
+        });
+        if spawned.is_err() {
+            return;
+        }
+        self._history_reader = Some(cx.spawn(async move |this, cx| {
+            while let Some(history) = read.next().await {
+                let alive = this.update(cx, |view, cx| {
+                    view.set_history(history);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |view, cx| {
+                view._history_reader = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    fn set_history(&mut self, history: nerdr_client::history::History) {
+        self.history = std::sync::Arc::new(history);
+        self.history_version += 1;
+    }
+
+    pub fn reading_summaries(&self) -> bool {
+        self._summary_reader.is_some()
+    }
+
+    pub fn reading_messages(&self) -> bool {
+        self._history_reader.is_some()
     }
 
     pub fn pick(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -409,12 +565,14 @@ impl TerminalView {
         self.core.call::<DisplaySet>(display(theme, &self.metrics, window), None);
     }
 
-    /// How much bigger the terminal is than at the start, which the rest of the window follows.
+    /// How much bigger the terminal is than the default size, which the rest of the window
+    /// follows. From the default and not the chosen size, so the setting scales the window as
+    /// Cmd+ and Cmd− do.
     pub fn zoom(&self) -> f32 {
-        f32::from(self.metrics.size) / self.base_size
+        f32::from(self.metrics.size) / crate::settings::DEFAULT_FONT_SIZE
     }
 
-    fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
+    pub(crate) fn link_at(&self, p: Point<Pixels>) -> Option<(usize, links::Link)> {
         self.panes.iter().enumerate().find_map(|(i, pane)| {
             let (col, row) = pane.cell_under(&self.metrics, p)?;
             let link = match pane.scroll {
@@ -513,6 +671,11 @@ impl TerminalView {
         self.terminals.iter().find(|c| c.has(id.as_str()))
     }
 
+    /// A shell in a Claude's session also has its card, so `card_of` cannot tell.
+    pub(super) fn focused_is_claude(&self) -> bool {
+        self.pane().is_some_and(|p| self.terminals.iter().any(|c| c.id == p.id && c.badge.is_some()))
+    }
+
     /// The card whose session you are in.
     pub fn here(&self) -> Option<&Card> {
         self.card_of(self.current()?)
@@ -544,12 +707,12 @@ impl TerminalView {
     }
 
     /// The row above or under, which the window shows at once.
-    pub(crate) fn step_list(&mut self, up: bool, window: &mut Window) {
+    pub(crate) fn step_list(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
         let rows = agents::rows(self);
         let at = self.current().and_then(|here| rows.iter().position(|id| id == here));
         let next = if up { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
         if let Some(id) = next.and_then(|i| rows.get(i)).cloned() {
-            self.switch_to(id, window);
+            self.switch_to(id, window, cx);
         }
     }
 
@@ -561,7 +724,7 @@ impl TerminalView {
         self.theme.ink(self.terminal_bg(), 0.18)
     }
 
-    fn terminal_bg(&self) -> nerdr_core_protocol::display::Rgb {
+    pub(crate) fn terminal_bg(&self) -> nerdr_core_protocol::display::Rgb {
         self.pane().map_or(self.theme.background, |p| p.background(self.theme))
     }
 
@@ -573,9 +736,9 @@ impl TerminalView {
         if self.list_hidden { 0.0 } else { self.list_width }
     }
 
-    pub fn toggle_list(&mut self, window: &mut Window) {
+    pub fn toggle_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.list_hidden = !self.list_hidden;
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
     }
 
     pub fn toggle_groups(&mut self) {
@@ -584,7 +747,15 @@ impl TerminalView {
     }
 
     pub fn toggle_color(&mut self) {
-        self.color = !self.color;
+        self.colors = if self.colors > 0 { 0 } else { self.colors_on };
+        self.save_settings();
+    }
+
+    pub fn step_colors(&mut self, step: i32) {
+        self.colors = (self.colors as i32 + step * COLORS_STEP as i32).clamp(0, 100) as u8;
+        if self.colors > 0 {
+            self.colors_on = self.colors;
+        }
         self.save_settings();
     }
 
@@ -614,7 +785,7 @@ impl TerminalView {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some()
+        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some() || self.news.is_some()
     }
 
     /// With a connection of its own, since each start waits for the one before it.
@@ -645,18 +816,26 @@ impl TerminalView {
 
     pub fn save_settings(&self) {
         let groups = if self.by_state { "state" } else { "done" };
-        let look = if self.color { "color" } else { "flat" };
+        // Versions before the scale read only `look`.
+        let look = if self.colors > 0 { "color" } else { "flat" };
         let said = if self.replies_shown { "on" } else { "off" };
         let batches = if self.batches { "on" } else { "off" };
         let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
         folded.sort();
-        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\nsaid={said}\nbatches={batches}\nfolded={}\n", self.theme.name, folded.join(","));
+        let theme = if self.follows_system { crate::theme::SYSTEM } else { self.theme.name };
+        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\ncolors={}\nsaid={said}\nbatches={batches}\nfolded={}\n", theme, self.colors, folded.join(","));
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
         text += &format!("restore={}\n", if self.restore { "on" } else { "off" });
+        if !self.fullscreen_hint {
+            text += "fullscreen_hint=off\n";
+        }
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");
+        }
+        if let Some(roots) = &self.project_roots {
+            text += &format!("project_roots={}\n", roots.join(":"));
         }
         if let Some(font) = &self.chosen_font {
             text += &format!("font={font}\n");
@@ -683,7 +862,10 @@ impl TerminalView {
             if matches!(self.diffs.get(&id), Some((_, Err(_)))) {
                 self.diffs.remove(&id);
             }
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
+            return;
+        }
+        if !self.focused_is_claude() {
             return;
         }
         let Some(source) = self.card_of(&id).map(agents::diff_source) else { return };
@@ -805,11 +987,6 @@ impl TerminalView {
         }
     }
 
-    /// The agent of a space, as against a terminal beside it.
-    pub fn is_agent(&self, id: &TerminalId) -> bool {
-        self.terminals.iter().any(|c| c.id == *id) || self.space.as_ref().is_some_and(|s| s.as_str() == id.as_str())
-    }
-
     /// A card takes its shells with it; a shell goes alone.
     pub fn close(&mut self, id: &TerminalId) {
         let mut ids = vec![id.clone()];
@@ -856,6 +1033,32 @@ fn neighbour(columns: &[Vec<usize>], focused: usize, dir: Dir) -> Option<usize> 
         }
     }
 }
+
+/// Below the window, but not background, which throttles the disk too and made the read
+/// seven times slower.
+#[cfg(target_os = "macos")]
+fn lower_priority() {
+    const QOS_CLASS_UTILITY: u32 = 0x11;
+    unsafe extern "C" {
+        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    // SAFETY: Only changes the priority of the thread that calls it.
+    unsafe {
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    }
+}
+
+/// On Linux each thread has its own nice value.
+#[cfg(target_os = "linux")]
+fn lower_priority() {
+    // SAFETY: With 0 it only changes the thread that calls it.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn lower_priority() {}
 
 #[cfg(test)]
 mod tests {

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use gpui::{ClipboardItem, Context, ExternalPaths, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollWheelEvent, Window};
+use gpui::{ClipboardItem, Context, ExternalPaths, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, Window};
 use nerdr_core_protocol::input::{InputEvent, Key, KeyAction, KeyEvent, MouseAction, MouseEvent};
 use nerdr_core_protocol::methods::TerminalScrollback;
 use nerdr_core_protocol::screen::ScrollbackParams;
@@ -23,13 +23,13 @@ impl TerminalView {
     /// nerdr's keys, before the diff gets them.
     pub(super) fn shortcut_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if self.in_list && !self.popup_open() && self.list_key(k, window) {
+        if self.in_list && !self.popup_open() && self.list_key(k, window, cx) {
             cx.stop_propagation();
             cx.notify();
             return;
         }
         // A comment in the diff takes Enter and Cmd+V itself.
-        if let Some(command) = shortcuts::command(k).filter(|c| !matches!(c, Command::Paste | Command::Zoom)) {
+        if let Some(command) = shortcuts::command(k).filter(|c| !matches!(c, Command::Paste | Command::Zoom) && !self.field_takes(k, *c)) {
             self.run(command, e.is_held, window, cx);
             cx.stop_propagation();
             cx.notify();
@@ -38,14 +38,25 @@ impl TerminalView {
 
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if let Some(command) = shortcuts::command(k) {
+        if self.menu.take().is_some() && k.key == "escape" {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if let Some(command) = shortcuts::command(k).filter(|c| !self.field_takes(k, *c)) {
             self.run(command, e.is_held, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
         }
-        if shortcuts::swallowed(&k.modifiers) {
+        if shortcuts::swallowed(&k.modifiers) && !self.typing() {
             cx.stop_propagation();
+            return;
+        }
+        if self.news.is_some() {
+            self.news_key(k, cx);
+            cx.stop_propagation();
+            cx.notify();
             return;
         }
         if self.help.is_some() {
@@ -74,7 +85,7 @@ impl TerminalView {
             return;
         }
         if self.search.is_some() {
-            self.search_key(k, window);
+            self.search_key(k, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -85,8 +96,11 @@ impl TerminalView {
         }
         match keys::translate(k, e.is_held) {
             Action::Send(key) => {
-                self.follow();
-                self.send(vec![InputEvent::Key(key)]);
+                let key = if self.focused_is_claude() { keys::for_claude(key) } else { Some(key) };
+                if let Some(key) = key {
+                    self.follow();
+                    self.send(vec![InputEvent::Key(key)]);
+                }
                 cx.stop_propagation();
             }
             Action::Ignore => cx.stop_propagation(),
@@ -95,15 +109,15 @@ impl TerminalView {
     }
 
     /// Any other key leaves the list and goes where it would have gone.
-    fn list_key(&mut self, k: &gpui::Keystroke, window: &mut Window) -> bool {
+    fn list_key(&mut self, k: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let m = &k.modifiers;
         match k.key.as_str() {
             _ if !shortcuts::only_list(m) => {
                 self.leave_list();
                 return false;
             }
-            "up" | "k" => self.step_list(true, window),
-            "down" | "j" => self.step_list(false, window),
+            "up" | "k" => self.step_list(true, window, cx),
+            "down" | "j" => self.step_list(false, window, cx),
             "right" | "l" => self.leave_list(),
             "left" | "h" => {}
             _ => {
@@ -114,24 +128,55 @@ impl TerminalView {
         true
     }
 
-    pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|c: ClipboardItem| c.text()) else { return };
+        self.paste_text(text);
+    }
+
+    fn paste_text(&mut self, text: String) {
         self.follow();
         // The user asked for this paste, as in any terminal.
         self.send(vec![InputEvent::Paste { text, allow_unsafe: true }]);
     }
 
+    /// The selection, as in other terminals on Linux. macOS has no selection clipboard, so
+    /// there it is what is selected in nerdr.
+    pub(super) fn middle_click(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+        self.leave_list();
+        self.focus_pane(i, window);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let text = cx.read_from_primary().and_then(|c| c.text());
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let text = {
+            let _ = cx;
+            self.panes.iter().find_map(|p| p.selected_text())
+        };
+        if let Some(text) = text.filter(|t| !t.is_empty()) {
+            self.paste_text(text);
+        }
+    }
+
     /// As in Ghostty and iTerm, so Claude Code makes a picture into `[Image #1]`.
-    pub(super) fn drop_files(&mut self, i: usize, paths: &ExternalPaths, window: &mut Window) {
+    pub(super) fn drop_files(&mut self, i: usize, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         if paths.paths().is_empty() {
             return;
         }
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         self.leave_list();
         self.focus_pane(i, window);
         self.follow();
         // A file name can hold a line break, and the core should refuse it rather than send Enter.
         self.send(vec![InputEvent::Paste { text: dropped_paths(paths.paths()), allow_unsafe: false }]);
+    }
+
+    pub(super) fn right_click(&mut self, i: usize, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+        self.leave_list();
+        self.focus_pane(i, window);
+        let selected = self.panes.get(i).is_some_and(|p| p.selected_text().is_some());
+        let link = self.link_at(at).map(|(_, l)| l.url);
+        self.menu = Some(crate::menu::Menu::new(at, selected, link, self.focused_is_claude()));
     }
 
     /// To the program when it tracks the mouse, unless Shift is held.
@@ -182,15 +227,21 @@ impl TerminalView {
         self.fetch_history(i);
     }
 
-    pub(super) fn end_selection(&mut self, i: usize) {
+    pub(super) fn end_selection(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(i) else { return };
         pane.selecting = false;
         if pane.selection.as_ref().is_some_and(Selection::is_empty) {
             pane.selection = None;
         }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        if let Some(text) = pane.selected_text() {
+            cx.write_to_primary(ClipboardItem::new_string(text));
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _ = cx;
     }
 
-    fn copy(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn copy(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.pane().and_then(|p| p.selected_text()) {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
@@ -204,7 +255,7 @@ impl TerminalView {
 
     /// The program gets the wheel when it tracks the mouse. Without, the wheel is arrow keys
     /// on the alternate screen, which has no history, and scrolls the history otherwise.
-    pub(super) fn scroll(&mut self, i: usize, e: &ScrollWheelEvent) {
+    pub(super) fn scroll(&mut self, i: usize, e: &ScrollEvent) {
         let Some(pane) = self.panes.get_mut(i) else { return };
         pane.wheel += match e.delta {
             ScrollDelta::Lines(p) => p.y * WHEEL_ROWS,
@@ -260,9 +311,19 @@ impl TerminalView {
         }
     }
 
+    fn typing(&self) -> bool {
+        self.task.is_some() || self.picker.is_some() || self.search.is_some()
+    }
+
+    /// Cmd+← and Cmd+→ go to the start and end of the line in a field, not to the next card.
+    /// Only the arrows: Alt+H and Alt+L on Linux would be typed.
+    fn field_takes(&self, k: &gpui::Keystroke, command: Command) -> bool {
+        self.typing() && matches!(command, Command::Go(super::Dir::Left | super::Dir::Right)) && matches!(k.key.as_str(), "left" | "right")
+    }
+
     fn run(&mut self, command: Command, held: bool, window: &mut Window, cx: &mut Context<Self>) {
         use crate::popup::Tab;
-        let typing = self.task.is_some() || self.picker.is_some() || self.search.is_some();
+        let typing = self.typing();
         let card = match command {
             Command::Card(i) => Some(i),
             Command::Paste => {
@@ -295,7 +356,7 @@ impl TerminalView {
                     Command::Shell => self.new_shell(window, cx),
                     Command::Close => self.close_focused(),
                     Command::Diff => self.toggle_diff(window, cx),
-                    Command::ToggleList => self.toggle_list(window),
+                    Command::ToggleList => self.toggle_list(window, cx),
                     Command::Zoom => self.toggle_zoom(),
                     Command::Bigger => self.set_zoom(Some(1.0), window),
                     Command::Smaller => self.set_zoom(Some(-1.0), window),
@@ -311,7 +372,7 @@ impl TerminalView {
             }
         };
         if let Some(id) = card.and_then(|i| crate::agents::listed(self).get(i).map(|c| c.id.clone())) {
-            self.switch_to(id, window);
+            self.switch_to(id, window, cx);
         }
     }
 
@@ -322,18 +383,16 @@ impl TerminalView {
         let tast = match (k.key.as_str(), ctrl) {
             ("escape", _) | ("c", true) => FieldKey::Close,
             ("enter", _) => FieldKey::Choose,
-            ("r", true) => FieldKey::Toggle,
             ("pageup", _) => FieldKey::Page(-side),
             ("pagedown", _) => FieldKey::Page(side),
             ("up", _) | ("k" | "p", true) => FieldKey::Up,
             ("down", _) | ("j" | "n", true) => FieldKey::Down,
-            ("backspace", _) => FieldKey::Backspace,
-            ("u", true) => FieldKey::Clear,
-            (_, false) if !k.modifiers.platform && !k.modifiers.alt => match &k.key_char {
-                Some(text) => FieldKey::Text(text),
-                None => return,
-            },
-            _ => return,
+            _ => {
+                if p.field.edit(k) {
+                    p.search.set_query(p.field.text());
+                }
+                return;
+            }
         };
         let n = p.search.hit_count();
         match p.field.key(tast, n) {
@@ -342,8 +401,6 @@ impl TerminalView {
                 let i = p.field.selected;
                 self.pick(i, window, cx);
             }
-            Outcome::Toggle => p.toggle_mode(),
-            Outcome::Changed => p.search.set_query(&p.field.text),
             Outcome::Moved => {}
         }
     }

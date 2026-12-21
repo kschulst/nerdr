@@ -3,9 +3,11 @@
 # nerdr.app, på Linux binæren nerdr-app. scripts/installer.sh henter dem
 # derfra.
 #
-# Releasen er et utkast til alle binærene er lastet opp, så installer.sh aldri
-# finner en siste release uten dem. Scriptene legges ved, så de som hentes fra
-# en release, hører til binærene i den.
+# Releasen er et utkast til CI har gått gjennom og alle binærene er lastet
+# opp, så installer.sh aldri finner en siste release uten dem. Scriptene
+# legges ved, så de som hentes fra en release, hører til binærene i den.
+#
+# Avhengighetene og libghostty hentes fra cachene cache.yml lager på main.
 name: Release
 
 on:
@@ -19,8 +21,8 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # Venter ikke på CI, så byggene ikke står i kø for en macOS-runner etter den.
   opprett:
-    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,18 +55,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: runner.os == 'Linux'
         run: >-
-          sudo apt-get update && sudo apt-get install -y zsh
-          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
+          sudo apt-get update && sudo apt-get install -y
+          libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev
       - run: rustup target add ${{ matrix.target }}
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/nerdr-core/ghostty
-          key: ghostty-${{ runner.os }}-${{ runner.arch }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
-      - run: core/scripts/fetch-ghostty.sh
-      - run: cargo test --locked
+          path: ~/.cache/nerdr-core/ghostty/lib
+          key: ghostty-${{ matrix.target }}-zig0.17.1-${{ hashFiles('core/crates/ghostty-sys/ghostty.commit') }}
+      - if: steps.ghostty.outputs.cache-hit != 'true'
+        run: core/scripts/fetch-ghostty.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.target }}
+          save-if: false
       - run: cargo build --release --locked --target ${{ matrix.target }} --workspace
       - name: Pakk og last opp
         run: |
@@ -84,7 +91,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   publiser:
-    needs: bygg
+    needs: [ci, bygg]
     runs-on: ubuntu-latest
     steps:
       - run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

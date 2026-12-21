@@ -1,5 +1,7 @@
 use crate::autostart::connect_or_start;
-use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
+use nerdr_core_protocol::input::{
+    from_terminal, InputEvent, InputParams, Key, KeyAction, KeyEvent,
+};
 use nerdr_core_protocol::methods::{
     EventsSubscribe, Method, SessionList, SessionRename, TerminalInput, TerminalLabel,
     TerminalList, TerminalRead, TerminalStart, TerminalStop, TerminalWait,
@@ -488,7 +490,13 @@ fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
         }),
         Cmd::Send { id, text, enter } => {
             let mut events = Vec::new();
-            if let Some(text) = text {
+            let sender = std::env::var("NERDR_CORE_TERMINAL")
+                .ok()
+                .filter(|t| !t.is_empty());
+            if let Some(mut text) = text {
+                if let Some(sender) = sender {
+                    text = from_terminal(&sender, &text);
+                }
                 events.push(InputEvent::Paste {
                     text,
                     allow_unsafe: true,

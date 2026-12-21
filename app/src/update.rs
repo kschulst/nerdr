@@ -1,6 +1,7 @@
 //! The card at the foot of the list about a new release and a core to swap.
 //! `NERDR_MOCK_OPPDATERING=1` pretends there is a release that changes the core,
-//! `=app` one that does not, and installs and swaps nothing.
+//! `=app` one that does not, `=omstart` one the user has to restart for, `=ingen` that
+//! the installed one is the newest, and installs and swaps nothing.
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -17,14 +18,20 @@ use crate::theme::hsla;
 
 /// GitHub allows 60 calls an hour without a token, so this stays far under it.
 const EVERY: Duration = Duration::from_secs(60 * 60);
+/// An update takes some seconds. One that has gone on this long, has likely stopped.
+const HANGS: u64 = 60;
 
 pub enum Update {
     Ask,
-    Available { release: Release, notes: bool },
-    Installing,
+    Checking,
+    Available { release: Release },
+    /// Since when, for an installer that hangs shows no other sign.
+    Installing(std::time::Instant),
     CoreNeeded { core: String, app: String },
     SwappingCore,
     Failed(String),
+    /// What was done, when the app could not start itself again.
+    Restart(String),
     Done(String),
     /// Shrunk to a line by «Senere», which opens it again.
     Later(Box<Update>),
@@ -35,11 +42,15 @@ enum Mock {
     No,
     App,
     Core,
+    Restart,
+    Newest,
 }
 
 fn mock() -> Mock {
     match std::env::var("NERDR_MOCK_OPPDATERING").as_deref() {
         Ok("app") => Mock::App,
+        Ok("omstart") => Mock::Restart,
+        Ok("ingen") => Mock::Newest,
         Ok(_) => Mock::Core,
         Err(_) => Mock::No,
     }
@@ -62,8 +73,11 @@ pub(crate) fn installed() -> bool {
 
 pub fn start(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let mock = mock();
+    // Two apps on one core can each have their own core with them, and one that is older
+    // than the core would swap back to its own.
     if mock == Mock::No
         && let Some(mismatch) = view.core.version_mismatch()
+        && crate::release::newer(&mismatch.bundled, &mismatch.core)
     {
         view.update = Some(Update::CoreNeeded { core: mismatch.core.clone(), app: mismatch.bundled.clone() });
     }
@@ -87,22 +101,14 @@ fn check(cx: &mut Context<TerminalView>) {
         if !matches!(on, Ok(true)) {
             break;
         }
-        let found = if mock() == Mock::No {
-            cx.background_executor().spawn(async { release::latest() }).await.ok()
-        } else {
-            cx.background_executor().timer(Duration::from_secs(3)).await;
-            Some(Release {
-                version: "0.16.0".into(),
-                notes: vec!["Varsel om ny versjon i appen".into(), "Venter vises bare når noe venter".into()],
-            })
-        };
+        let found = fetch(cx).await.ok();
         let alive = this.update(cx, |view, cx| {
             let Some(release) = found else { return };
             let new = release::newer(&release.version, env!("CARGO_PKG_VERSION"));
             let seen = [&view.skipped, &view.announced].iter().any(|v| v.as_deref() == Some(release.version.as_str()));
             if new && !seen && view.update.is_none() {
                 view.announced = Some(release.version.clone());
-                view.update = Some(Update::Available { release, notes: false });
+                view.update = Some(Update::Available { release });
                 cx.notify();
             }
         });
@@ -110,6 +116,126 @@ fn check(cx: &mut Context<TerminalView>) {
             break;
         }
         cx.background_executor().timer(EVERY).await;
+    })
+    .detach();
+}
+
+async fn fetch(cx: &mut gpui::AsyncApp) -> std::io::Result<Release> {
+    if mock() == Mock::No {
+        return cx.background_executor().spawn(async { release::latest(env!("CARGO_PKG_VERSION")) }).await;
+    }
+    cx.background_executor().timer(Duration::from_secs(3)).await;
+    if mock() == Mock::Newest {
+        return Ok(Release { version: env!("CARGO_PKG_VERSION").into(), notes: Vec::new() });
+    }
+    let mut parts = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    Ok(Release {
+        version: format!("{major}.{}.0", minor + 1),
+        // As many as skipping three releases gives, to show how much there is to read.
+        notes: mock_notes(major, minor),
+    })
+}
+
+/// For «Hva er nytt» in the settings.
+pub async fn history(cx: &mut gpui::AsyncApp) -> std::io::Result<Vec<release::Notes>> {
+    if mock() == Mock::No {
+        return cx.background_executor().spawn(async { release::history() }).await;
+    }
+    cx.background_executor().timer(Duration::from_millis(300)).await;
+    let mut parts = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    let mut notes = if mock() == Mock::Newest { Vec::new() } else { mock_notes(major, minor) };
+    let point = |version: String, text: &str| release::Notes { version, sections: vec![("Nytt".into(), vec![text.into()])] };
+    notes.push(point(env!("CARGO_PKG_VERSION").into(), "Hva er nytt kan også åpnes fra innstillingene."));
+    notes.push(point(format!("{major}.{}.0", minor.saturating_sub(1)), "En eldre versjon, så lista har noe å bla i."));
+    Ok(notes)
+}
+
+pub fn can_install() -> bool {
+    mock() != Mock::No || installed()
+}
+
+fn mock_notes(major: u64, minor: u64) -> Vec<release::Notes> {
+    let notes = |version: String, sections: &[(&str, &[&str])]| release::Notes {
+        version,
+        sections: sections.iter().map(|(t, p)| (t.to_string(), p.iter().map(|p| p.to_string()).collect())).collect(),
+    };
+    vec![
+        notes(
+            format!("{major}.{}.0", minor + 1),
+            &[
+                (
+                    "Nytt",
+                    &[
+                        "Innstillingene (Cmd+,) har fått nytt design, delt i Generelt, Utseende, Agentliste og Claude Code, med brytere, valg og en forklaring under hver innstilling.",
+                        "Tastatursnarveiene (Cmd+?) har samme ramme som innstillingene.",
+                        "Når ingen terminal er åpen, viser appen hvordan du starter en ny Claude (Cmd+N) eller fortsetter en samtale (Cmd+E).",
+                    ],
+                ),
+                ("Endret", &["Skriftstørrelsen i innstillingene skalerer hele vinduet, som Cmd+ og Cmd− gjør.", "Dobbelt- og trippelklikk markerer også når Claude Code har musa, og Kopier står i høyreklikkmenyen."]),
+                ("Rettet", &["Raden under musa lyser opp med en gang i innstillingene og tastatursnarveiene."]),
+            ],
+        ),
+        notes(
+            format!("{major}.{minor}.4"),
+            &[
+                (
+                    "Nytt",
+                    &[
+                        "Cmd+E finner en sesjon på tittel, prosjekt og branch, både de som kjører og de som er lukket. Uten søk står de som kjører først.",
+                        "Cmd+R søker i alt du og Claude har skrevet i samtalene, med treffene ved siden av.",
+                        "Farger i innstillingene går fra Av til 100 i steg på 10. 50 er som før.",
+                    ],
+                ),
+                ("Endret", &["Velgeren har fanene Sesjoner og Ny, til høyre i feltet.", "Cmd+E og Cmd+N har mindre luft mellom radene."]),
+                ("Rettet", &["Cmd+Tab inn i appen var tregt mens en Claude jobbet. Appen tegner nå sjeldnere og bruker mindre GPU per bilde."]),
+            ],
+        ),
+        notes(
+            format!("{major}.{minor}.3"),
+            &[
+                (
+                    "Nytt",
+                    &[
+                        "Høyreklikk i en terminal gir en meny med kopier, lim inn, lenken under musa, nytt skall og diff.",
+                        "Midtklikk limer inn. På Linux limer det inn fra PRIMARY.",
+                        "«System» under Tema velger mørkt eller lyst etter systemet.",
+                    ],
+                ),
+                ("Endret", &["Kortet til Claude-en har også ×.", "Knappen ? heter Tastatursnarveier."]),
+            ],
+        ),
+    ]
+}
+
+/// From the menu or the settings, so a skipped version is shown again, and the answer is
+/// shown when there is no new one too.
+pub fn check_now(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+    if matches!(view.update, Some(Update::Checking | Update::Installing(_) | Update::SwappingCore | Update::CoreNeeded { .. })) {
+        return;
+    }
+    if mock() == Mock::No && !installed() {
+        done(view, cx, "Bare appen fra installer.sh kan oppdatere seg selv".into());
+        return;
+    }
+    view.update = Some(Update::Checking);
+    cx.spawn(async move |this, cx| {
+        let found = fetch(cx).await;
+        let _ = this.update(cx, |view, cx| {
+            if !matches!(view.update, Some(Update::Checking)) {
+                return;
+            }
+            match found {
+                Ok(release) if release::newer(&release.version, env!("CARGO_PKG_VERSION")) => {
+                    view.announced = Some(release.version.clone());
+                    view.update = Some(Update::Available { release });
+                }
+                Ok(_) => done(view, cx, format!("{} er den nyeste versjonen", env!("CARGO_PKG_VERSION"))),
+                Err(_) => view.update = Some(Update::Failed("Fikk ikke svar fra GitHub".into())),
+            }
+            cx.notify();
+        });
     })
     .detach();
 }
@@ -199,41 +325,42 @@ fn run(
 }
 
 /// The terminals live in the core, so the window can go and come back without them.
-fn relaunch(cx: &mut Context<TerminalView>) {
+fn relaunch(view: &mut TerminalView, cx: &mut Context<TerminalView>, done: &str) {
     // Fork: bundlene fra app-dev.sh kjører bygget under target/ med exec, så bundle() finner dem ikke.
     let wrapper = std::env::var_os("NERDR_APP_BUNDLE").map(PathBuf::from).filter(|p| p.is_dir());
-    let mut command = match wrapper.or_else(bundle) {
+    let command = match wrapper.or_else(bundle) {
         Some(app) => {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", "sleep 1; open \"$0\""]).arg(app);
-            c
+            Some(c)
         }
-        None => match std::env::current_exe() {
-            Ok(exe) => Command::new(exe),
-            Err(_) => return,
-        },
+        // The installer moves a new file in place, and Linux then gives the old one's path
+        // with « (deleted)» after it, which cannot be started.
+        None if cfg!(target_os = "linux") => None,
+        None => std::env::current_exe().ok().map(Command::new),
     };
-    if command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().is_ok() {
+    let started = command.is_some_and(|mut c| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().is_ok());
+    if started {
         cx.quit();
+    } else {
+        view.update = Some(Update::Restart(done.into()));
     }
 }
 
-fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
+pub(crate) fn install(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
     let Some(Update::Available { release, .. }) = &view.update else { return };
     let version = release.version.clone();
-    view.update = Some(Update::Installing);
+    view.update = Some(Update::Installing(std::time::Instant::now()));
     match mock() {
         Mock::No => {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", &release::install_command()]);
-            run(cx, c, "oppdater.log", |_, cx| relaunch(cx));
+            run(cx, c, "oppdater.log", |view, cx| relaunch(view, cx, "nerdr er oppdatert!"));
         }
-        m => later(cx, 3, move |view, cx| {
-            if m == Mock::Core {
-                view.update = Some(Update::CoreNeeded { core: nerdr_core_protocol::CORE_VERSION.into(), app: version });
-            } else {
-                done(view, cx, format!("Oppdatert til {version}"));
-            }
+        m => later(cx, 3, move |view, cx| match m {
+            Mock::Core => view.update = Some(Update::CoreNeeded { core: nerdr_core_protocol::CORE_VERSION.into(), app: version }),
+            Mock::Restart => view.update = Some(Update::Restart("nerdr er oppdatert!".into())),
+            _ => done(view, cx, format!("Oppdatert til {version}")),
         }),
     }
 }
@@ -248,7 +375,7 @@ fn swap_core(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
         Mock::No => {
             let mut c = Command::new(nerdr_beside(std::env::current_exe().ok().as_deref()));
             c.args(["oppgrader", "--ja", "--fra", &from]);
-            run(cx, c, "oppgrader.log", |_, cx| relaunch(cx));
+            run(cx, c, "oppgrader.log", |view, cx| relaunch(view, cx, "Kjernen er byttet!"));
         }
         _ => later(cx, 3, move |view, cx| done(view, cx, format!("Kjernen er byttet, og {n} Claude-er er startet igjen"))),
     }
@@ -316,40 +443,30 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
             .child(heading(l.accent, "Si fra om nye versjoner?", &l))
             .child(detail("nerdr spør GitHub én gang i timen.", &l))
             .child(buttons(("Ja", |v, cx| answer(v, true, cx)), ("Nei", |v, cx| answer(v, false, cx)), &l, cx)),
-        Update::Available { release, notes } => {
-            let has_notes = !release.notes.is_empty();
-            let notes = *notes && has_notes;
+        Update::Available { release } => column()
+            .child(heading(l.accent, format!("nerdr {} er ute", release.version), &l).when(!release.notes.is_empty(), |d| {
+                d.child(link("notes", "Hva er nytt", &l, cx, |view, _| view.open_news()))
+            }))
+            .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx)),
+        Update::Checking => working("Leter etter oppdateringer …", &l),
+        Update::Installing(since) => {
+            let seconds = since.elapsed().as_secs();
+            let log = nerdr_client::dirs::data_dir().map(|d| nerdr_client::text::with_tilde(&d.join("oppdater.log"))).unwrap_or_default();
             column()
-                .child(heading(l.accent, format!("nerdr {} er ute", release.version), &l).when(has_notes, |d| {
-                    d.child(link("notes", if notes { "Skjul" } else { "Hva er nytt" }, &l, cx, |view, _| {
-                        if let Some(Update::Available { notes, .. }) = &mut view.update {
-                            *notes = !*notes;
-                        }
-                    }))
-                }))
-                .when(notes, |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .pl(px(16.0))
-                            .text_size(px(12.0))
-                            .text_color(l.dim)
-                            .children(release.notes.iter().take(8).map(|n| format!("· {n}"))),
-                    )
-                })
-                .child(buttons(("Oppdater", install), ("Senere", shrink), &l, cx))
+                .child(div().flex().items_center().gap(px(8.0)).text_color(l.dim).child(dot(l.quiet)).child("Oppdaterer …").child(
+                    div().text_color(l.quiet).child(if seconds < 60 { format!("{seconds} s") } else { format!("{} min", seconds / 60) }),
+                ))
+                .when(seconds >= HANGS, |d| d.child(detail(format!("Henger det? Se {log}"), &l)))
         }
-        Update::Installing => working("Oppdaterer …", &l),
         Update::CoreNeeded { core, app } => {
             let busy = busy(view);
             let all = claudes(view).len();
-            let say = match busy.len() {
-                0 => format!("Kjernen er {core} og appen {app}. Alle {all} Claude-er startes igjen med samtalen."),
-                n => format!(
-                    "Kjernen er {core} og appen {app}. {n} av {all} Claude-er holder på og blir avbrutt. Alle startes igjen med samtalen."
-                ),
+            let versions = format!("Kjernen er {core}, og appen trenger {app}.");
+            let say = match (busy.len(), all) {
+                (_, 0) => format!("{versions} Ingen Claude-er kjører, så ingenting avbrytes."),
+                (0, 1) => format!("{versions} Claude-en startes igjen med samtalen."),
+                (0, all) => format!("{versions} Alle {all} Claude-er startes igjen med samtalen."),
+                (n, all) => format!("{versions} {n} av {all} Claude-er holder på og blir avbrutt. Alle startes igjen med samtalen."),
             };
             column()
                 .child(heading(l.warn, "Kjernen må byttes", &l))
@@ -368,6 +485,10 @@ pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div
             .child(heading(hsla(t.ansi[1]), "Det gikk ikke", &l))
             .child(detail(text.clone(), &l))
             .child(div().pl(px(16.0)).child(link("close", "Lukk", &l, cx, |view, _| view.update = None))),
+        Update::Restart(text) => column()
+            .child(heading(l.accent, text.clone(), &l))
+            .child(detail("Start nerdr på nytt for at endringene skal tre i kraft.", &l))
+            .child(buttons(("Avslutt nerdr", |_, cx| cx.quit()), ("Lukk", |v, _| v.update = None), &l, cx)),
         Update::Done(text) => div()
             .flex()
             .items_center()

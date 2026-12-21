@@ -288,7 +288,7 @@ mod tests {
         Copy,
     ];
 
-    fn key(s: &str) -> Keystroke {
+    fn key(s: &'static str) -> Keystroke {
         Keystroke::parse(s).unwrap()
     }
 
@@ -301,7 +301,7 @@ mod tests {
             }
             for (k, _) in &bindings {
                 let n = bindings.iter().filter(|(b, _)| b.key == k.key && same_modifiers(&b.modifiers, &k.modifiers)).count();
-                assert_eq!(n, 1, "{k} is there twice");
+                assert_eq!(n, 1, "{k:?} is there twice");
             }
         }
     }

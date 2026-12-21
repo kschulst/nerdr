@@ -13,7 +13,7 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
   til nerdr-core (`link`), terminalene (`terminal`, `roster`), Claude-ene og hva som
   venter på deg (`agent`), rekkefølgen i lista (`list`), hva som ryddes bort
   (`cleanup`), tidligere samtaler og registeret (`claude_code`), søket i velgeren
-  (`search`), repoet og branchen (`repo`), å starte en Claude (`launch`) og å åpne
+  (`search`), det som ble skrevet i samtalene (`history`), repoet og branchen (`repo`), å starte en Claude (`launch`) og å åpne
   igjen det forrige kjernen kjørte (`restore`).
   Kommandoene, TUI-et og appen bruker den.
 - `cli/` er binæren `nerdr`, med kommandoene Claude-ene og skillen bruker.
@@ -49,7 +49,8 @@ I klienten heter de på engelsk det som står i parentes.
 ## Før commit
 
 ```
-cargo test && cargo clippy --all-targets && cargo build && scripts/tui-test.sh
+cargo test && cargo clippy --all-targets && cargo build
+scripts/tui-test.sh          # når tui/, cli/, client/, core/ eller scriptet er endret
 scripts/installer-test.sh    # når installer.sh eller avinstaller.sh er endret
 cargo test -p nerdr-app && cargo clippy -p nerdr-app --all-targets -- -D warnings
                              # når app/ eller det appen bruker i client/ er endret
@@ -63,8 +64,8 @@ bruker `NERDR_CORE_SESSION` og en kort temp-mappe, aldri `default`.
 ## Release
 
 `scripts/release.sh patch|minor` fra main. Kratene under `core/` har sin egen
-versjon, som scriptet bare øker når `core/` er endret, og som avgjør om nerdr ber
-om `nerdr oppgrader`.
+versjon, som scriptet bare øker når koden i `core/` er endret, ikke testene og
+dokumentasjonen, og som avgjør om nerdr ber om `nerdr oppgrader`.
 
 ## Konvensjoner
 
@@ -73,7 +74,8 @@ om `nerdr oppgrader`.
   teksten i vinduet er norsk. Commit-meldinger er norske overalt.
 - Kommentarer forklarer hvorfor, ikke hva.
 - Få avhengigheter og ingen automatisk oppdatering. Det eneste nettverkskallet er
-  `update.rs` i appen, som den gjør én gang i timen når brukeren har sagt ja.
+  `release.rs` i appen. Det gjøres én gang i timen når brukeren har sagt ja, og når
+  brukeren trykker på en knapp under Oppdateringer i innstillingene.
 - JSON fra kommandoene har `versjon`. Felt legges til, men endres ikke.
 
 ## Formatene til Claude Code

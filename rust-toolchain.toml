@@ -1,4 +1,4 @@
-# jetdiff trenger Rust 1.99.
+# gpui 0.3 trenger Rust 1.100.
 [toolchain]
-channel = "1.99.0"
+channel = "1.100.0"
 components = ["rustfmt", "clippy"]

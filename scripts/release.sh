@@ -5,7 +5,8 @@
 #   scripts/release.sh patch|minor [--samme-kjerne]
 #
 # Kratene under core/ får den nye versjonen bare når core/ er endret siden
-# forrige release, så nerdr ikke ber om nerdr oppgrader uten grunn.
+# forrige release, så nerdr ikke ber om nerdr oppgrader uten grunn. Tester og
+# dokumentasjon i core/ teller ikke.
 # --samme-kjerne lar den stå når endringen i core/ ikke gjør noe med kjernen
 # som kjører.
 # Notatene lages av commit-emnene og åpnes i $EDITOR før noe pushes.
@@ -41,7 +42,8 @@ sett_versjon() {
 }
 sett_versjon "$rot/Cargo.toml"
 kjernen=uendret
-if [ -z "$samme_kjerne" ] && ! git diff --quiet "$forrige" HEAD -- core/; then
+if [ -z "$samme_kjerne" ] && ! git diff --quiet "$forrige" HEAD -- core/ \
+  ':(exclude,glob)core/crates/*/tests/**' ':(exclude)core/docs' ':(exclude)core/CLAUDE.md'; then
   kjernen=$ny
   for fil in "$rot"/core/crates/*/Cargo.toml; do sett_versjon "$fil"; done
 fi

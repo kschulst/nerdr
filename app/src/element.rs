@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use gpui::{
     App, BorderStyle, Bounds, ContentMask, Element, ElementId, Entity, FocusHandle, GlobalElementId,
-    Hsla, InputHandler, InspectorElementId, IntoElement, LayoutId, PathBuilder, Pixels, Point,
+    Hsla, InputHandler, InspectorElementId, LayoutId, PathBuilder, Pixels, Point,
     Style, UTF16Selection, Window, fill, outline, point, px, relative, size,
 };
 use nerdr_core_protocol::screen::CursorShape;
@@ -22,13 +22,6 @@ impl TerminalElement {
     }
 }
 
-impl IntoElement for TerminalElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
 
 impl Element for TerminalElement {
     type RequestLayoutState = ();
@@ -101,12 +94,26 @@ impl Element for TerminalElement {
             }
             let light = px((scale.max(1.0)).round() / scale).max(px(1.0));
             for (r, row) in frame.rows.iter().enumerate() {
-                for &(col, glyph, color) in &row.glyphs {
-                    let b = Bounds::from_corners(point(x(col), y(r)), point(x(col + 1), y(r + 1)));
+                // GPUI orders every quad against those it overlaps, so a line across the
+                // terminal as one quad per cell made up most of the time a frame took.
+                let mut glyphs = row.glyphs.iter().peekable();
+                while let Some(&(col, glyph, color)) = glyphs.next() {
+                    let mut last = col;
+                    if is_horizontal(glyph) {
+                        while let Some(&&(next, g, c)) = glyphs.peek()
+                            && next == last + 1
+                            && g == glyph
+                            && c == color
+                        {
+                            last = next;
+                            glyphs.next();
+                        }
+                    }
+                    let b = Bounds::from_corners(point(x(col), y(r)), point(x(last + 1), y(r + 1)));
                     paint_glyph(glyph, b, color, light, scale, window);
                 }
                 for (col, line) in &row.texts {
-                    let _ = line.paint(point(origin.x + cell.width * *col as f32, y(r)), cell.height, window, cx);
+                    let _ = line.paint(point(origin.x + cell.width * *col as f32, y(r)), cell.height, gpui::TextAlign::Left, None, window, cx);
                 }
             }
 
@@ -129,7 +136,7 @@ impl Element for TerminalElement {
                     (true, CursorShape::Block) => {
                         window.paint_quad(fill(Bounds { origin: at, size: size(width, cell.height) }, color));
                         if let Some((line, _)) = &c.under {
-                            let _ = line.paint(at, cell.height, window, cx);
+                            let _ = line.paint(at, cell.height, gpui::TextAlign::Left, None, window, cx);
                         }
                     }
                     (true, CursorShape::Bar) => window.paint_quad(fill(Bounds { origin: at, size: size(thin, cell.height) }, color)),
@@ -143,10 +150,15 @@ impl Element for TerminalElement {
             if let (Some(marked), Some(c)) = (&frame.marked, &frame.cursor) {
                 let at = point(origin.x + cell.width * c.at.x, origin.y + cell.height * c.at.y);
                 window.paint_quad(fill(Bounds { origin: at, size: size(marked.width, cell.height) }, frame.background));
-                let _ = marked.paint(at, cell.height, window, cx);
+                let _ = marked.paint(at, cell.height, gpui::TextAlign::Left, None, window, cx);
             }
         });
     }
+}
+
+/// Drawn over a run of cells, it looks the same as drawn in each.
+fn is_horizontal(glyph: Glyph) -> bool {
+    matches!(glyph, Glyph::Lines([0, right, 0, left]) if right > 0 && right == left)
 }
 
 fn paint_glyph(glyph: Glyph, b: Bounds<Pixels>, color: Hsla, light: Pixels, scale: f32, window: &mut Window) {

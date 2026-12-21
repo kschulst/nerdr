@@ -22,8 +22,8 @@ appen til den nye. Claude-ene fortsetter samtalen sin.
 På Linux trenger appen disse pakkene. `mesa-vulkan-drivers` er Vulkan-driveren for Intel
 og AMD.
 
-- Ubuntu: `sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 mesa-vulkan-drivers`
-- Fedora: `sudo dnf install libxcb libxkbcommon libxkbcommon-x11 libwayland-client vulkan-loader mesa-vulkan-drivers`
+- Ubuntu: `sudo apt install libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libfontconfig1 libvulkan1 mesa-vulkan-drivers`
+- Fedora: `sudo dnf install libxcb libxkbcommon libxkbcommon-x11 libwayland-client fontconfig vulkan-loader mesa-vulkan-drivers`
 
 ## Kom i gang
 
@@ -52,7 +52,8 @@ nytt skall, `Ctrl+Shift+Q` for avslutt og `Ctrl` for innstillinger og skrift.
 | --- | --- |
 | `Cmd+N` | ny Claude i en mappe |
 | `Cmd+Shift+N` | ny Claude med oppgaven først |
-| `Cmd+R` | fortsett en tidligere samtale |
+| `Cmd+E` | finn en sesjon, som kjører eller er lukket |
+| `Cmd+R` | søk i alt du og Claude skrev |
 | `Cmd+T` | nytt skall i mappa du står i |
 | `Cmd+1`–`9` | kort nummer 1–9 |
 | `Cmd+H` `J` `K` `L` eller `Cmd+piler` | terminalen ved siden av. Lengst til venstre går du inn i lista, der `↑` `↓` går mellom agentene så lenge du holder `Cmd` |
@@ -69,6 +70,11 @@ Krysset på et kort stopper Claude-en med en gang, uten å spørre.
 - nerdr ser bare Claude-er som er startet i nerdr.
 - Mappevelgeren søker i mappene du har brukt Claude i og under `~`.
   `NERDR_MAPPER=~/git:~/kode` i skallets oppstartsfil gjør at den bare søker der.
+  På macOS søker den ikke i Skrivebord, Dokumenter, Nedlastinger, Bilder, Musikk
+  og Filmer, for da spør macOS om tilgang. Står en av dem i `NERDR_MAPPER`, søker den der.
+- nerdr er en terminal, så macOS spør i nerdrs navn når noe som kjører i den leser
+  en beskyttet mappe. Det slipper du ved å gi nerdr «Full disktilgang» under
+  Personvern og sikkerhet, slik som for andre terminaler.
 - Det eneste nettverkskallet er at appen spør GitHub om siste release én gang i
   timen, og bare når du har sagt ja. nerdr oppdaterer seg ikke uten at du ber om det.
 
@@ -103,8 +109,8 @@ er for gammel.
 
 Appen trenger i tillegg disse pakkene på Linux, med Vulkan for å tegne:
 
-- Fedora: `sudo dnf install gcc libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel vulkan-loader mesa-vulkan-drivers`
-- Debian og Ubuntu: `sudo apt install build-essential libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libvulkan1 mesa-vulkan-drivers`
+- Fedora: `sudo dnf install gcc libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel fontconfig-devel vulkan-loader mesa-vulkan-drivers`
+- Debian og Ubuntu: `sudo apt install build-essential libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers`
 
 ```
 core/scripts/fetch-ghostty.sh

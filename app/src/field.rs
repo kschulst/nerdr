@@ -1,15 +1,32 @@
 //! The search field of the picker: the text and the chosen hit.
 
+use gpui::Keystroke;
+
+use crate::text_field::{Edit, TextField};
+
 #[derive(Default)]
 pub struct Field {
-    pub text: String,
+    pub input: TextField,
     pub selected: usize,
 }
 
 impl Field {
+    pub fn text(&self) -> &str {
+        self.input.text()
+    }
+
     pub fn type_text(&mut self, text: &str) {
-        self.text.extend(text.chars().filter(|c| !c.is_control()));
+        self.input.type_text(text);
         self.selected = 0;
+    }
+
+    /// True when the text changed, so the hits must be worked out again.
+    pub fn edit(&mut self, k: &Keystroke) -> bool {
+        let changed = self.input.key(k) == Some(Edit::Changed);
+        if changed {
+            self.selected = 0;
+        }
+        changed
     }
 
     pub fn move_by(&mut self, step: isize, count: usize) {
@@ -20,27 +37,19 @@ impl Field {
 
 /// The keys the field takes, without knowing which terminal they come from.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum FieldKey<'a> {
+pub enum FieldKey {
     Close,
     Choose,
-    /// Switches between folders and conversations.
-    Toggle,
     Up,
     Down,
     /// Rows, negative upwards.
     Page(isize),
-    Backspace,
-    Clear,
-    Text(&'a str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     Close,
     Choose,
-    Toggle,
-    /// The text changed, so the hits must be worked out again.
-    Changed,
     Moved,
 }
 
@@ -54,24 +63,9 @@ impl Field {
         match key {
             FieldKey::Close => Outcome::Close,
             FieldKey::Choose => Outcome::Choose,
-            FieldKey::Toggle => Outcome::Toggle,
             FieldKey::Up => step(-1),
             FieldKey::Down => step(1),
             FieldKey::Page(rows) => step(rows),
-            FieldKey::Backspace => {
-                self.text.pop();
-                self.selected = 0;
-                Outcome::Changed
-            }
-            FieldKey::Clear => {
-                self.text.clear();
-                self.selected = 0;
-                Outcome::Changed
-            }
-            FieldKey::Text(text) => {
-                self.type_text(text);
-                Outcome::Changed
-            }
         }
     }
 }
@@ -83,14 +77,11 @@ mod tests {
     #[test]
     fn typing_and_deleting_changes_the_text_and_resets_the_choice() {
         let mut field = Field { selected: 3, ..Field::default() };
-        assert_eq!(field.key(FieldKey::Text("a"), 10), Outcome::Changed);
-        assert_eq!((field.text.as_str(), field.selected), ("a", 0));
+        field.type_text("a");
+        assert_eq!((field.text(), field.selected), ("a", 0));
         field.selected = 2;
-        assert_eq!(field.key(FieldKey::Backspace, 10), Outcome::Changed);
-        assert_eq!((field.text.as_str(), field.selected), ("", 0));
-        field.type_text("abc");
-        assert_eq!(field.key(FieldKey::Clear, 10), Outcome::Changed);
-        assert_eq!(field.text, "");
+        assert!(field.edit(&Keystroke::parse("backspace").unwrap()));
+        assert_eq!((field.text(), field.selected), ("", 0));
     }
 
     #[test]

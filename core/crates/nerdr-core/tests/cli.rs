@@ -19,15 +19,21 @@ impl Env {
         Env { s, _core: core }
     }
 
-    fn run(&self, args: &[&str]) -> Output {
-        Command::new(BIN)
+    /// As from a shell outside the core, also when the tests run in one of its terminals.
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(BIN);
+        command
             .args(args)
             .current_dir(&self.s.dir)
             .env("NERDR_CORE_SOCKET", self.s.socket())
             .env("NERDR_CORE_SESSION", &self.s.session)
             .env("XDG_STATE_HOME", self.s.state())
-            .output()
-            .unwrap()
+            .env_remove("NERDR_CORE_TERMINAL");
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
     }
 
     fn ok(&self, args: &[&str]) -> String {
@@ -122,6 +128,26 @@ fn send_with_enter_reaches_the_program_as_one_call() {
     assert_eq!(env.ok(&["send", &id, "hei du", "--enter"]), "");
     let deadline = Instant::now() + Duration::from_secs(5);
     while !env.ok(&["read", &id]).contains("got:hei du") {
+        assert!(Instant::now() < deadline, "no answer");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn send_from_a_terminal_marks_the_text_with_the_sender() {
+    let env = Env::new();
+    let id = env
+        .ok(&["start", "sh", "-c", "read l; echo got:$l"])
+        .trim()
+        .to_string();
+    let sent = env
+        .command(&["send", &id, "push", "--enter"])
+        .env("NERDR_CORE_TERMINAL", "t9")
+        .output()
+        .unwrap();
+    assert!(sent.status.success());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !env.ok(&["read", &id]).contains("got:[nerdr from t9] push") {
         assert!(Instant::now() < deadline, "no answer");
         std::thread::sleep(Duration::from_millis(20));
     }

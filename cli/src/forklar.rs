@@ -95,7 +95,8 @@ Merkene i agentlista:
 
 - `nerdr ny <mappe>` starter en Claude i mappa, som «+ ny sesjon», og brukeren
   ser den i agentlista med en gang. `--navn \"<navn>\" -- \"<prompt>\"` gir den et
-  navn i agentlista og oppgaven som første melding. `nerdr ny --chat` starter
+  navn i agentlista og oppgaven som første melding, og `--modell <modell>` velger
+  modellen. `nerdr ny --chat` starter
   en Claude uten prosjekt, i en egen mappe for chat.
 - `nerdr samtaler` viser tidligere samtaler med id, og `nerdr ny --fortsett <id>`
   fortsetter én i mappa den hørte til.

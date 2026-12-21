@@ -43,6 +43,12 @@ impl AssetSource for Icons {
             "panes-all.svg" => include_bytes!("../icons/panes-all.svg"),
             "panes-one.svg" => include_bytes!("../icons/panes-one.svg"),
             "search.svg" => include_bytes!("../icons/search.svg"),
+            "list.svg" => include_bytes!("../icons/list.svg"),
+            "terminal.svg" => include_bytes!("../icons/terminal.svg"),
+            "window.svg" => include_bytes!("../icons/window.svg"),
+            "diff.svg" => include_bytes!("../icons/diff.svg"),
+            "claude.svg" => include_bytes!("../icons/claude.svg"),
+            "appearance.svg" => include_bytes!("../icons/appearance.svg"),
             "window-minimize.svg" => include_bytes!("../icons/window-minimize.svg"),
             "window-maximize.svg" => include_bytes!("../icons/window-maximize.svg"),
             "window-restore.svg" => include_bytes!("../icons/window-restore.svg"),
@@ -90,7 +96,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.toggle_list(window);
+                view.toggle_list(window, cx);
                 cx.stop_propagation();
                 cx.notify();
             }),
@@ -99,7 +105,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, window, cx| {
             match &view.picker {
-                Some(p) if !p.search.conversations_mode => view.picker = None,
+                Some(_) => view.picker = None,
                 _ => view.open_tab(Tab::New, window, cx),
             }
             cx.stop_propagation();
@@ -114,7 +120,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
             cx.notify();
         }),
     );
-    let help = look.button("help", "help.svg").tooltip(tip(theme, "Hjelp", Command::Help)).on_mouse_down(
+    let help = look.button("help", "help.svg").tooltip(tip(theme, "Tastatursnarveier", Command::Help)).on_mouse_down(
         MouseButton::Left,
         cx.listener(|view, _: &MouseDownEvent, _, cx| {
             view.toggle_help();

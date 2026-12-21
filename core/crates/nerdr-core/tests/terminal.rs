@@ -487,8 +487,8 @@ impl Core {
 #[test]
 fn ctrl_c_kills_the_foreground_program() {
     let mut core = core();
-    let id = core.start(&["sh", "-c", "echo ready; sleep 30"]).id;
-    core.wait_for_text(&id, "ready");
+    // No shell: dash handles SIGINT itself and now and then survives it.
+    let id = core.start(&["sleep", "30"]).id;
     core.input(&id, vec![key(Key::KeyC, &[Mod::Ctrl])]).unwrap();
     let t = core.wait_for_exit(&id);
     let exit = t.exit.unwrap();

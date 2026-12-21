@@ -14,7 +14,6 @@ use nerdr_client::roster::{Change, Roster};
 use nerdr_client::link::{CloseReason, Message};
 use nerdr_client::list::cards;
 use nerdr_client::terminal::mark_seen;
-use nerdr_client::repo::Repo;
 use nerdr_client::time::Timestamp;
 
 use crate::core::Pending;
@@ -29,17 +28,17 @@ impl TerminalView {
                 Message::Reply { id, result } => match (self.core.take(id), result) {
                     (Some(Pending::Start), Ok(v)) => match serde_json::from_value::<Terminal>(v) {
                         Ok(t) => {
-                            let claude_code = &self.claude_code;
-                            self.roster.insert(&t, &|pid| claude_code.registered(pid));
+                            let disk = &self.disk;
+                            self.roster.insert(&t, &|pid| disk.registered(pid));
                             self.rebuild_cards(window, cx);
                             let id = TerminalId::from(t.id);
                             if let Some(from) = self.editor_from.take() {
                                 self.editor = Some((id.clone(), from));
                             }
                             if std::mem::take(&mut self.start_beside) {
-                                self.add_beside(id, window);
+                                self.add_beside(id, window, cx);
                             } else {
-                                self.switch_to(id, window);
+                                self.switch_to(id, window, cx);
                             }
                         }
                         Err(e) => self.error = Some(format!("Uventet svar på terminal.start: {e}")),
@@ -56,8 +55,8 @@ impl TerminalView {
                     (Some(Pending::List | Pending::Subscribe), reply) => {
                         self.listing = false;
                         if let Ok(list) = reply.map_err(|e| e.to_string()).and_then(|v| serde_json::from_value::<ListResult>(v).map_err(|e| e.to_string())) {
-                            let claude_code = &self.claude_code;
-                            self.roster.replace(&list, &|pid| claude_code.registered(pid));
+                            let disk = &self.disk;
+                            self.roster.replace(&list, &|pid| disk.registered(pid));
                             let finished: Vec<TerminalId> = self.roster.terminals().iter().map(|t| t.id.clone()).collect();
                             finished.iter().for_each(|id| self.stop_if_finished(id));
                             self.rebuild_cards(window, cx);
@@ -65,8 +64,8 @@ impl TerminalView {
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
                         } else if self.choosing && !self.restoring {
-                            let new = std::mem::take(&mut self.choosing);
-                            self.pick_first(new, window, cx);
+                            self.choosing = false;
+                            self.pick_first(window, cx);
                         }
                     }
                     (Some(Pending::Scrollback(id)), reply) => {
@@ -100,6 +99,7 @@ impl TerminalView {
         if self.cards_stale {
             self.rebuild_cards(window, cx);
         }
+        self.read_disk(window, cx);
         cx.notify();
     }
 
@@ -112,15 +112,15 @@ impl TerminalView {
         if self.cards_stale && matches!(event, Event::Exited { .. } | Event::Removed(_)) {
             self.rebuild_cards(window, cx);
         }
-        let claude_code = &self.claude_code;
-        let change = self.roster.apply(&event, &|pid| claude_code.registered(pid));
+        let disk = &self.disk;
+        let change = self.roster.apply(&event, &|pid| disk.registered(pid));
         if let Change::Terminal(id) = &change {
             self.stop_if_finished(id);
         }
         let pick = self.pane_event(event, window, cx);
         if pick {
             self.rebuild_cards(window, cx);
-            self.pick_first(false, window, cx);
+            self.pick_first(window, cx);
         } else if change != Change::Nothing {
             // Built once after the batch, since a flood of events would repeat the reads.
             self.cards_stale = true;
@@ -166,7 +166,7 @@ impl TerminalView {
                 cx.notify();
                 if self.panes.is_empty() {
                     match self.next_in_session(&gone.id) {
-                        Some(id) => self.switch_to(id, window),
+                        Some(id) => self.switch_to(id, window, cx),
                         None => return true,
                     }
                 } else {
@@ -182,18 +182,23 @@ impl TerminalView {
     pub(super) fn rebuild_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cards_stale = false;
         for label in nerdr_client::restore::conversation_labels(&self.roster) {
-            self.core.call::<TerminalLabel>(label, None);
+            let read = self.roster.get(&TerminalId::from(label.id.as_str())).is_some_and(|t| self.disk.knows(t.claude_pid()));
+            if read {
+                self.core.call::<TerminalLabel>(label, None);
+            }
         }
         let current = self.current().cloned();
+        let disk = &self.disk;
         self.terminals =
-            cards(self.roster.terminals(), |t| Repo::read(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
+            cards(self.roster.terminals(), |t| disk.repo(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
         let ids: HashSet<&TerminalId> = self.terminals.iter().flat_map(|c| std::iter::once(&c.id).chain(c.tabs.iter().map(|s| &s.id))).collect();
         self.diffs.retain(|id, _| ids.contains(id));
         self.diff_shown.retain(|id| ids.contains(id));
         self.send_queued_comments();
         self.show_asked_diffs(window, cx);
         self.read_replies();
-        self.fit_space(window);
+        self.fit_space(window, cx);
+        self.read_disk(window, cx);
     }
 
     /// The core keeps a terminal that exited until it is stopped, and nerdr started this one.
@@ -203,15 +208,11 @@ impl TerminalView {
         }
     }
 
-    /// To the top card, and a new shell when the core is empty and `new` says to make one.
-    fn pick_first(&mut self, new: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// To the top card. An empty core gets no shell: the empty area offers a new session, and
+    /// the field at the top of the list starts a Claude.
+    fn pick_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.terminals.first() {
-            Some(t) => self.switch_to(t.id.clone(), window),
-            None if new => {
-                let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
-                self.start_shell(cwd, None, window, cx);
-            }
-            // The empty area offers a new session.
+            Some(t) => self.switch_to(t.id.clone(), window, cx),
             None => window.set_window_title("nerdr"),
         }
     }
@@ -229,20 +230,20 @@ impl TerminalView {
 
     /// To `id`, as a click on its row does: only the focus moves when it is shown already,
     /// and otherwise it takes the place of the one with the focus.
-    pub fn switch_to(&mut self, id: TerminalId, window: &mut Window) {
+    pub fn switch_to(&mut self, id: TerminalId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.terminals.iter().find(|c| c.has(id.as_str())) {
             self.pins.enter(&self.terminals, c);
         }
         let space = self.card_of(&id).map_or_else(|| SessionId::from(id.as_str()), |c| c.session.clone());
         if self.space.as_ref() != Some(&space) {
-            self.enter_space(space, window);
+            self.enter_space(space, window, cx);
         }
         match self.pane_of(&id) {
             Some(i) => {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
                 self.focus_pane(i, window);
             }
-            None => self.add_beside(id, window),
+            None => self.add_beside(id, window, cx),
         }
     }
 
@@ -255,7 +256,7 @@ impl TerminalView {
 
     /// Leaves what is on the screen with the session it belongs to, and brings back the places
     /// `space` had its terminals in. One it did not have goes to the right.
-    fn enter_space(&mut self, space: SessionId, window: &mut Window) {
+    fn enter_space(&mut self, space: SessionId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(old) = self.space.take()
             && let Some(focused) = self.current().cloned()
         {
@@ -277,7 +278,7 @@ impl TerminalView {
         }
         let ids: Vec<TerminalId> = panes.iter().map(|(p, _)| p.clone()).collect();
         let focus = if ids.contains(&focus) { focus } else { ids[0].clone() };
-        self.show(ids, &focus, window);
+        self.show(ids, &focus, window, cx);
         for pane in &mut self.panes {
             pane.stacked = panes.iter().any(|(p, stacked)| *p == pane.id && *stacked);
         }
@@ -289,7 +290,7 @@ impl TerminalView {
     }
 
     /// A terminal that has come in the session since goes on the screen to the right.
-    pub(super) fn fit_space(&mut self, window: &mut Window) {
+    pub(super) fn fit_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut space) = self.space.clone() else { return };
         if !self.terminals.iter().any(|c| c.session == space) {
             let Some(session) = self.card_of(&TerminalId::from(space.as_str())).map(|c| c.session.clone()) else { return };
@@ -303,14 +304,14 @@ impl TerminalView {
         let Some(focus) = self.current().cloned() else { return };
         let mut ids: Vec<TerminalId> = self.panes.iter().map(|p| p.id.clone()).collect();
         ids.extend(new);
-        self.show(ids, &focus, window);
+        self.show(ids, &focus, window, cx);
     }
 
-    pub(super) fn add_beside(&mut self, id: TerminalId, window: &mut Window) {
+    pub(super) fn add_beside(&mut self, id: TerminalId, window: &mut Window, cx: &mut Context<Self>) {
         let mut ids: Vec<TerminalId> = self.panes.iter().map(|p| p.id.clone()).collect();
         ids.push(id.clone());
         self.zoomed = false;
-        self.show(ids, &id, window);
+        self.show(ids, &id, window, cx);
     }
 
     /// Takes pane `i` out, and the first under it in its column takes its place at the top.
@@ -363,9 +364,9 @@ impl TerminalView {
     }
 
     /// Keeps the panes that are in `ids` as they are, and attaches the rest.
-    pub(super) fn show(&mut self, ids: Vec<TerminalId>, focus: &TerminalId, window: &mut Window) {
+    pub(super) fn show(&mut self, ids: Vec<TerminalId>, focus: &TerminalId, window: &mut Window, cx: &mut Context<Self>) {
         let ids = distinct(ids);
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         let before = self.current().cloned();
         let mut old = std::mem::take(&mut self.panes);
         let places: Vec<(TerminalId, bool)> = old.iter().map(|p| (p.id.clone(), p.stacked)).collect();

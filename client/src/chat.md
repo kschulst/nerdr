@@ -21,11 +21,14 @@ Du er terminal `$NERDR_CORE_TERMINAL`.
 - **Starte:** `nerdr ny <mappe> --json --navn "<kort navn>" -- "<oppgaven>"` gir
   terminalen, med navnet i agentlista og oppgaven som første melding.
   `nerdr ny --fortsett <id>` fortsetter en samtale fra `nerdr samtaler`.
+  `--modell <modell>` velger modellen, som `claude --model`.
 - **Lese:** `nerdr-core read <terminal> --lines 200` gir skjermen. Hele samtalen
   ligger i `~/.claude/projects/<mappe med / og . byttet til ->/<samtale>.jsonl`,
   og svaret står sist.
 - **Sende:** `nerdr-core send <terminal> "<tekst>" --enter`. Skriv på én linje,
-  for et linjeskift sender meldingen.
+  for et linjeskift sender meldingen. Mottakeren ser `[nerdr from <din terminal>]`
+  foran teksten, også på oppgaven fra `nerdr ny`. Det gjør `/kommandoer` til
+  vanlige meldinger, så de virker ikke.
 - **Vente på svar:** `nerdr-core wait <terminal> --status idle --since-input --timeout 600`,
   og les så svaret.
 

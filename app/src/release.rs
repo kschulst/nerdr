@@ -1,4 +1,4 @@
-//! The latest release on GitHub, for the notice about a new version. It is the only
+//! The releases on GitHub, for the notice about a new version and what is new. It is the only
 //! network call nerdr makes, and only when you have turned it on.
 
 use std::io;
@@ -6,34 +6,75 @@ use std::process::Command;
 
 pub const REPO: &str = "nicolayro/nerdr";
 
+/// The newest release, and the notes of every release since the one installed, newest first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Release {
     pub version: String,
-    pub notes: Vec<String>,
+    pub notes: Vec<Notes>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notes {
+    pub version: String,
+    /// The heading, such as «Nytt», and its points. Points before any heading have none.
+    pub sections: Vec<(String, Vec<String>)>,
+}
+
+/// The notes cover every release after `installed`, so skipping versions skips no news.
+pub fn latest(installed: &str) -> io::Result<Release> {
+    parse(&fetch()?, Some(installed)).ok_or_else(|| io::Error::other("svaret fra GitHub hadde ingen versjon"))
+}
+
+pub fn history() -> io::Result<Vec<Notes>> {
+    parse(&fetch()?, None).map(|r| r.notes).ok_or_else(|| io::Error::other("svaret fra GitHub hadde ingen versjon"))
 }
 
 /// With `curl`, which every Mac has, instead of an HTTP client among the dependencies.
-pub fn latest() -> io::Result<Release> {
+fn fetch() -> io::Result<String> {
     let out = Command::new("curl")
         .args(["-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json"])
-        .arg(format!("https://api.github.com/repos/{REPO}/releases/latest"))
+        .arg(format!("https://api.github.com/repos/{REPO}/releases?per_page=30"))
         .output()?;
     if !out.status.success() {
         return Err(io::Error::other(format!("curl: {}", String::from_utf8_lossy(&out.stderr).trim())));
     }
-    parse(&String::from_utf8_lossy(&out.stdout)).ok_or_else(|| io::Error::other("svaret fra GitHub hadde ingen versjon"))
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn parse(json: &str) -> Option<Release> {
-    let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    let version = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
-    parts(&version)?;
-    Some(Release { version, notes: notes(v["body"].as_str().unwrap_or_default()) })
+fn parse(json: &str, installed: Option<&str>) -> Option<Release> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(json).ok()?;
+    let mut releases: Vec<((u64, u64, u64), &str)> = list
+        .iter()
+        .filter(|r| !r["draft"].as_bool().unwrap_or(false) && !r["prerelease"].as_bool().unwrap_or(false))
+        .filter_map(|r| Some((parts(r["tag_name"].as_str()?.trim_start_matches('v'))?, r["body"].as_str().unwrap_or_default())))
+        .collect();
+    releases.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let (major, minor, patch) = releases.first()?.0;
+    let since = installed.and_then(parts);
+    let notes = releases
+        .iter()
+        .take_while(|(v, _)| since.is_none_or(|s| *v > s))
+        .map(|&((a, b, c), body)| Notes { version: format!("{a}.{b}.{c}"), sections: sections(body) })
+        .filter(|n| !n.sections.is_empty())
+        .collect();
+    Some(Release { version: format!("{major}.{minor}.{patch}"), notes })
 }
 
-/// The bullet points in the notes, without markdown, since the card shows plain text.
-fn notes(text: &str) -> Vec<String> {
-    text.lines().filter_map(|l| l.trim().strip_prefix("- ")).map(|l| l.replace(['`', '*'], "")).collect()
+/// The bullet points under each bold heading, without markdown, since the app shows plain text.
+fn sections(text: &str) -> Vec<(String, Vec<String>)> {
+    let mut sections: Vec<(String, Vec<String>)> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(point) = line.strip_prefix("- ") {
+            if sections.is_empty() {
+                sections.push((String::new(), Vec::new()));
+            }
+            sections.last_mut().unwrap().1.push(point.replace(['`', '*'], ""));
+        } else if line.starts_with("**") {
+            sections.push((line.trim_matches('*').to_string(), Vec::new()));
+        }
+    }
+    sections.retain(|(_, points)| !points.is_empty());
+    sections
 }
 
 fn parts(version: &str) -> Option<(u64, u64, u64)> {
@@ -56,22 +97,71 @@ pub fn install_command() -> String {
 mod tests {
     use super::*;
 
+    fn release(tag: &str, body: &str) -> serde_json::Value {
+        serde_json::json!({ "tag_name": tag, "draft": false, "prerelease": false, "body": body })
+    }
+
+    fn list(releases: &[serde_json::Value]) -> String {
+        serde_json::to_string(releases).unwrap()
+    }
+
+    fn section(title: &str, points: &[&str]) -> (String, Vec<String>) {
+        (title.into(), points.iter().map(|p| p.to_string()).collect())
+    }
+
     #[test]
-    fn the_version_and_points_from_the_release() {
-        let json = r#"{"tag_name":"v0.16.0","body":"**Nytt**\n\n- `Cmd+K` starter en Claude.\n- Varsel om ny versjon.\n\n**Rettet**\n\n- Noe annet."}"#;
+    fn the_sections_of_the_release_without_markdown() {
+        let json = list(&[release("v0.16.0", "**Nytt**\n\n- `Cmd+K` starter en Claude.\n- Varsel om ny versjon.\n\n**Rettet**\n\n- Noe annet.")]);
         assert_eq!(
-            parse(json),
+            parse(&json, Some("0.15.2")),
             Some(Release {
                 version: "0.16.0".into(),
-                notes: vec!["Cmd+K starter en Claude.".into(), "Varsel om ny versjon.".into(), "Noe annet.".into()],
+                notes: vec![Notes {
+                    version: "0.16.0".into(),
+                    sections: vec![section("Nytt", &["Cmd+K starter en Claude.", "Varsel om ny versjon."]), section("Rettet", &["Noe annet."])],
+                }],
             })
         );
     }
 
     #[test]
+    fn the_notes_of_every_release_since_the_installed_one_newest_first() {
+        let json = list(&[
+            release("v0.18.4", "**Nytt**\n\n- B"),
+            release("v0.19.1", "**Endret**\n\n- C\n\n**Rettet**"),
+            release("v0.19.0", "**Nytt**\n\n- A"),
+            release("v0.18.3", "**Nytt**\n\n- Allerede installert"),
+        ]);
+        let found = parse(&json, Some("0.18.3")).unwrap();
+        assert_eq!(found.version, "0.19.1");
+        let versions: Vec<_> = found.notes.iter().map(|n| n.version.as_str()).collect();
+        assert_eq!(versions, ["0.19.1", "0.19.0", "0.18.4"]);
+        assert_eq!(found.notes[0].sections, [section("Endret", &["C"])]);
+    }
+
+    #[test]
+    fn the_history_has_the_installed_release_and_those_before_it() {
+        let json = list(&[release("v0.19.0", "- B"), release("v0.19.1", "- C"), release("v0.18.4", "- A")]);
+        let versions: Vec<_> = parse(&json, None).unwrap().notes.into_iter().map(|n| n.version).collect();
+        assert_eq!(versions, ["0.19.1", "0.19.0", "0.18.4"]);
+    }
+
+    #[test]
+    fn drafts_and_prereleases_are_not_the_latest() {
+        let json = list(&[
+            serde_json::json!({ "tag_name": "v0.20.0", "draft": true, "body": "- Utkast" }),
+            serde_json::json!({ "tag_name": "v0.19.2", "prerelease": true, "body": "- Forhånd" }),
+            release("v0.19.1", "- Ute"),
+        ]);
+        let found = parse(&json, Some("0.19.0")).unwrap();
+        assert_eq!(found.version, "0.19.1");
+        assert_eq!(found.notes, [Notes { version: "0.19.1".into(), sections: vec![section("", &["Ute"])] }]);
+    }
+
+    #[test]
     fn a_tag_that_is_not_a_version_gives_no_release() {
-        assert_eq!(parse(r#"{"tag_name":"nightly","body":""}"#), None);
-        assert_eq!(parse(r#"{"message":"Not Found"}"#), None);
+        assert_eq!(parse(&list(&[release("nightly", "")]), Some("0.15.2")), None);
+        assert_eq!(parse(r#"{"message":"Not Found"}"#, Some("0.15.2")), None);
     }
 
     #[test]
