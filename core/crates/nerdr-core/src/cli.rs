@@ -42,7 +42,12 @@ pub struct Cli {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cmd {
-    Server,
+    /// `take_over` is the file a core before this one wrote before it ran this binary.
+    Server {
+        take_over: Option<String>,
+    },
+    /// Hidden: exits with success when this binary reads handovers of the format.
+    CanTakeOver(u32),
     Version,
     Help,
     Ls,
@@ -105,6 +110,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     let mut status: Option<Vec<State>> = None;
     let mut timeout_ms = None;
     let mut remove: Vec<String> = Vec::new();
+    let mut take_over = None;
     let mut positional: Vec<String> = Vec::new();
     let is_start = name == "start";
     let mut i = 0;
@@ -153,6 +159,13 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
                 timeout_ms = Some((seconds * 1000.0).round() as u64);
             }
             "--control" if name == "view" => control = true,
+            "--take-over" if name == "server" => {
+                i += 1;
+                let Some(file) = rest.get(i) else {
+                    return usage("--take-over needs a file");
+                };
+                take_over = Some(file.clone());
+            }
             "--remove" if name == "label" => {
                 i += 1;
                 let Some(key) = rest.get(i) else {
@@ -187,8 +200,15 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
         "--help" | "-h" => Cmd::Help,
         "server" => {
             no_args(&positional)?;
-            Cmd::Server
+            Cmd::Server { take_over }
         }
+        "can-take-over" => match positional.as_slice() {
+            [format] => match format.parse() {
+                Ok(format) => Cmd::CanTakeOver(format),
+                Err(_) => return usage("can-take-over needs a format number"),
+            },
+            _ => return usage("can-take-over takes one format number"),
+        },
         "ls" => {
             no_args(&positional)?;
             Cmd::Ls
@@ -394,8 +414,15 @@ pub fn run(cli: Cli) -> ExitCode {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        Cmd::Server => {
-            return match crate::server::run() {
+        Cmd::CanTakeOver(format) => {
+            return if *format == crate::handover::FORMAT {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            };
+        }
+        Cmd::Server { take_over } => {
+            return match crate::server::run(take_over.as_deref().map(std::path::Path::new)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => fail(&format!("nerdr-core: {e}")),
             };
@@ -495,7 +522,8 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
 
 fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
     Ok(match cmd {
-        Cmd::Server
+        Cmd::Server { .. }
+        | Cmd::CanTakeOver(_)
         | Cmd::Version
         | Cmd::Help
         | Cmd::View { .. }

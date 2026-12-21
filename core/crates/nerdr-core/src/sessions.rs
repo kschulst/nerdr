@@ -1,6 +1,7 @@
 use crate::terminals::invalid;
 use nerdr_core_protocol::session::Session;
 use nerdr_core_protocol::{ErrorKind, RpcError};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -15,6 +16,20 @@ pub struct Sessions {
     last: u64,
 }
 
+/// The sessions as the next core gets them.
+#[derive(Serialize, Deserialize)]
+pub struct Handed {
+    last: u64,
+    sessions: Vec<HandedSession>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct HandedSession {
+    number: u64,
+    name: String,
+    terminals: Vec<u64>,
+}
+
 /// Decided before the program starts, so a start that fails leaves the sessions as they were.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Place {
@@ -23,6 +38,41 @@ pub enum Place {
 }
 
 impl Sessions {
+    pub fn hand_over(&self) -> Handed {
+        Handed {
+            last: self.last,
+            sessions: self
+                .entries
+                .iter()
+                .map(|(&number, e)| HandedSession {
+                    number,
+                    name: e.name.clone(),
+                    terminals: e.terminals.iter().copied().collect(),
+                })
+                .collect(),
+        }
+    }
+
+    pub fn taken_over(handed: Handed) -> Sessions {
+        Sessions {
+            last: handed.last,
+            entries: handed
+                .sessions
+                .into_iter()
+                .map(|s| {
+                    let terminals = s.terminals.into_iter().collect();
+                    (
+                        s.number,
+                        Entry {
+                            name: s.name,
+                            terminals,
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
     pub fn place(
         &self,
         session: Option<&str>,

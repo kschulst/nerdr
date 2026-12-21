@@ -429,9 +429,9 @@ impl Vt {
 
     pub fn text(&self, lines: Option<u32>) -> String {
         match lines {
-            None => self.format(Some(self.active_selection()), false),
+            None => self.format(Some(self.active_selection()), None),
             Some(n) => {
-                let text = self.format(None, false);
+                let text = self.format(None, None);
                 let all: Vec<&str> = text.lines().collect();
                 all[all.len().saturating_sub(n as usize)..].join("\n")
             }
@@ -462,10 +462,19 @@ impl Vt {
     /// whatever width that terminal has. No extras: the palette and modes are the new
     /// terminal's own.
     pub fn dump(&self) -> Vec<u8> {
-        self.format(None, true).into_bytes()
+        self.format(None, Some(GHOSTTY_FORMATTER_EXTRAS_NONE))
+            .into_bytes()
     }
 
-    fn format(&self, selection: Option<GhosttySelection>, vt: bool) -> String {
+    /// For a new core that goes on with the same program, so the modes it asked for come
+    /// along. The palette is the display's, which a client sets again.
+    pub fn dump_with_state(&self) -> Vec<u8> {
+        let extras = GHOSTTY_FORMATTER_EXTRAS_ALL & !GHOSTTY_FORMATTER_EXTRA_PALETTE;
+        self.format(None, Some(extras)).into_bytes()
+    }
+
+    /// VT with `extras` when set, plain text otherwise.
+    fn format(&self, selection: Option<GhosttySelection>, vt: Option<u32>) -> String {
         let mut formatter: GhosttyFormatter = ptr::null_mut();
         unsafe {
             let r = ghostty_formatter_terminal_new(ptr::null(), &mut formatter, self.term);
@@ -478,9 +487,9 @@ impl Vt {
                 &unwrap as *const bool as *const std::ffi::c_void,
             );
             assert_eq!(r, GHOSTTY_SUCCESS, "formatter unwrap");
-            if vt {
+            if let Some(extras) = vt {
                 let emit: GhosttyFormatterFormat = GHOSTTY_FORMATTER_FORMAT_VT;
-                let extras: GhosttyFormatterExtras = 0;
+                let extras: GhosttyFormatterExtras = extras;
                 for (option, value) in [
                     (GHOSTTY_FORMATTER_OPT_EMIT, &emit as *const u32),
                     (GHOSTTY_FORMATTER_OPT_EXTRAS, &extras as *const u32),

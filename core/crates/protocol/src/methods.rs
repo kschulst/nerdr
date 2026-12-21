@@ -5,7 +5,7 @@ use crate::events::{
 };
 use crate::identity::{CoreInfo, CoreRenameParams};
 use crate::input::InputParams;
-use crate::restore::TakeResult;
+use crate::restore::{TakeResult, UpgradeParams};
 use crate::screen::{ScreenParams, ScrollbackParams, ScrollbackResult};
 use crate::session::{RenameParams, Session, SessionListResult};
 use crate::terminal::{
@@ -94,6 +94,8 @@ methods! {
     CoreGet "core.get": Empty => CoreInfo;
     /// Give the core a name people see. The id stays, since terminals have the socket it names. Replies with the core.
     CoreRename "core.rename": CoreRenameParams => CoreInfo;
+    /// Replace this core with the one at `binary`, in the same process, so every program keeps running with its screen. Replies only with an error, and then this core goes on as before. Otherwise the connection closes, and the new core is behind the same socket.
+    CoreUpgrade "core.upgrade": UpgradeParams => Empty;
 }
 
 /// Messages the core sends without being asked. Like `methods!`, one line each.

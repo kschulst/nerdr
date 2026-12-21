@@ -47,6 +47,8 @@ pub enum Command {
     Watch(bool),
     /// Write history and screen to the file, for the next core.
     Save(std::path::PathBuf),
+    /// Give up the terminal to the next core and end the thread, with the program running.
+    Handover(Sender<Piece>),
     Stop,
     Exited(Exit),
 }
@@ -100,6 +102,15 @@ fn coalesce(events: Vec<Event>) -> Vec<Event> {
     out
 }
 
+/// What a terminal gives the next core.
+pub struct Piece {
+    /// None once the program closed its side.
+    pub master: Option<OwnedFd>,
+    pub screen: Vec<u8>,
+    /// Replies to the program it has not read yet.
+    pub unwritten: Vec<u8>,
+}
+
 /// What the hub holds. Only data crosses it, so it can become a process boundary.
 #[derive(Clone)]
 pub struct Handle {
@@ -124,6 +135,68 @@ pub fn start(
     replay: Option<Vec<u8>>,
     notify: impl FnMut(Event) + Send + 'static,
 ) -> Handle {
+    let thread = Thread {
+        master: Some(spawned.master),
+        pid: spawned.pid,
+        screen: Screen::Replay(replay),
+        unwritten: Vec::new(),
+    };
+    launch(id, thread, cols, rows, display, notify)
+}
+
+/// A terminal a core before this one started, in this process. The program is still a child
+/// of it, unreaped if it exited, so the pid and its group are still the program's.
+pub fn adopt(
+    id: &str,
+    piece: Piece,
+    pid: i32,
+    cols: u16,
+    rows: u16,
+    display: &Display,
+    notify: impl FnMut(Event) + Send + 'static,
+) -> Handle {
+    let thread = Thread {
+        master: piece.master,
+        pid,
+        screen: Screen::Continued(piece.screen),
+        unwritten: piece.unwritten,
+    };
+    launch(id, thread, cols, rows, display, notify)
+}
+
+struct Thread {
+    master: Option<OwnedFd>,
+    pid: i32,
+    screen: Screen,
+    unwritten: Vec<u8>,
+}
+
+/// Bytes and not a `Vt`, which cannot move to the thread.
+enum Screen {
+    /// What the terminal of an ended program showed, above the new program's output.
+    Replay(Option<Vec<u8>>),
+    /// The same program's screen with its modes, from the core before.
+    Continued(Vec<u8>),
+}
+
+impl Screen {
+    fn into_vt(self, cols: u16, rows: u16, display: &Display) -> vt::Vt {
+        let vt = vt::Vt::new(cols, rows, display);
+        match self {
+            Screen::Replay(replay) => replayed(vt, replay),
+            Screen::Continued(bytes) => continued(vt, &bytes),
+        }
+    }
+}
+
+fn launch(
+    id: &str,
+    t: Thread,
+    cols: u16,
+    rows: u16,
+    display: &Display,
+    notify: impl FnMut(Event) + Send + 'static,
+) -> Handle {
     let mut ends = [0; 2];
     assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0, "pipe");
     let (wake_rx, wake_tx) =
@@ -142,17 +215,16 @@ pub fn start(
     };
 
     let for_watcher = handle.clone();
-    pty::watch_exit(spawned.pid, move |exit| {
-        for_watcher.send(Command::Exited(exit))
-    });
-    let group = Group::new(spawned.pid);
+    pty::watch_exit(t.pid, move |exit| for_watcher.send(Command::Exited(exit)));
+    let group = Group::new(t.pid);
     let display = display.clone();
     std::thread::Builder::new()
         .name(format!("terminal-{id}"))
         .spawn(move || {
             thread::run(
-                spawned.master,
-                replayed(vt::Vt::new(cols, rows, &display), replay),
+                t.master,
+                t.screen.into_vt(cols, rows, &display),
+                t.unwritten,
                 (cols, rows, display.cell_px),
                 rx,
                 wake_rx,
@@ -171,6 +243,13 @@ fn replayed(mut vt: vt::Vt, replay: Option<Vec<u8>>) -> vt::Vt {
         vt.feed(b"\x1b[0m\r\n").clear();
         vt.take_events();
     }
+    vt
+}
+
+/// The answers were for questions the program asked the core before.
+fn continued(mut vt: vt::Vt, bytes: &[u8]) -> vt::Vt {
+    vt.feed(bytes).clear();
+    vt.take_events();
     vt
 }
 

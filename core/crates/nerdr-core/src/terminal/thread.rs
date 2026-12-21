@@ -3,7 +3,7 @@ use super::pty::{self, Group};
 use super::stop::{Step, Stopping};
 use super::tick::{Tick, Ticker};
 use super::vt::Vt;
-use super::{Command, Event};
+use super::{Command, Event, Piece};
 use crate::screen::Frame;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
@@ -37,9 +37,11 @@ enum Read {
     Closed,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
-    master: OwnedFd,
+    master: Option<OwnedFd>,
     vt: Vt,
+    unwritten: Vec<u8>,
     (cols, rows, cell_px): (u16, u16, (u32, u32)),
     commands: Receiver<Command>,
     wake: OwnedFd,
@@ -47,9 +49,9 @@ pub fn run(
     mut notify: impl FnMut(Event),
 ) {
     let mut t = Terminal {
-        master: Some(master),
+        master,
         vt,
-        out: Vec::new(),
+        out: unwritten,
         exited: false,
         cols,
         rows,
@@ -95,6 +97,16 @@ pub fn run(
                     reply(result);
                 }
                 Command::Save(path) => crate::restore::write_screen(&path, t.vt.dump()),
+                Command::Handover(to) => {
+                    t.write_out();
+                    let _ = to.send(Piece {
+                        master: t.master.take(),
+                        screen: t.vt.dump_with_state(),
+                        unwritten: std::mem::take(&mut t.out),
+                    });
+                    // No reap and no `Gone`: the program and the terminal go on in the next core.
+                    return;
+                }
                 Command::Exited(exit) => {
                     t.exited = true;
                     t.drain();
