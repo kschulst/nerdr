@@ -35,6 +35,40 @@
         ],
         "type": "object"
       },
+      "Clipboard": {
+        "oneOf": [
+          {
+            "enum": [
+              "standard"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "primary",
+            "description": "The selection clipboard on Linux. Clients without one ignore it.",
+            "type": "string"
+          }
+        ]
+      },
+      "ClipboardEvent": {
+        "properties": {
+          "clipboard": {
+            "$ref": "#/components/schemas/Clipboard"
+          },
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clipboard",
+          "text"
+        ],
+        "type": "object"
+      },
       "Color": {
         "anyOf": [
           {
@@ -2321,6 +2355,13 @@
       "name": "events.bell",
       "params": {
         "$ref": "#/components/schemas/IdParams"
+      }
+    },
+    {
+      "description": "The program asked to put text on the clipboard, with OSC 52. The core keeps no clipboard, so a client that wants the copy writes it to its own.",
+      "name": "events.clipboard",
+      "params": {
+        "$ref": "#/components/schemas/ClipboardEvent"
       }
     },
     {
