@@ -19,7 +19,9 @@ Du er terminal !`printenv NERDR_CORE_TERMINAL`. Claude-ene i kjernen:
 - `nerdr diff [mappe | pr-lenke]` viser diffen i nerdr-app, og kommentarene
   brukeren skriver der, kommer til deg som meldinger.
 
-Resten står i `nerdr --help`.
+Lista har bare Claude-ene i ditt område. `nerdr kjerner` viser områdene, og
+`nerdr --kjerne <navn> liste` Claude-ene i et annet. Start ingenting der uten at
+brukeren har bedt om det. Resten står i `nerdr --help`.
 
 Den andre vet bare det du skriver, så ta med konteksten og be om et sammendrag
 til slutt. Flere i samme repo jobber i hvert sitt worktree. Spør brukeren før

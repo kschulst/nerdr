@@ -1,6 +1,6 @@
 {
   "name": "nerdr",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "description": "Lar en Claude lese, starte og snakke med de andre Claude-ene i nerdr, og vise deg en diff i nerdr-app.",
   "author": {
     "name": "nicolayro"
