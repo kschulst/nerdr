@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, ClipboardItem, Stateful, Context, Div, Keystroke, MouseButton, MouseDownEvent, PathPromptOptions, SharedString, TextSystem, Window, div, prelude::*, svg};
 
+use nerdr_client::list::Layout;
+
 use crate::popup::{self, Look};
 use crate::scale::px;
 use crate::shortcuts::{self, Command};
@@ -37,6 +39,11 @@ impl Saved {
         Saved(HashMap::new())
     }
 
+    /// The defaults with `key=value` lines over them.
+    pub fn with(text: &str) -> Saved {
+        Saved(parse(text))
+    }
+
     pub fn get(&self, key: &str) -> Option<&str> {
         self.0.get(key).map(String::as_str)
     }
@@ -56,9 +63,21 @@ impl Saved {
         }
     }
 
-    /// Waiting, working and idle, unless active and done was chosen.
-    pub fn by_state(&self) -> bool {
-        self.get("groups") != Some("done")
+    /// Waiting, working and idle, unless another was chosen.
+    pub fn layout(&self) -> Layout {
+        match self.get("groups") {
+            Some("done") => Layout::ActiveDone,
+            Some("inbox") => Layout::Inbox,
+            _ => Layout::ByState,
+        }
+    }
+
+    pub fn inbox_below(&self) -> bool {
+        self.get("inbox") == Some("bottom")
+    }
+
+    pub fn animations(&self) -> bool {
+        self.get("animations") != Some("off")
     }
 
     pub fn batches(&self) -> bool {
@@ -96,7 +115,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 14] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "project_roots", "font", "font_size"];
+const KEYS: [&str; 16] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "skipped", "project_roots", "font", "font_size", "animations", "inbox"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
@@ -173,6 +192,8 @@ enum Row {
     Size,
     Glow,
     Groups,
+    Animations,
+    Placement,
     Batches,
     Replies,
     Root(usize),
@@ -184,16 +205,19 @@ impl Row {
         match self {
             Row::Restore | Row::FullscreenHint | Row::Updates | Row::Version => Section::General,
             Row::Theme | Row::Font | Row::Size | Row::Glow => Section::Look,
-            Row::Groups | Row::Batches | Row::Replies => Section::List,
+            Row::Groups | Row::Animations | Row::Placement | Row::Batches | Row::Replies => Section::List,
             Row::Root(_) | Row::AddRoot => Section::ClaudeCode,
         }
     }
 }
 
-/// In the order of the `by_state` index.
-const GROUPS: [(&str, &str); 2] = [
-    ("Aktivitet", "Aktive og ferdige"),
-    ("Tilstand", "Venter, jobber og ledige"),
+const LAYOUTS: [Layout; 3] = [Layout::ActiveDone, Layout::ByState, Layout::Inbox];
+
+/// In the order of `LAYOUTS`. The last is whether it is marked new.
+const GROUPS: [(&str, &str, bool); 3] = [
+    ("Aktivitet", "Aktive og ferdige", false),
+    ("Tilstand", "Venter, jobber og ledige", false),
+    ("Innboks", "Venter, og resten etter siste endring", true),
 ];
 
 const GLOWS: [u8; 3] = [0, crate::terminal::DEFAULT_COLORS, 100];
@@ -203,7 +227,9 @@ const FONTS_SHOWN: usize = 11;
 
 impl TerminalView {
     fn stops(&self) -> Vec<Row> {
-        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::Version, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Batches, Row::Replies];
+        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::Version, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Animations, Row::Placement, Row::Batches, Row::Replies];
+        // They are about the inbox layout only.
+        rows.retain(|r| self.layout == Layout::Inbox || !matches!(r, Row::Animations | Row::Placement));
         rows.extend((0..self.roots_shown().len()).map(Row::Root));
         rows.push(Row::AddRoot);
         rows
@@ -331,10 +357,15 @@ impl TerminalView {
                 self.choose_glow(next);
             }
             Row::Groups => {
-                let next = (self.by_state as i32 + step).clamp(0, GROUPS.len() as i32 - 1) as usize;
-                self.choose_groups(next);
+                let next = (layout_index(self.layout) as i32 + step).clamp(0, GROUPS.len() as i32 - 1) as usize;
+                self.choose_layout(LAYOUTS[next]);
             }
             Row::Replies => self.toggle_replies(),
+            Row::Animations => {
+                self.animations = !self.animations;
+                self.save_settings();
+            }
+            Row::Placement => self.set_inbox_below(!self.inbox_below),
             Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
             Row::Restore => {
@@ -382,12 +413,6 @@ impl TerminalView {
             self.colors_on = self.colors;
         }
         self.save_settings();
-    }
-
-    fn choose_groups(&mut self, i: usize) {
-        if (i == 1) != self.by_state {
-            self.toggle_groups();
-        }
     }
 
     fn open_fonts(&mut self) {
@@ -455,6 +480,11 @@ impl TerminalView {
         .detach();
     }
 
+    fn set_inbox_below(&mut self, below: bool) {
+        self.inbox_below = below;
+        self.save_settings();
+    }
+
     /// Changed from what a deleted file gives.
     fn changed(&self, row: Row) -> bool {
         match row {
@@ -462,7 +492,9 @@ impl TerminalView {
             Row::Font => self.chosen_font.is_some(),
             Row::Size => self.base_size != DEFAULT_FONT_SIZE,
             Row::Glow => self.colors != crate::terminal::DEFAULT_COLORS,
-            Row::Groups => !self.by_state,
+            Row::Groups => self.layout != Layout::ByState,
+            Row::Animations => !self.animations,
+            Row::Placement => self.inbox_below,
             Row::Batches => !self.batches,
             Row::Replies => self.replies_shown,
             Row::Restore => self.restore,
@@ -486,7 +518,7 @@ enum Control {
     Switch(bool),
     Segment(&'static [&'static str], usize),
     /// Under the name instead of to the right, since each option has a line of its own.
-    Choices(&'static [(&'static str, &'static str)], usize),
+    Choices(&'static [(&'static str, &'static str, bool)], usize),
     Stepper(String),
     Menu(SharedString),
     Buttons([&'static str; 2]),
@@ -507,6 +539,8 @@ fn texts(view: &TerminalView, row: Row) -> (SharedString, Option<&'static str>, 
         Row::Size => ("Størrelse".into(), Some("Tastene for større og mindre skrift endrer den også."), None),
         Row::Glow => ("Bakgrunnslys".into(), Some("Lilla og turkis lys bak agentlista."), key(Command::Color)),
         Row::Groups => ("Inndeling".into(), None, None),
+        Row::Animations => ("Animasjoner".into(), Some("Bevegelse på kortene når de bytter plass."), None),
+        Row::Placement => ("Plassering".into(), Some("Hvor innboksen står i agentlista."), None),
         Row::Batches => ("Samle startede agenter".into(), Some("Claude-er som en annen Claude har startet, legges under den."), None),
         Row::Replies => ("Siste svar".into(), Some("Viser det siste Claude svarte, under tittelen."), key(Command::Replies)),
         Row::Root(i) => (view.roots_shown().get(i).cloned().unwrap_or_default().into(), None, None),
@@ -528,7 +562,9 @@ fn control(view: &TerminalView, row: Row) -> Control {
         Row::Font => Control::Menu(view.metrics.regular.family.clone()),
         Row::Size => Control::Stepper(format!("{}", view.base_size)),
         Row::Glow => Control::Segment(&["Av", "Svake", "Sterke"], glow_index(view.colors)),
-        Row::Groups => Control::Choices(&GROUPS, view.by_state as usize),
+        Row::Groups => Control::Choices(&GROUPS, layout_index(view.layout)),
+        Row::Animations => Control::Switch(view.animations),
+        Row::Placement => Control::Segment(&["Øverst", "Nederst"], usize::from(view.inbox_below)),
         Row::Batches => Control::Switch(view.batches),
         Row::Replies => Control::Switch(view.replies_shown),
         Row::Root(_) => Control::Remove,
@@ -542,11 +578,16 @@ fn choose(v: &mut TerminalView, row: Row, i: usize, window: &mut Window, cx: &mu
     match row {
         Row::Theme => v.choose_theme(i, window, cx),
         Row::Glow => v.choose_glow(i),
-        Row::Groups => v.choose_groups(i),
+        Row::Groups => v.choose_layout(LAYOUTS[i]),
+        Row::Placement => v.set_inbox_below(i == 1),
         _ => {}
     }
     cx.stop_propagation();
     cx.notify();
+}
+
+fn layout_index(layout: Layout) -> usize {
+    LAYOUTS.iter().position(|l| *l == layout).unwrap_or(0)
 }
 
 /// A click: the keys start again from nothing, in the section of what was clicked.
@@ -654,8 +695,8 @@ fn render_control(view: &TerminalView, l: &Look, row: Row, selected: bool, cx: &
 
 /// One line per option, indented under the name. Only the chosen one is marked when the row
 /// is, so the whole list does not turn grey.
-fn render_choices(l: &Look, row: Row, options: &'static [(&'static str, &'static str)], on: usize, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Div {
-    let options = options.iter().enumerate().map(|(i, &(name, desc))| {
+fn render_choices(l: &Look, row: Row, options: &'static [(&'static str, &'static str, bool)], on: usize, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Div {
+    let options = options.iter().enumerate().map(|(i, &(name, desc, new))| {
         let chosen = i == on;
         let radio = div()
             .flex()
@@ -681,6 +722,7 @@ fn render_choices(l: &Look, row: Row, options: &'static [(&'static str, &'static
             .when(!marked, |d| d.hover(|d| d.bg(hover)))
             .child(radio)
             .child(div().flex_none().child(name))
+            .when(new, |d| d.child(div().flex_none().px(px(5.0)).rounded(px(4.0)).bg(l.accent.opacity(0.15)).text_color(l.accent).text_size(px(10.5)).child("Ny")))
             .child(div().min_w_0().text_size(px(11.5)).text_color(l.dim).text_ellipsis().child(desc))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| choose(v, row, i, w, cx)))
     });
@@ -879,13 +921,15 @@ fn home_as_tilde(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use nerdr_client::list::Layout;
+
     use super::{Saved, parse, with_unknown};
 
     #[test]
     fn a_new_file_has_the_glow_the_states_and_the_batches() {
         let new = Saved(parse(""));
         assert_eq!(new.colors(), crate::terminal::DEFAULT_COLORS);
-        assert!(new.by_state());
+        assert_eq!(new.layout(), Layout::ByState);
         assert!(new.batches());
     }
 
@@ -893,7 +937,8 @@ mod tests {
     fn what_was_chosen_before_is_kept() {
         let old = Saved(parse("look=flat\ngroups=done\nbatches=off\n"));
         assert_eq!(old.colors(), 0);
-        assert!(!old.by_state());
+        assert_eq!(old.layout(), Layout::ActiveDone);
+        assert_eq!(Saved(parse("groups=inbox\n")).layout(), Layout::Inbox);
         assert!(!old.batches());
         assert_eq!(Saved(parse("colors=70\nlook=color\n")).colors(), 70);
     }

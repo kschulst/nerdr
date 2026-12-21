@@ -13,6 +13,7 @@ pub mod vt;
 
 use crate::screen::Frame;
 use display::Display;
+use nerdr_core_protocol::events::Clipboard;
 use nerdr_core_protocol::input::InputEvent;
 use nerdr_core_protocol::screen::ScrollbackResult;
 use nerdr_core_protocol::terminal::{Exit, Process, Status};
@@ -55,6 +56,7 @@ pub enum Event {
     Exited(Exit),
     Gone,
     Bell,
+    Clipboard(Clipboard, String),
     Title(String),
     Cwd(String),
     Foreground(Process),
@@ -80,6 +82,7 @@ impl Event {
                 | Event::Exited(_)
                 | Event::Gone
                 | Event::Status { .. }
+                | Event::Clipboard(..)
                 | Event::InputUnwritten
         )
     }

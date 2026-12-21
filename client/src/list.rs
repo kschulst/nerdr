@@ -2,10 +2,10 @@
 //! and how the cards are placed in sections and batches. Nothing here draws.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use crate::agent::{Activity, Agent, Badge, Claude, Unseen};
+use crate::agent::{Activity, Agent, Badge, Claude, Unseen, in_background};
 use crate::id::{SessionId, TerminalId};
 use crate::repo::Repo;
 use crate::terminal::{DiffRequest, Terminal};
@@ -19,11 +19,20 @@ pub struct Tab {
     pub program: String,
 }
 
-/// Active ones first and idle ones under, the last changed on top.
+/// The card you leave keeps its place this long, so the list does not move the moment you
+/// land on another.
+pub const LEFT_FOR_MS: u64 = 200;
+
+/// Active ones first and idle ones under, the last changed on top. The rest is what the
+/// inbox layout places by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub activity: Activity,
     pub since: Timestamp,
+    pub badge: Option<Badge>,
+    /// When the card last changed state, as when it went to work, was done or was read.
+    /// Being in it or its status line changing while it works is not a change.
+    pub active: Timestamp,
 }
 
 impl Place {
@@ -51,6 +60,9 @@ pub struct Card {
     pub tabs: Vec<Tab>,
     /// The first line of what the Claude last said, filled in by the view.
     pub said: Option<String>,
+    /// The turn is over, but something the Claude started runs in the background.
+    pub background: bool,
+    active: Timestamp,
     /// The terminal that started it with `nerdr ny`.
     pub parent: Option<TerminalId>,
     /// The card at the top of the ones that started it, or the terminal when that is
@@ -67,7 +79,7 @@ impl Card {
     }
 
     pub fn place(&self) -> Place {
-        Place { activity: self.activity(), since: self.since }
+        Place { activity: self.activity(), since: self.since, badge: self.badge, active: self.active }
     }
 
     /// The place the card is listed at, which for the one you are in is the place it
@@ -88,22 +100,82 @@ impl Card {
 pub struct Pins {
     card: Option<(TerminalId, Place)>,
     batch: Option<(TerminalId, Place)>,
+    left: Option<(TerminalId, Place, Timestamp)>,
+    /// The places of those in the batch you are in, since the inbox layout places a batch
+    /// by its members.
+    members: HashMap<TerminalId, Place>,
+    /// The inbox layout. The others move as they did before it.
+    pub inbox: bool,
+    held: Option<HashMap<TerminalId, Place>>,
+    states: HashMap<TerminalId, (Option<Badge>, Timestamp)>,
 }
 
 impl Pins {
     /// Before being the current one counts as seen. Going between the agent and its tabs,
     /// or between those in a batch, keeps the place it had when you came.
-    pub fn enter(&mut self, cards: &[Card], c: &Card) {
+    pub fn enter(&mut self, cards: &[Card], c: &Card, now: Timestamp) {
+        // Where it is shown, which is the held place while the cards are held, so going in
+        // does not move it.
+        let shown = |c: &Card| self.held.as_ref().and_then(|h| h.get(&c.id)).copied().unwrap_or_else(|| c.listed());
         if self.card.as_ref().is_none_or(|(id, _)| *id != c.id) {
-            self.card = Some((c.id.clone(), c.place()));
+            let place = match &self.left {
+                Some((id, p, _)) if *id == c.id => *p,
+                _ => shown(c),
+            };
+            let left = self.card.replace((c.id.clone(), place));
+            self.left = left.filter(|_| self.inbox).map(|(id, p)| (id, p, now));
         }
         match &c.batch {
             Some(b) if self.batch.as_ref().is_none_or(|(id, _)| id != b) => {
-                self.batch = Some((b.clone(), batch_place(cards, b, Card::place)));
+                let place = batch_place(cards, b, shown);
+                self.members = cards.iter().filter(|m| m.batch.as_ref() == Some(b)).map(|m| (m.id.clone(), shown(m))).collect();
+                self.batch = Some((b.clone(), place));
             }
             Some(_) => {}
-            None => self.batch = None,
+            None => {
+                self.batch = None;
+                self.members.clear();
+            }
         }
+    }
+
+    /// Every card keeps the place it has, while you aim at one. New cards still get theirs.
+    pub fn hold(&mut self, cards: &[Card]) {
+        if self.held.is_none() {
+            self.held = Some(cards.iter().map(|c| (c.id.clone(), c.listed)).collect());
+        }
+    }
+
+    /// A card is active when its badge changes, so reading one that was done counts, and
+    /// going between those you have read does not. The first time a card is seen, its
+    /// status time stands in. Reading the one you are in waits until you leave it, for it
+    /// counts as seen while you pass it, and it is read only if you stayed. Going to work
+    /// counts at once, so one that worked and was done while you were in it is the last to
+    /// change when you leave.
+    fn note_states(&mut self, cards: &mut [Card], current: Option<&str>, now: Timestamp) {
+        self.states.retain(|id, _| cards.iter().any(|c| c.id == *id));
+        for c in cards.iter_mut() {
+            let state = self.states.entry(c.id.clone()).or_insert((c.badge, c.since));
+            let in_it = current.is_some_and(|id| c.has(id));
+            if state.0 != c.badge && (!in_it || c.badge == Some(Badge::Working)) {
+                *state = (c.badge, now);
+            }
+            c.active = state.1;
+        }
+    }
+
+    /// True when the card you left has had its time, so the list has to be placed again.
+    pub fn let_go(&mut self, now: Timestamp) -> bool {
+        let over = self.left.as_ref().is_some_and(|(_, _, at)| now.millis().saturating_sub(at.millis()) >= LEFT_FOR_MS);
+        if over {
+            self.left = None;
+        }
+        over
+    }
+
+    /// True when the cards were held, so the list has to be placed again.
+    pub fn release(&mut self) -> bool {
+        self.held.take().is_some()
     }
 }
 
@@ -112,7 +184,8 @@ fn batch_place(cards: &[Card], id: &TerminalId, place: impl Fn(&Card) -> Place) 
     let members: Vec<Place> = cards.iter().filter(|c| c.batch.as_ref() == Some(id)).map(place).collect();
     let activity = if members.iter().all(|p| p.activity == Activity::Idle) { Activity::Idle } else { Activity::Active };
     let since = members.iter().filter(|p| p.activity == activity).map(|p| p.since).max().unwrap_or_default();
-    Place { activity, since }
+    let active = members.iter().map(|p| p.active).max().unwrap_or_default();
+    Place { activity, since, badge: None, active }
 }
 
 /// The cards for the running terminals, active first and idle under, the last changed
@@ -138,23 +211,29 @@ pub fn cards(
             ..card(t, repo(t).as_ref(), current == Some(t.id.as_str()), unseen, now)
         })
         .collect();
-    place_cards(&mut cards, current, pins);
+    pins.note_states(&mut cards, current, now);
+    place_cards(&mut cards, current, pins, now);
     cards
 }
 
-fn place_cards(cards: &mut [Card], current: Option<&str>, pins: &mut Pins) {
+fn place_cards(cards: &mut [Card], current: Option<&str>, pins: &mut Pins, now: Timestamp) {
     let batches: Vec<Option<TerminalId>> = cards.iter().map(|c| batch_of(cards, c)).collect();
     let tops: HashSet<TerminalId> = batches.iter().flatten().cloned().collect();
     for (c, b) in cards.iter_mut().zip(batches) {
         c.batch = b.or_else(|| tops.contains(&c.id).then(|| c.id.clone()));
     }
     match cards.iter().find(|c| current.is_some_and(|id| c.has(id))) {
-        Some(c) => pins.enter(cards, c),
-        None => pins.batch = None,
+        Some(c) => pins.enter(cards, c, now),
+        None => {
+            pins.batch = None;
+            pins.members.clear();
+        }
     }
-    let place = |c: &Card| match &pins.card {
-        Some((id, p)) if *id == c.id => *p,
-        _ => c.place(),
+    pins.let_go(now);
+    let place = |c: &Card| match (&pins.card, &pins.left) {
+        (Some((id, p)), _) | (_, Some((id, p, _))) if *id == c.id => *p,
+        _ if pins.inbox && pins.members.contains_key(&c.id) => pins.members[&c.id],
+        _ => pins.held.as_ref().and_then(|h| h.get(&c.id)).copied().unwrap_or_else(|| c.place()),
     };
     // Stable, so equal times keep the order above.
     cards.sort_by(|a, b| Place::order(&place(a), &place(b)));
@@ -217,6 +296,7 @@ fn card(t: &Terminal, repo: Option<&Repo>, current: bool, unseen: Unseen, now: T
         b => b,
     });
     let changed = Claude::of(t, None).changed;
+    let since = if changed > Timestamp::default() { changed } else { t.started };
     let status_title = t.status().and_then(|s| s.title.clone()).filter(|s| !s.is_empty());
     let project = text::place(t, repo);
     let mut card = Card {
@@ -228,7 +308,7 @@ fn card(t: &Terminal, repo: Option<&Repo>, current: bool, unseen: Unseen, now: T
             .or(status_title)
             .unwrap_or_else(|| t.tab_name().to_string()),
         badge,
-        since: if changed > Timestamp::default() { changed } else { t.started },
+        since,
         project,
         branch: repo.and_then(|r| r.branch.clone()),
         folder: t.folder.clone(),
@@ -236,9 +316,11 @@ fn card(t: &Terminal, repo: Option<&Repo>, current: bool, unseen: Unseen, now: T
         diff: t.labels.diff.clone(),
         tabs: Vec::new(),
         said: None,
+        background: t.status().is_some_and(in_background),
+        active: since,
         parent: t.labels.parent.clone(),
         batch: None,
-        listed: Place { activity: Activity::Idle, since: Timestamp::default() },
+        listed: Place { activity: Activity::Idle, since: Timestamp::default(), badge: None, active: since },
         batch_place: None,
     };
     card.listed = card.place();
@@ -299,6 +381,8 @@ fn common_start(titles: &[&str]) -> Option<String> {
 pub enum Layout {
     ActiveDone,
     ByState,
+    /// What waits for you on top, then the rest by when it last changed state.
+    Inbox,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -308,6 +392,7 @@ pub enum Section {
     Waiting,
     Working,
     Idle,
+    Recent,
 }
 
 impl Section {
@@ -319,11 +404,13 @@ impl Section {
             Section::Waiting => "waiting",
             Section::Working => "working",
             Section::Idle => "idle",
+            Section::Recent => "recent",
         }
     }
 
     fn of(activity: Activity, badge: Option<Badge>, layout: Layout) -> Section {
         match (layout, activity, badge) {
+            (Layout::Inbox, _, _) => unreachable!("the inbox layout places by the whole place"),
             (Layout::ActiveDone, Activity::Active, _) => Section::Active,
             (Layout::ActiveDone, Activity::Idle, _) => Section::Done,
             (Layout::ByState, Activity::Idle, _) => Section::Idle,
@@ -336,7 +423,27 @@ impl Section {
 /// A question, a failure and an unread answer all wait for you, and until you look you
 /// cannot tell which of them stops the work.
 pub fn section_of(c: &Card, layout: Layout) -> Section {
-    Section::of(c.listed.activity, c.badge, layout)
+    match layout {
+        Layout::Inbox => inbox_section(&c.listed),
+        _ => Section::of(c.listed.activity, c.badge, layout),
+    }
+}
+
+fn inbox_section(p: &Place) -> Section {
+    match p.badge {
+        Some(Badge::Asking | Badge::Failed | Badge::Unread) => Section::Waiting,
+        _ => Section::Recent,
+    }
+}
+
+/// What a section is sorted by in the inbox layout: waiting oldest first as in the others,
+/// and the rest by when they last did something, so one you have just read is the first
+/// under those that wait.
+fn inbox_key(section: Section, places: &[Place]) -> Timestamp {
+    match section {
+        Section::Waiting => places.iter().filter(|p| inbox_section(p) == Section::Waiting).map(|p| p.since).min().unwrap_or_default(),
+        _ => places.iter().map(|p| p.active).max().unwrap_or_default(),
+    }
 }
 
 /// The sections that have cards, with their entries in the order of the list. The lead of
@@ -346,12 +453,15 @@ pub fn arrange(cards: &[Card], layout: Layout) -> Vec<(Section, Vec<Entry<'_>>)>
     let sections: &[Section] = match layout {
         Layout::ByState => &[Section::Waiting, Section::Working, Section::Idle],
         Layout::ActiveDone => &[Section::Active, Section::Done],
+        Layout::Inbox => &[Section::Waiting, Section::Recent],
     };
     let mut placed = HashSet::new();
     let mut all: Vec<(Section, Timestamp, Entry)> = Vec::new();
     for c in cards {
         let Some(id) = c.batch.as_ref() else {
-            all.push((section_of(c, layout), c.listed.since, Entry::Card(c)));
+            let section = section_of(c, layout);
+            let key = if layout == Layout::Inbox { inbox_key(section, &[c.listed]) } else { c.listed.since };
+            all.push((section, key, Entry::Card(c)));
             continue;
         };
         if !placed.insert(id) {
@@ -362,14 +472,18 @@ pub fn arrange(cards: &[Card], layout: Layout) -> Vec<(Section, Vec<Entry<'_>>)>
         members.sort_by(|a, b| a.id.cmp(&b.id));
         let place = c.batch_place.unwrap_or(c.place());
         let waits = lead.into_iter().chain(members.iter().copied()).any(|m| section_of(m, Layout::ByState) == Section::Waiting);
+        let places: Vec<Place> = lead.into_iter().chain(members.iter().copied()).map(Card::listed).collect();
         let section = match (layout, place.activity) {
+            (Layout::Inbox, _) if places.iter().any(|p| inbox_section(p) == Section::Waiting) => Section::Waiting,
+            (Layout::Inbox, _) => Section::Recent,
             (Layout::ByState, Activity::Active) if waits => Section::Waiting,
             (Layout::ByState, Activity::Active) => Section::Working,
             (layout, activity) => Section::of(activity, None, layout),
         };
+        let key = if layout == Layout::Inbox { inbox_key(section, &places) } else { place.since };
         let titles: Vec<&str> = members.iter().map(|c| c.title.as_str()).collect();
         let name = common_start(&titles);
-        all.push((section, place.since, Entry::Batch(Batch { id: id.clone(), lead, name, cards: members })));
+        all.push((section, key, Entry::Batch(Batch { id: id.clone(), lead, name, cards: members })));
     }
     let mut out = Vec::new();
     for &section in sections {
@@ -467,7 +581,7 @@ mod tests {
                 card_at("t3", Some("t1"), Badge::Seen, 10),
                 card_at("t9", None, Badge::Working, 120),
             ];
-            place_cards(&mut cards, current, pins);
+            place_cards(&mut cards, current, pins, ms(0));
             order(&cards, Layout::ActiveDone)
         };
         let mut pins = Pins::default();
@@ -533,17 +647,17 @@ mod tests {
         let find = |cards: &[Card]| cards.iter().find(|c| c.id == "t1").unwrap().clone();
         let mut pins = Pins::default();
         let mut cards = vec![card_at("t1", None, Badge::Unread, 100), other()];
-        place_cards(&mut cards, Some("t1"), &mut pins);
+        place_cards(&mut cards, Some("t1"), &mut pins, ms(0));
         assert_eq!(find(&cards).badge, Some(Badge::Unread));
         // Going in marks it seen, but the place from before stays.
         let mut cards = vec![card_at("t1", None, Badge::Seen, 100), other()];
-        place_cards(&mut cards, Some("t1"), &mut pins);
+        place_cards(&mut cards, Some("t1"), &mut pins, ms(0));
         let t1 = find(&cards);
         assert_eq!(t1.badge, Some(Badge::Unread));
         assert_eq!(section_of(&t1, Layout::ActiveDone), Section::Active);
         // Out of it, it is seen and idle.
         let mut cards = vec![card_at("t1", None, Badge::Seen, 100), other()];
-        place_cards(&mut cards, None, &mut Pins::default());
+        place_cards(&mut cards, None, &mut Pins::default(), ms(0));
         let t1 = find(&cards);
         assert_eq!(t1.badge, Some(Badge::Seen));
         assert_eq!(section_of(&t1, Layout::ActiveDone), Section::Done);
@@ -560,7 +674,7 @@ mod tests {
             card_at("t6", None, Badge::Seen, 100),
             card_at("t7", None, Badge::Seen, 600),
         ];
-        place_cards(&mut cards, None, &mut Pins::default());
+        place_cards(&mut cards, None, &mut Pins::default(), ms(0));
         let sections: Vec<(Section, Vec<&str>)> = arrange(&cards, Layout::ByState)
             .into_iter()
             .map(|(s, entries)| (s, entries.iter().map(|e| if let Entry::Card(c) = e { c.id.as_str() } else { "" }).collect()))
@@ -573,6 +687,164 @@ mod tests {
                 (Section::Idle, vec!["t7", "t6"]),
             ]
         );
+    }
+
+    fn inbox_card(id: &str, badge: Badge, since: u64, active: u64) -> Card {
+        let mut c = Card { active: ms(active), ..card_at(id, None, badge, since) };
+        c.listed = c.place();
+        c
+    }
+
+    fn inbox_order(cards: &[Card]) -> Vec<String> {
+        order(cards, Layout::Inbox)
+    }
+
+    #[test]
+    fn the_work_layout_puts_what_waits_on_top_and_the_rest_by_when_they_did_something() {
+        let mut cards = vec![
+            inbox_card("t1", Badge::Unread, 300, 0),
+            inbox_card("t2", Badge::Asking, 100, 0),
+            inbox_card("t3", Badge::Working, 900, 50),
+            inbox_card("t4", Badge::Seen, 100, 400),
+            inbox_card("t5", Badge::Seen, 100, 10),
+            inbox_card("t6", Badge::Working, 950, 20),
+        ];
+        place_cards(&mut cards, None, &mut Pins::default(), ms(0));
+        // However long ago, one you have read stays in the list, under those that did something since.
+        assert_eq!(inbox_order(&cards), ["waiting:t2", "waiting:t1", "recent:t4", "recent:t3", "recent:t6", "recent:t5"]);
+    }
+
+    #[test]
+    fn the_card_you_leave_is_first_under_those_that_wait() {
+        let list = |current: Option<&str>, t1: Card, pins: &mut Pins| {
+            let mut cards = vec![t1, inbox_card("t2", Badge::Asking, 100, 0), inbox_card("t3", Badge::Working, 900, 300)];
+            place_cards(&mut cards, current, pins, ms(0));
+            inbox_order(&cards)
+        };
+        let mut pins = Pins::default();
+        // Done while you are in it, it keeps its place.
+        assert_eq!(list(Some("t1"), inbox_card("t1", Badge::Working, 200, 200), &mut pins), ["waiting:t2", "recent:t3", "recent:t1"]);
+        assert_eq!(list(Some("t1"), inbox_card("t1", Badge::Seen, 500, 200), &mut pins), ["waiting:t2", "recent:t3", "recent:t1"]);
+        // Left, it was the last to change.
+        assert_eq!(list(None, inbox_card("t1", Badge::Seen, 500, 600), &mut Pins::default()), ["waiting:t2", "recent:t1", "recent:t3"]);
+    }
+
+    #[test]
+    fn the_card_you_leave_keeps_its_place_for_a_moment() {
+        let list = |t1: Badge, current: &str, pins: &mut Pins, now: u64| {
+            let mut cards = vec![inbox_card("t1", t1, 100, 100), inbox_card("t2", Badge::Unread, 200, 200)];
+            place_cards(&mut cards, Some(current), pins, ms(now));
+            inbox_order(&cards)
+        };
+        let mut pins = Pins { inbox: true, ..Pins::default() };
+        assert_eq!(list(Badge::Unread, "t1", &mut pins, 1000), ["waiting:t1", "waiting:t2"]);
+        assert_eq!(list(Badge::Seen, "t2", &mut pins, 2000), ["waiting:t1", "waiting:t2"]);
+        assert!(!pins.let_go(ms(2000 + LEFT_FOR_MS - 1)));
+        assert!(pins.let_go(ms(2000 + LEFT_FOR_MS)));
+        assert_eq!(list(Badge::Seen, "t2", &mut pins, 2000 + LEFT_FOR_MS), ["waiting:t2", "recent:t1"]);
+    }
+
+    #[test]
+    fn a_card_is_active_when_its_badge_changes_and_not_when_you_go_in() {
+        let t = |badge, since| inbox_card("t1", badge, since, 0);
+        let mut pins = Pins::default();
+        let active = |cards: &mut Vec<Card>, pins: &mut Pins, now| {
+            pins.note_states(cards, None, ms(now));
+            cards[0].active
+        };
+        assert_eq!(active(&mut vec![t(Badge::Working, 100)], &mut pins, 150), ms(100), "the first time, the status time");
+        assert_eq!(active(&mut vec![t(Badge::Working, 140)], &mut pins, 200), ms(100), "a new status line while it works");
+        assert_eq!(active(&mut vec![t(Badge::Unread, 300)], &mut pins, 310), ms(310));
+        assert_eq!(active(&mut vec![t(Badge::Seen, 300)], &mut pins, 400), ms(400), "read");
+        assert_eq!(active(&mut vec![t(Badge::Seen, 300)], &mut pins, 500), ms(400), "in it again");
+        // Passed on the way to another: seen while you are on it, unread again after.
+        let mut passed = Pins::default();
+        passed.note_states(&mut [t(Badge::Unread, 300)], None, ms(310));
+        let mut on_it = vec![t(Badge::Seen, 300)];
+        passed.note_states(&mut on_it, Some("t1"), ms(320));
+        assert_eq!(on_it[0].active, ms(300));
+        let mut after = vec![t(Badge::Unread, 300)];
+        passed.note_states(&mut after, None, ms(330));
+        assert_eq!(after[0].active, ms(300));
+    }
+
+    #[test]
+    fn a_card_that_works_while_you_are_in_it_is_active_when_you_leave() {
+        let t = |badge| inbox_card("t1", badge, 100, 0);
+        let mut pins = Pins::default();
+        pins.note_states(&mut [t(Badge::Seen)], None, ms(100));
+        pins.note_states(&mut [t(Badge::Working)], Some("t1"), ms(200));
+        pins.note_states(&mut [t(Badge::Seen)], Some("t1"), ms(300));
+        let mut left = [t(Badge::Seen)];
+        pins.note_states(&mut left, None, ms(400));
+        assert_eq!(left[0].active, ms(400));
+    }
+
+    #[test]
+    fn the_card_you_go_to_while_they_are_held_keeps_the_place_it_is_shown_at() {
+        let mut pins = Pins::default();
+        let mut cards = vec![inbox_card("t1", Badge::Working, 100, 200), inbox_card("t2", Badge::Working, 100, 100)];
+        place_cards(&mut cards, None, &mut pins, ms(0));
+        pins.hold(&cards);
+        // t2 has since been read, which would put it on top.
+        let mut changed = vec![inbox_card("t1", Badge::Working, 100, 200), inbox_card("t2", Badge::Seen, 100, 900)];
+        place_cards(&mut changed, None, &mut pins, ms(0));
+        pins.enter(&changed, &changed[1].clone(), ms(0));
+        place_cards(&mut changed, Some("t2"), &mut pins, ms(0));
+        assert_eq!(inbox_order(&changed), ["recent:t1", "recent:t2"]);
+    }
+
+    #[test]
+    fn held_cards_keep_their_places_until_they_are_released() {
+        let mut pins = Pins::default();
+        let mut cards = vec![inbox_card("t1", Badge::Working, 100, 100), inbox_card("t2", Badge::Working, 100, 50)];
+        place_cards(&mut cards, None, &mut pins, ms(0));
+        assert_eq!(inbox_order(&cards), ["recent:t1", "recent:t2"]);
+        pins.hold(&cards);
+        let mut changed = vec![inbox_card("t1", Badge::Working, 100, 100), inbox_card("t2", Badge::Unread, 700, 50)];
+        place_cards(&mut changed, None, &mut pins, ms(0));
+        assert_eq!(inbox_order(&changed), ["recent:t1", "recent:t2"]);
+        assert_eq!(changed[1].badge, Some(Badge::Unread), "the dot shows the change while the place waits");
+        assert!(pins.release());
+        place_cards(&mut changed, None, &mut pins, ms(0));
+        assert_eq!(inbox_order(&changed), ["waiting:t2", "recent:t1"]);
+        assert!(!pins.release());
+    }
+
+    #[test]
+    fn a_batch_in_the_inbox_layout_waits_when_one_of_it_does() {
+        let child = |id: &str, badge| {
+            let mut c = card_at(id, Some("t1"), badge, 100);
+            c.listed = c.place();
+            c
+        };
+        let mut cards = vec![inbox_card("t1", Badge::Seen, 100, 100), child("t2", Badge::Unread), child("t3", Badge::Seen)];
+        place_cards(&mut cards, None, &mut Pins::default(), ms(0));
+        assert_eq!(inbox_order(&cards)[0], "waiting:[t1]");
+        let mut read = vec![inbox_card("t1", Badge::Seen, 100, 100), child("t2", Badge::Seen), child("t3", Badge::Seen)];
+        place_cards(&mut read, None, &mut Pins::default(), ms(0));
+        assert_eq!(inbox_order(&read)[0], "recent:[t1]");
+    }
+
+    #[test]
+    fn the_batch_you_are_in_keeps_its_place_in_the_inbox_layout() {
+        let child = |id: &str, badge| {
+            let mut c = card_at(id, Some("t1"), badge, 100);
+            c.listed = c.place();
+            c
+        };
+        let batch = |t3| vec![inbox_card("t9", Badge::Seen, 100, 900), inbox_card("t1", Badge::Seen, 100, 100), child("t2", Badge::Working), child("t3", t3)];
+        let mut pins = Pins { inbox: true, ..Pins::default() };
+        let mut cards = batch(Badge::Working);
+        place_cards(&mut cards, Some("t2"), &mut pins, ms(0));
+        let before = inbox_order(&cards);
+        // Another in the batch is done, which would put the batch in what waits.
+        let mut cards = batch(Badge::Unread);
+        place_cards(&mut cards, Some("t2"), &mut pins, ms(0));
+        assert_eq!(inbox_order(&cards), before);
+        let mut cards = batch(Badge::Unread);
+        place_cards(&mut cards, None, &mut pins, ms(0));
+        assert_eq!(inbox_order(&cards)[0], "waiting:[t1]", "out of it, it goes where it is");
     }
 
     fn fixture_list(current: Option<&str>, layout: Layout) -> String {

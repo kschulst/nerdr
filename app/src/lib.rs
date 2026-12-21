@@ -4,6 +4,7 @@ mod diff;
 mod element;
 mod field;
 mod frame;
+mod glide;
 mod glow;
 mod glyphs;
 mod grid;

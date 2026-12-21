@@ -210,12 +210,17 @@ impl Vt {
                 m.col, m.row, self.cols, self.rows
             )));
         }
+        // The cell size the pty reports, so pixel reports (1016) agree with it.
+        let (cell_w, cell_h) = (
+            self.effects.size.cell_width.max(1),
+            self.effects.size.cell_height.max(1),
+        );
         let size = GhosttyMouseEncoderSize {
             size: std::mem::size_of::<GhosttyMouseEncoderSize>(),
-            screen_width: self.cols as u32,
-            screen_height: self.rows as u32,
-            cell_width: 1,
-            cell_height: 1,
+            screen_width: self.cols as u32 * cell_w,
+            screen_height: self.rows as u32 * cell_h,
+            cell_width: cell_w,
+            cell_height: cell_h,
             ..Default::default()
         };
         let counted = m.button.is_some_and(|b| !keys::is_wheel(b));
@@ -252,8 +257,8 @@ impl Vt {
             ghostty_mouse_event_set_position(
                 ev,
                 GhosttyMousePosition {
-                    x: m.col as f32,
-                    y: m.row as f32,
+                    x: (m.col as u32 * cell_w + cell_w / 2) as f32,
+                    y: (m.row as u32 * cell_h + cell_h / 2) as f32,
                 },
             );
             let enc = e.mouse;
@@ -470,6 +475,36 @@ mod tests {
         assert_eq!(
             sent(&mut vt, &events).unwrap(),
             b"\x1b[<0;1;1M\x1b[<32;2;1M"
+        );
+    }
+
+    #[test]
+    fn a_click_after_hovering_is_press_and_release_where_the_mouse_is() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        vt.feed(b"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h");
+        let events = [
+            mouse(MouseAction::Motion, None, 4, 2),
+            mouse(MouseAction::Press, Some(MouseButton::Left), 4, 2),
+            mouse(MouseAction::Release, Some(MouseButton::Left), 4, 2),
+        ];
+        assert_eq!(
+            String::from_utf8_lossy(&sent(&mut vt, &events).unwrap()),
+            "\x1b[<35;5;3M\x1b[<0;5;3M\x1b[<0;5;3m"
+        );
+    }
+
+    #[test]
+    fn in_pixels_the_mouse_is_in_the_middle_of_its_cell() {
+        let display = Display {
+            cell_px: (8, 16),
+            ..Display::default()
+        };
+        let mut vt = Vt::new(80, 24, &display);
+        vt.feed(b"\x1b[?1000h\x1b[?1006h\x1b[?1016h");
+        let press = [mouse(MouseAction::Press, Some(MouseButton::Left), 4, 2)];
+        assert_eq!(
+            String::from_utf8_lossy(&sent(&mut vt, &press).unwrap()),
+            "\x1b[<0;36;40M"
         );
     }
 

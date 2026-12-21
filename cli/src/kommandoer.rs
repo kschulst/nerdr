@@ -97,6 +97,7 @@ fn tittel(seksjon: Section) -> &'static str {
         Section::Waiting => "VENTER",
         Section::Working => "JOBBER",
         Section::Idle => "LEDIGE",
+        Section::Recent => "NYLIG",
     }
 }
 

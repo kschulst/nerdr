@@ -68,7 +68,9 @@ pub fn oppgrader(ja: bool, fra: Option<&str>) -> io::Result<()> {
         let uten_navn = [String::new(), t.session.to_string(), t.id.to_string()].contains(&t.session_name);
         let navn = if uten_navn { launch::claude(&mappe, Launch::default()).session_name.unwrap_or_default() } else { t.session_name.clone() };
         let tilstand = Claude::of(t, registrert).state;
-        flytt.push(Flytt { samtale, mappe, navn, opptatt: matches!(tilstand, Some(ClaudeState::Working | ClaudeState::Asking)) });
+        // Det som kjører i bakgrunnen, stoppes også når Claude-en startes på nytt.
+        let opptatt = matches!(tilstand, Some(ClaudeState::Working | ClaudeState::Asking)) || t.status().is_some_and(nerdr_client::agent::in_background);
+        flytt.push(Flytt { samtale, mappe, navn, opptatt });
     }
     let stoppes: Vec<String> = levende
         .iter()

@@ -24,12 +24,19 @@ impl ClaudeState {
     pub fn of(status: &Status) -> Option<ClaudeState> {
         match status.state {
             State::Blocked => Some(ClaudeState::Asking),
+            State::Working if in_background(status) => Some(ClaudeState::Ready),
             State::Working => Some(ClaudeState::Working),
             State::Idle | State::Done => Some(ClaudeState::Ready),
             State::Error => Some(ClaudeState::Failed),
             State::Other => None,
         }
     }
+}
+
+/// The turn is over and only what Claude started in the background runs, so it waits for
+/// you. Claude Code still reports it as working, with «2 shells, 1 monitor still running».
+pub fn in_background(status: &Status) -> bool {
+    status.state == State::Working && status.message.as_deref().is_some_and(|m| m.ends_with(" still running"))
 }
 
 /// What Claude Code's registry knows about a Claude that the core does not.
@@ -189,6 +196,18 @@ impl Badge {
         }
     }
 
+    /// How much it asks of you, for a card that stands for others too. A question and a
+    /// failure both stop the Claude until you come.
+    pub fn urgency(self) -> u8 {
+        match self {
+            Badge::Asking | Badge::Failed => 4,
+            Badge::Unread => 3,
+            Badge::Working => 2,
+            Badge::Starting => 1,
+            Badge::Seen => 0,
+        }
+    }
+
     pub fn activity(self) -> Activity {
         if self == Badge::Seen { Activity::Idle } else { Activity::Active }
     }
@@ -243,6 +262,18 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_only_waits_on_the_background_is_ready() {
+        let with = |state, message: &str| Status { message: Some(message.into()), ..status(state, 0) };
+        let waits = with(State::Working, "2 shells, 1 monitor still running");
+        assert!(in_background(&waits));
+        assert_eq!(ClaudeState::of(&waits), Some(ClaudeState::Ready));
+        let works = with(State::Working, "Running cargo test");
+        assert!(!in_background(&works));
+        assert_eq!(ClaudeState::of(&works), Some(ClaudeState::Working));
+        assert!(!in_background(&with(State::Done, "1 shell still running")));
+    }
+
+    #[test]
     fn done_after_you_were_inside_waits_for_you() {
         let u = Unseen::AsSeen;
         assert_eq!(claude(Some(ClaudeState::Ready), 20).badge(seen(10), u), Badge::Unread);
@@ -261,6 +292,14 @@ mod tests {
         assert_eq!(ready.badge(None, Unseen::AsUnread), Badge::Unread);
         let unknown_time = claude(Some(ClaudeState::Ready), 0);
         assert_eq!(unknown_time.badge(None, Unseen::AsUnread), Badge::Seen);
+    }
+
+    #[test]
+    fn what_stops_the_claude_asks_most_of_you() {
+        let mut badges = [Badge::Seen, Badge::Working, Badge::Unread, Badge::Starting, Badge::Asking];
+        badges.sort_by_key(|b| std::cmp::Reverse(b.urgency()));
+        assert_eq!(badges, [Badge::Asking, Badge::Unread, Badge::Working, Badge::Starting, Badge::Seen]);
+        assert_eq!(Badge::Failed.urgency(), Badge::Asking.urgency());
     }
 
     #[test]

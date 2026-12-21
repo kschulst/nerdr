@@ -113,15 +113,15 @@ impl TerminalView {
         let m = &k.modifiers;
         match k.key.as_str() {
             _ if !shortcuts::only_list(m) => {
-                self.leave_list();
+                self.leave_list(window, cx);
                 return false;
             }
             "up" | "k" => self.step_list(true, window, cx),
             "down" | "j" => self.step_list(false, window, cx),
-            "right" | "l" => self.leave_list(),
+            "right" | "l" => self.leave_list(window, cx),
             "left" | "h" => {}
             _ => {
-                self.leave_list();
+                self.leave_list(window, cx);
                 return false;
             }
         }
@@ -143,7 +143,7 @@ impl TerminalView {
     /// there it is what is selected in nerdr.
     pub(super) fn middle_click(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
-        self.leave_list();
+        self.leave_list(window, cx);
         self.focus_pane(i, window);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let text = cx.read_from_primary().and_then(|c| c.text());
@@ -163,7 +163,7 @@ impl TerminalView {
             return;
         }
         self.focus.focus(window, cx);
-        self.leave_list();
+        self.leave_list(window, cx);
         self.focus_pane(i, window);
         self.follow();
         // A file name can hold a line break, and the core should refuse it rather than send Enter.
@@ -172,7 +172,7 @@ impl TerminalView {
 
     pub(super) fn right_click(&mut self, i: usize, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
-        self.leave_list();
+        self.leave_list(window, cx);
         self.focus_pane(i, window);
         let selected = self.panes.get(i).is_some_and(|p| p.selected_text().is_some());
         let link = self.link_at(at).map(|(_, l)| l.url);

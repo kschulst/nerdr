@@ -2,14 +2,14 @@
 
 use std::collections::HashSet;
 
-use gpui::{Context, Window};
+use gpui::{ClipboardItem, Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
 use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
 use nerdr_core_protocol::screen::ScrollbackResult;
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, Role, Terminal};
 use nerdr_client::agent::Unseen;
 use nerdr_client::id::{SessionId, TerminalId};
-use nerdr_client::event::Event;
+use nerdr_client::event::{Clipboard, Event};
 use nerdr_client::roster::{Change, Roster};
 use nerdr_client::link::{CloseReason, Message};
 use nerdr_client::list::cards;
@@ -104,6 +104,10 @@ impl TerminalView {
     }
 
     pub(super) fn notification(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        if let Event::Clipboard { id, clipboard, text } = event {
+            self.program_copied(&id, clipboard, text, cx);
+            return;
+        }
         if needs_list(&self.roster, &event) {
             self.refresh_list();
         }
@@ -124,6 +128,21 @@ impl TerminalView {
         } else if change != Change::Nothing {
             // Built once after the batch, since a flood of events would repeat the reads.
             self.cards_stale = true;
+        }
+    }
+
+    /// Only from a terminal on screen, so one in the background cannot swap out what the user
+    /// copied.
+    fn program_copied(&mut self, id: &TerminalId, clipboard: Clipboard, text: String, cx: &mut Context<Self>) {
+        if self.pane_of(id).is_none() {
+            return;
+        }
+        match clipboard {
+            Clipboard::Standard => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            Clipboard::Primary => cx.write_to_primary(ClipboardItem::new_string(text)),
+            #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+            Clipboard::Primary => {}
         }
     }
 
@@ -188,6 +207,12 @@ impl TerminalView {
             }
         }
         let current = self.current().cloned();
+        self.pins.inbox = self.layout == nerdr_client::list::Layout::Inbox;
+        if self.holds_cards() {
+            self.pins.hold(&self.terminals);
+        } else {
+            self.pins.release();
+        }
         let disk = &self.disk;
         self.terminals =
             cards(self.roster.terminals(), |t| disk.repo(&t.folder), current.as_ref().map(TerminalId::as_str), self.batches, Unseen::AsUnread, &mut self.pins, Timestamp::now());
@@ -232,7 +257,7 @@ impl TerminalView {
     /// and otherwise it takes the place of the one with the focus.
     pub fn switch_to(&mut self, id: TerminalId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.terminals.iter().find(|c| c.has(id.as_str())) {
-            self.pins.enter(&self.terminals, c);
+            self.pins.enter(&self.terminals, c, nerdr_client::time::Timestamp::now());
         }
         let space = self.card_of(&id).map_or_else(|| SessionId::from(id.as_str()), |c| c.session.clone());
         if self.space.as_ref() != Some(&space) {
@@ -482,7 +507,7 @@ pub(super) fn needs_list(roster: &Roster, event: &Event) -> bool {
         | Event::Status { id, .. }
         | Event::Labels { id, .. }
         | Event::Size { id, .. } => roster.get(id).is_none(),
-        Event::Started(_) | Event::Removed(_) | Event::Session { .. } | Event::SessionRemoved(_) | Event::Screen(_) | Event::Bell(_) => false,
+        Event::Started(_) | Event::Removed(_) | Event::Session { .. } | Event::SessionRemoved(_) | Event::Screen(_) | Event::Bell(_) | Event::Clipboard { .. } => false,
     }
 }
 

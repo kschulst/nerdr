@@ -10,9 +10,10 @@ use crate::shortcuts::{self, Command};
 use nerdr_client::agent::{Activity, Badge};
 use nerdr_client::id::TerminalId;
 use nerdr_client::time::Timestamp;
-use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
+use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange, section_of};
 
 use crate::terminal::TerminalView;
+use crate::glide::glide;
 use crate::theme::{UI_FONT, hsla};
 
 
@@ -67,6 +68,7 @@ struct Look {
     failed: Hsla,
     done: Hsla,
     busy: Hsla,
+    shells: Hsla,
     ring: bool,
 }
 
@@ -90,6 +92,7 @@ impl Look {
             failed: hsla(theme.ansi[1]),
             done: hsla(theme.ansi[4]),
             busy: hsla(theme.ansi[2]),
+            shells: hsla(theme.ansi[6]),
             ring: view.in_list,
         }
     }
@@ -160,15 +163,31 @@ fn status_dot(c: &Card, l: &Look) -> AnyElement {
     let shade = l.theme.shade(0.6);
     let ring = halo(shade, 1.5, shade.a);
     let base = div().relative().flex_none().size(px(DOT));
-    match (c.badge, l.accent(c.badge)) {
+    let base = match (c.badge, l.accent(c.badge)) {
         (Some(Badge::Working), Some(color)) => {
             let t = breath_phase(l.now, l.scale);
-            base.child(halo(color, 3.0 + GROWTH * t, 0.32 - 0.25 * t)).child(ring).child(dot(color)).into_any_element()
+            base.child(halo(color, 3.0 + GROWTH * t, 0.32 - 0.25 * t)).child(ring).child(dot(color))
         }
-        (Some(Badge::Starting), Some(color)) => base.child(dot(color)).into_any_element(),
-        (_, Some(color)) => base.child(halo(color, 2.5, 0.22)).child(ring).child(dot(color)).into_any_element(),
-        (_, None) => base.child(dot(gpui::transparent_black()).border(px(1.5)).border_color(l.quiet)).into_any_element(),
-    }
+        (Some(Badge::Starting), Some(color)) => base.child(dot(color)),
+        (_, Some(color)) => base.child(halo(color, 2.5, 0.22)).child(ring).child(dot(color)),
+        (_, None) => base.child(dot(gpui::transparent_black()).border(px(1.5)).border_color(l.quiet)),
+    };
+    base.when(c.background, |d| d.child(shells_mark(l))).into_any_element()
+}
+
+/// On the dot, since it is about the state: the Claude waits for you, but what it started
+/// runs on. It does not breathe, so a card that only waits on a server draws nothing.
+fn shells_mark(l: &Look) -> Div {
+    const MARK: f32 = 6.0;
+    div()
+        .absolute()
+        .right(px(-MARK / 2.0 - 0.5))
+        .bottom(px(-MARK / 2.0 - 0.5))
+        .size(px(MARK))
+        .rounded_full()
+        .bg(l.shells)
+        .border(px(1.0))
+        .border_color(l.theme.shade(0.8))
 }
 
 fn line(text: impl Into<SharedString>) -> Div {
@@ -198,17 +217,29 @@ fn title_of(section: Section) -> &'static str {
         Section::Waiting => "Venter",
         Section::Working => "Jobber",
         Section::Idle => "Ledige",
+        Section::Recent => "Nylig",
     }
 }
 
-/// The sections that have cards, with their entries in the order of the list.
+/// The sections that have cards, with their entries in the order of the list. The keys go
+/// through them in this order too, so it is the order on the screen.
 fn sections(view: &TerminalView) -> Vec<(Section, Vec<Entry<'_>>)> {
-    arrange(&view.terminals, if view.by_state { Layout::ByState } else { Layout::ActiveDone })
+    let mut sections = arrange(&view.terminals, view.layout);
+    if view.layout == Layout::Inbox && view.inbox_below {
+        sections.sort_by_key(|(s, _)| *s == Section::Waiting);
+    }
+    sections
 }
 
 /// The one you are in stays when its section is folded, so folding does not hide where you are.
-fn shown(view: &TerminalView, key: &str, e: &Entry) -> bool {
-    !view.folded.contains(key) || view.current().is_some_and(|id| e.has(id.as_str()))
+fn shown(view: &TerminalView, section: Section, e: &Entry) -> bool {
+    !folded(view, section) || view.current().is_some_and(|id| e.has(id.as_str()))
+}
+
+/// The inbox layout has no headings to open a section with, so what was folded in another
+/// layout must not hide anything there.
+fn folded(view: &TerminalView, section: Section) -> bool {
+    view.layout != Layout::Inbox && view.folded.contains(section.key())
 }
 
 /// A batch opens while you are in it, as the shells of a card do, or when you have opened it.
@@ -221,7 +252,7 @@ pub fn open(view: &TerminalView, b: &Batch) -> bool {
 pub fn listed(view: &TerminalView) -> Vec<&Card> {
     let mut out = Vec::new();
     for (section, entries) in sections(view) {
-        for e in entries.iter().filter(|e| shown(view, section.key(), e)) {
+        for e in entries.iter().filter(|e| shown(view, section, e)) {
             match e {
                 Entry::Card(c) => out.push(*c),
                 Entry::Batch(b) => {
@@ -245,7 +276,7 @@ pub fn rows(view: &TerminalView) -> Vec<TerminalId> {
         }
     };
     for (section, entries) in sections(view) {
-        for e in entries.iter().filter(|e| shown(view, section.key(), e)) {
+        for e in entries.iter().filter(|e| shown(view, section, e)) {
             match e {
                 Entry::Card(c) => add(c),
                 Entry::Batch(b) => {
@@ -268,22 +299,46 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
     let look = Look::new(view, window.scale_factor());
     let now = Timestamp::now().millis();
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, cx));
+    let mut work: Option<Div> = None;
+    let mut order = Vec::new();
+    let mut run_waits = false;
+    let mut inbox_rows: Option<Div> = None;
     for (kind, entries) in sections(view) {
         let (key, title) = (kind.key(), title_of(kind));
-        let folded = view.folded.contains(key);
+        let folded = folded(view, kind);
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
         let count: usize = entries.iter().map(|e| e.cards().len()).sum();
-        for e in entries.iter().filter(|e| shown(view, key, e)) {
-            rows = match e {
-                Entry::Card(c) => rows.children(card_rows(view, c, None, false, hovered, &look, now, cx)),
-                Entry::Batch(b) => rows.children(batch_rows(view, b, hovered, &look, now, cx)),
+        for e in entries.iter().filter(|e| shown(view, kind, e)) {
+            let (id, parts) = match e {
+                Entry::Card(c) => (c.id.to_string(), card_rows(view, c, None, false, hovered, &look, now, cx)),
+                Entry::Batch(b) => (format!("batch-{}", b.id), batch_rows(view, b, hovered, &look, now, cx)),
             };
+            order.push(id.clone());
+            rows = rows.child(glide(id, &view.motion, glides(view), div().flex().flex_col().gap(px(2.0)).children(parts)));
         }
-        // Open, the rows show how many there are; folded, the count stands in for them.
-        let label = if folded { format!("{count} {}", title.to_lowercase()) } else { title.to_string() };
-        list = list.child(section(key, label, rows, hovered, &look, cx));
+        match (view.layout, kind) {
+            (Layout::Inbox, Section::Waiting) if view.inbox_below => inbox_rows = Some(rows),
+            // What waits and what you work with are one run of rows with a line between, which
+            // glides with the cards, since a gap that stood still while they moved looked odd.
+            (Layout::Inbox, _) => {
+                let mut run = work.take().unwrap_or_else(|| div().flex().flex_col().gap(px(2.0)));
+                if kind == Section::Recent && run_waits {
+                    order.push(DIVIDER.to_string());
+                    run = run.child(glide(DIVIDER, &view.motion, glides(view), divider(&look)));
+                }
+                run_waits = kind == Section::Waiting;
+                work = Some(run.child(rows));
+            }
+            _ => {
+                // Open, the rows show how many there are; folded, the count stands in for them.
+                let label = if folded { format!("{count} {}", title.to_lowercase()) } else { title.to_string() };
+                list = list.child(section(key, label, rows, hovered, &look, cx));
+            }
+        }
     }
+    let list = list.children(work);
+    view.motion.borrow_mut().begin(order);
     div()
         .flex()
         .flex_col()
@@ -308,6 +363,20 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 )
                 .child(list),
         )
+        // At most half, so the rest of the list stays in view when many wait.
+        .children(inbox_rows.map(|rows| {
+            div()
+                .id("inbox")
+                .flex_none()
+                .max_h(gpui::relative(0.5))
+                .overflow_y_scroll()
+                .mx(px(8.0))
+                .pt(px(8.0))
+                .pb(px(10.0))
+                .border_t_1()
+                .border_color(look.glass(0.14))
+                .child(rows)
+        }))
         .children(crate::update::render(view, cx))
         .child(
             div()
@@ -349,7 +418,14 @@ fn card_rows(
     };
     let in_space = view.in_space(c) && !c.tabs.is_empty();
     let only = |id: &TerminalId| if !in_space || shown(id) == Shown::Focused { shown(id) } else { Shown::No };
-    let row = row_view(c, only(&c.id), !in_space && !c.tabs.is_empty(), one_line, fold.take(), hovered, look, now, cx);
+    let look_of = match view.layout {
+        // Only what waits gets two lines, so the size shows where the list divides.
+        Layout::Inbox if section_of(c, Layout::Inbox) == Section::Waiting => Weight::Full,
+        Layout::Inbox => Weight::Idle,
+        _ if is_idle(c) => Weight::Idle,
+        _ => Weight::Full,
+    };
+    let row = row_view(c, only(&c.id), !in_space && !c.tabs.is_empty(), one_line, look_of, fold.take(), hovered, look, now, cx);
     let mut out = vec![on_click(row, &c.id, cx).into_any_element()];
     if in_space {
         for sh in &c.tabs {
@@ -396,8 +472,17 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
     } else {
         locked.then(|| fold.text_size(px(9.0)).text_color(l.quiet).child("▾"))
     };
+    // In the inbox layout the lead stands for the batch, so it shows the one of them that asks
+    // most of you.
+    let strongest = (view.layout == Layout::Inbox)
+        .then(|| b.lead.into_iter().chain(b.cards.iter().copied()).filter_map(|c| c.badge).max_by_key(|b| b.urgency()))
+        .flatten();
     let mut out = match b.lead {
-        Some(lead) => card_rows(view, lead, fold, false, hovered, l, now, cx),
+        Some(lead) => {
+            let mut lead = lead.clone();
+            lead.badge = strongest.or(lead.badge);
+            card_rows(view, &lead, fold, false, hovered, l, now, cx)
+        }
         None => vec![
             div()
                 .flex()
@@ -553,6 +638,18 @@ fn section(key: &'static str, label: String, rows: Div, hovered: bool, l: &Look,
     div().rounded(px(10.0)).when(hovered, |d| d.bg(l.glass(0.04))).child(divider).child(rows)
 }
 
+const DIVIDER: &str = "divider";
+
+/// Only the inbox layout, so the others look as they did.
+fn glides(view: &TerminalView) -> bool {
+    view.animations && view.layout == Layout::Inbox
+}
+
+/// Between what waits for you and the rest.
+fn divider(l: &Look) -> Div {
+    div().py(px(14.0)).px(px(4.0)).child(div().h(px(1.0)).bg(l.glass(0.24)))
+}
+
 fn heading(text: impl Into<SharedString>, l: &Look) -> Div {
     let rule = || div().flex_1().h(px(1.0)).bg(l.glass(0.09));
     div()
@@ -599,6 +696,12 @@ fn close_button(id: &TerminalId, top: f32, l: &Look, cx: &mut Context<TerminalVi
 
 const CARD: &str = "card";
 
+#[derive(Clone, Copy, PartialEq)]
+enum Weight {
+    Full,
+    Idle,
+}
+
 /// Whether the row's terminal is on the screen, and whether it has the keys.
 #[derive(Clone, Copy, PartialEq)]
 enum Shown {
@@ -614,7 +717,7 @@ fn on_click(row: Stateful<Div>, id: &TerminalId, cx: &mut Context<TerminalView>)
     row.on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation()).on_mouse_down(
         MouseButton::Left,
         cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-            view.leave_list();
+            view.leave_list(window, cx);
             view.switch_to(id.clone(), window, cx);
             cx.stop_propagation();
             cx.notify();
@@ -670,6 +773,7 @@ fn row_view(
     shown: Shown,
     folded: bool,
     one_line: bool,
+    weight: Weight,
     fold: Option<Stateful<Div>>,
     faded: bool,
     l: &Look,
@@ -690,7 +794,7 @@ fn row_view(
     let said = |indent: f32| {
         c.said.as_ref().map(|s| own_row(line(s.clone()).text_size(px(12.0)).line_height(px(17.0)).text_color(l.quiet)).pl(px(indent)))
     };
-    if is_idle(c) || one_line {
+    if weight == Weight::Idle || one_line {
         let (row, title) = if one_line { (row.py(px(5.0)), title.text_size(px(12.5))) } else { (row, title) };
         let top = div()
             .flex()

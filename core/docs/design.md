@@ -147,7 +147,7 @@ Ghostty's terminal core as a C library (`include/ghostty/vt/`, C ABI stable from
 |---|---|
 | Parse output into grid, scrollback, cursor, styles, modes, title, cwd (OSC 7) | terminal |
 | Answer the program's queries (DA, DSR, DECRQM, OSC 10/11/4, size reports) | effects callback writing PTY replies |
-| Bell, title change, OSC 52 clipboard, unknown sequences | effects callbacks |
+| Bell, title change, OSC 52 clipboard writes (no reads), unknown sequences | effects callbacks |
 | Encode keys (legacy and Kitty), mouse, focus, paste (bracketed, safety) | `key/encoder.h`, `mouse.h`, `focus.h`, `paste.h` |
 | Changed rows, cells, cursor for screen updates | `render.h` |
 | Text for `terminal.read` | `formatter.h` |
@@ -155,6 +155,9 @@ Ghostty's terminal core as a C library (`include/ghostty/vt/`, C ABI stable from
 
 Query replies come only from the core, also when no client is connected, so a
 program waiting for DA never hangs.
+
+Which sequences reach a client, and which stop in the library, is in
+[sequences.md](sequences.md).
 
 ### Status
 
