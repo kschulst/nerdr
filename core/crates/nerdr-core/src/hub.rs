@@ -1,13 +1,14 @@
+use crate::identity::Identity;
 use crate::log;
 use crate::outlet::{Outlet, Slots};
 use crate::restore::Saver;
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method, RestoreTake,
-    SessionList, SessionRename, TerminalAttach, TerminalDetach, TerminalGet, TerminalInput,
-    TerminalLabel, TerminalList, TerminalRead, TerminalResize, TerminalScrollback, TerminalStart,
-    TerminalStop, TerminalWait, METHODS, PROTOCOL_VERSION,
+    CoreGet, CoreRename, Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method,
+    RestoreTake, SessionList, SessionRename, TerminalAttach, TerminalDetach, TerminalGet,
+    TerminalInput, TerminalLabel, TerminalList, TerminalRead, TerminalResize, TerminalScrollback,
+    TerminalStart, TerminalStop, TerminalWait, METHODS, PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::restore::TakeResult;
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
@@ -102,14 +103,16 @@ struct Conn {
 pub struct Hub {
     conns: HashMap<ConnId, Conn>,
     terminals: Terminals,
+    identity: Identity,
 }
 
 impl Hub {
     /// `tx` is the hub's own inbox, which terminal threads report to.
-    pub fn new(socket: PathBuf, tx: Sender<HubMsg>, saver: Saver) -> Hub {
+    pub fn new(socket: PathBuf, tx: Sender<HubMsg>, saver: Saver, identity: Identity) -> Hub {
         Hub {
             conns: HashMap::new(),
             terminals: Terminals::new(socket, tx, saver),
+            identity,
         }
     }
 
@@ -241,6 +244,10 @@ impl Hub {
             RestoreTake::NAME => reply.send(Ok(TakeResult {
                 previous: self.terminals.take_previous(),
             })),
+            CoreGet::NAME => reply.send(Ok(self.identity.info())),
+            CoreRename::NAME => {
+                reply.send(params_of::<CoreRename>(params).and_then(|p| self.identity.rename(p)))
+            }
             SessionRename::NAME => reply.send(
                 params_of::<SessionRename>(params).and_then(|p| self.terminals.rename_session(p)),
             ),
@@ -314,6 +321,7 @@ mod tests {
                 PathBuf::from("/nonexistent.sock"),
                 channel().0,
                 Saver::default(),
+                Identity::load("test".into(), None),
             );
             let (out, rx) = channel();
             hub.handle(HubMsg::Connected {

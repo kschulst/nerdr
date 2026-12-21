@@ -44,17 +44,21 @@ pub fn session() -> Result<String, PathError> {
     session_from(&|k| std::env::var_os(k))
 }
 
+/// Also what `list` takes as a core among the state directories.
+pub fn is_session(name: &str) -> bool {
+    !name.starts_with('.')
+        && !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+}
+
 fn session_from(env: &dyn Fn(&str) -> Option<OsString>) -> Result<String, PathError> {
     let session = match env("NERDR_CORE_SESSION").filter(|v| !v.is_empty()) {
         Some(s) => s.to_string_lossy().into_owned(),
         None => "default".to_string(),
     };
-    let valid = !session.starts_with('.')
-        && !session.is_empty()
-        && session
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
-    if valid {
+    if is_session(&session) {
         Ok(session)
     } else {
         Err(PathError::BadSession(session))

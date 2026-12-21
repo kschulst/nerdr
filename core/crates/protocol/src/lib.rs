@@ -1,6 +1,7 @@
 pub mod connection;
 pub mod display;
 pub mod events;
+pub mod identity;
 pub mod input;
 pub mod methods;
 pub mod paths;

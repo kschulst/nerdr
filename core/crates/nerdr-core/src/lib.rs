@@ -4,6 +4,8 @@ pub mod dirs;
 pub mod env;
 pub mod events;
 pub mod hub;
+pub mod identity;
+pub mod list;
 pub mod log;
 pub mod outlet;
 pub mod restore;
