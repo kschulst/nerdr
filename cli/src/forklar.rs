@@ -1,6 +1,6 @@
 //! `nerdr forklar`: hvordan nerdr brukes, skrevet for en agent som skal
-//! forklare det for brukeren eller gjøre noe for dem. Skillen i
-//! `skill/nerdr` er valgfri og handler om å styre andre Claude-er, så det
+//! forklare det for brukeren eller gjøre noe for dem. Pluginen i
+//! `plugin/` er valgfri og handler om å styre andre Claude-er, så det
 //! agenten vet om å bruke nerdr, er det den leser her, via pekeren i
 //! `nerdr --help`.
 

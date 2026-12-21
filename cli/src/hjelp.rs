@@ -59,6 +59,9 @@ pub fn tekst() -> String {
          nerdr ny … --navn <navn>          med et navn, som claude -n\n       \
          nerdr ny … --modell <modell>      med en modell, som claude --model\n       \
          nerdr ny … -- <prompt>            med den første meldingen\n       \
+         nerdr les <terminal>              skjermen til en Claude, med --linjer <n> også det over\n       \
+         nerdr send <terminal> <tekst>     send en melding til en Claude\n       \
+         nerdr vent <terminal>             vent til turen er over, og skriv svaret\n       \
          nerdr diff [mappe | pr-lenke]     vis diffen i nerdr-app, med kommentarer til Claude-en her\n       \
          nerdr oppgrader [--ja]            bytt til kjernen som kom med nerdr, og start Claude-ene på nytt\n\n  \
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \
@@ -82,4 +85,15 @@ pub fn tekst() -> String {
         roots_value()
     );
     ut
+}
+
+#[cfg(test)]
+mod tester {
+    /// `scripts/release.sh` setter begge, og Claude Code henter pluginen på nytt bare når versjonen endres.
+    #[test]
+    fn pluginen_har_versjonen_til_nerdr() {
+        let fil = concat!(env!("CARGO_MANIFEST_DIR"), "/../plugin/.claude-plugin/plugin.json");
+        let plugin: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(fil).unwrap()).unwrap();
+        assert_eq!(plugin["version"], env!("CARGO_PKG_VERSION"));
+    }
 }

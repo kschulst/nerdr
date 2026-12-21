@@ -1,4 +1,4 @@
-//! `liste`, `ny` og `samtaler` mot en isolert kjerne, med `falsk-claude.sh` som Claude.
+//! Kommandoene mot en isolert kjerne, med `falsk-claude.sh` som Claude.
 
 #[path = "../../client/tests/common/mod.rs"]
 #[allow(dead_code)]
@@ -52,7 +52,17 @@ impl Miljø {
     }
 
     fn nerdr(&self, socket: &Path, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_nerdr"))
+        self.nerdr_fra(socket, None, args)
+    }
+
+    /// Som en Claude i terminalen `fra`, eller utenfor nerdr.
+    fn nerdr_fra(&self, socket: &Path, fra: Option<&str>, args: &[&str]) -> Output {
+        let mut kommando = Command::new(env!("CARGO_BIN_EXE_nerdr"));
+        match fra {
+            Some(fra) => kommando.env("NERDR_CORE_TERMINAL", fra),
+            None => kommando.env_remove("NERDR_CORE_TERMINAL"),
+        };
+        kommando
             .args(args)
             .env("NERDR_CORE_SOCKET", socket)
             // Ingen test skal starte en kjerne selv.
@@ -67,6 +77,27 @@ impl Miljø {
         let ut = self.nerdr(socket, args);
         assert!(ut.status.success(), "{}", String::from_utf8_lossy(&ut.stderr));
         serde_json::from_slice(&ut.stdout).unwrap()
+    }
+}
+
+impl Miljø {
+    /// Claude Code skriver registerfila på pid-en til forgrunnsprosessen.
+    fn registrer(&self, kjerne: &IsolatedCore, id: &str, samtale: &str) {
+        let (mut link, mottaker) = kjerne.connect();
+        let kall = link.call_value("terminal.get", serde_json::json!({ "id": id })).unwrap();
+        let svar = wait_for(&mottaker, |m| match m {
+            Message::Reply { id: i, result } if *i == kall => Some(result.clone().expect("terminal.get feilet")),
+            _ => None,
+        });
+        let pid = svar["foreground"]["pid"].as_u64().or(svar["pid"].as_u64()).unwrap();
+        fs::write(self.konfig.join(format!("sessions/{pid}.json")), format!(r#"{{"sessionId":"{samtale}","updatedAt":1}}"#)).unwrap();
+    }
+
+    fn svar_i_samtalen(&self, samtale: &str, svar: &str) {
+        let prosjekt = self.konfig.join("projects/-prosjekt");
+        fs::create_dir_all(&prosjekt).unwrap();
+        let linje = serde_json::json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": svar }] } });
+        fs::write(prosjekt.join(format!("{samtale}.jsonl")), format!("{linje}\n")).unwrap();
     }
 }
 
@@ -139,16 +170,8 @@ fn en_samtale_som_kjører_startes_ikke_en_gang_til() {
     let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json"]);
     let id = ny["terminal"].as_str().unwrap();
 
-    // Claude Code skriver registerfila på pid-en til forgrunnsprosessen.
-    let (mut link, mottaker) = kjerne.connect();
-    let kall = link.call_value("terminal.get", serde_json::json!({ "id": id })).unwrap();
-    let svar = wait_for(&mottaker, |m| match m {
-        Message::Reply { id: i, result } if *i == kall => Some(result.clone().expect("terminal.get feilet")),
-        _ => None,
-    });
-    let pid = svar["foreground"]["pid"].as_u64().or(svar["pid"].as_u64()).unwrap();
     let samtale = "11111111-1111-1111-1111-111111111111";
-    fs::write(m.konfig.join(format!("sessions/{pid}.json")), format!(r#"{{"sessionId":"{samtale}","updatedAt":1}}"#)).unwrap();
+    m.registrer(&kjerne, id, samtale);
 
     let ut = m.nerdr(&kjerne.socket, &["ny", "--fortsett", samtale]);
 
@@ -215,4 +238,73 @@ fn en_samtale_som_kjører_i_en_annen_kjerne_startes_ikke_her() {
     assert!(!ut.status.success());
     assert!(tekst(&ut).contains(&format!("samtalen {samtale} kjører alt, i en annen kjerne")), "{}", tekst(&ut));
     assert_eq!(m.json(&kjerne.socket, &["liste", "--json"])["sesjoner"], serde_json::json!([]));
+}
+
+#[test]
+fn send_og_vent_gir_svaret_også_når_bare_bakgrunnsjobber_går() {
+    let m = Miljø::ny("vent");
+    let kjerne = IsolatedCore::start();
+    let mappe = m.mappe("prosjekt");
+    let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json", "--", "status=idle"]);
+    let id = ny["terminal"].as_str().unwrap();
+    vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["tilstand"] == "klar");
+    let samtale = "22222222-2222-2222-2222-222222222222";
+    m.registrer(&kjerne, id, samtale);
+    m.svar_i_samtalen(samtale, "Svaret er 42.\n\nMer under.");
+
+    let klar = m.nerdr(&kjerne.socket, &["vent", id]);
+    assert_eq!(tekst(&klar), format!("{id} er klar. Svaret:\n\nSvaret er 42.\n\nMer under.\n"));
+
+    let sendt = m.nerdr(&kjerne.socket, &["send", id, "status:working:msg=MSBzaGVsbCBzdGlsbCBydW5uaW5n"]);
+    assert!(sendt.status.success(), "{}", tekst(&sendt));
+    let bakgrunn = m.nerdr(&kjerne.socket, &["vent", id, "--tidsgrense", "10"]);
+    assert!(tekst(&bakgrunn).starts_with(&format!("{id} er klar.")), "{}", tekst(&bakgrunn));
+
+    m.nerdr(&kjerne.socket, &["send", id, "status:working"]);
+    vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["tilstand"] == "jobber");
+    let jobber = m.nerdr(&kjerne.socket, &["vent", id, "--tidsgrense", "0"]);
+    assert!(!jobber.status.success());
+    assert_eq!(tekst(&jobber), format!("nerdr: {id} var ikke ferdig etter 0 s\n"));
+}
+
+#[test]
+fn send_sier_nei_til_en_som_spør_og_til_din_egen_terminal() {
+    let m = Miljø::ny("send");
+    let kjerne = IsolatedCore::start();
+    let mappe = m.mappe("prosjekt");
+    let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json"]);
+    let id = ny["terminal"].as_str().unwrap();
+    vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["merke"] == "spør");
+
+    let spør = m.nerdr(&kjerne.socket, &["send", id, "ja"]);
+    let egen = m.nerdr_fra(&kjerne.socket, Some(id), &["send", id, "hei"]);
+    let ukjent = m.nerdr(&kjerne.socket, &["send", "t99", "hei"]);
+    let skjermen = m.nerdr(&kjerne.socket, &["les", id]);
+    let venter = m.nerdr(&kjerne.socket, &["vent", id]);
+
+    assert!(tekst(&spør).contains(&format!("{id} spør om noe")), "{}", tekst(&spør));
+    assert!(tekst(&egen).contains(&format!("{id} er din egen terminal")), "{}", tekst(&egen));
+    assert!(tekst(&ukjent).contains("fant ingen terminal t99"), "{}", tekst(&ukjent));
+    assert!(tekst(&skjermen).contains("Do you want to proceed?"), "{}", tekst(&skjermen));
+    assert!(tekst(&venter).starts_with(&format!("{id} spør om noe. Skjermen:")), "{}", tekst(&venter));
+    assert!(!tekst(&m.nerdr(&kjerne.socket, &["les", id])).contains("ja"));
+}
+
+#[test]
+fn en_melding_fra_en_claude_får_avsenderen_foran() {
+    let m = Miljø::ny("fra");
+    let kjerne = IsolatedCore::start();
+    let mappe = m.mappe("prosjekt");
+    let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json", "--", "status=idle"]);
+    let id = ny["terminal"].as_str().unwrap();
+    vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["tilstand"] == "klar");
+
+    let sendt = m.nerdr_fra(&kjerne.socket, Some("t77"), &["send", id, "to\nlinjer"]);
+
+    assert_eq!(tekst(&sendt), format!("Sendt til {id}. `nerdr vent {id}` venter på svaret.\n"));
+    let start = Instant::now();
+    while !tekst(&m.nerdr(&kjerne.socket, &["les", id])).contains("[nerdr from t77] to") {
+        assert!(start.elapsed() < Duration::from_secs(10), "{}", tekst(&m.nerdr(&kjerne.socket, &["les", id])));
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

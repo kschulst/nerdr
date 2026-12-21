@@ -201,18 +201,43 @@ impl ClaudeCode {
     }
 }
 
-/// The first line of the last thing Claude wrote to you, without the markdown
-/// characters. Agents Claude has started write in the same file, but that is
-/// not to you.
+/// The first line of `last_answer`, without the markdown characters.
 pub fn last_reply(transcript: &Path) -> Option<String> {
+    last_answer(transcript)?.lines().map(without_markdown).find(|l| !l.is_empty())
+}
+
+/// The last thing Claude wrote to you. Agents Claude has started write in the
+/// same file, but that is not to you.
+pub fn last_answer(transcript: &Path) -> Option<String> {
     let text = tail(transcript)?;
-    let reply = text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find_map(|v| {
+    text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find_map(|v| {
         if v["type"] != "assistant" || v["isSidechain"] == true {
             return None;
         }
         v["message"]["content"].as_array()?.iter().rev().find(|c| c["type"] == "text")?["text"].as_str().map(str::to_string)
-    })?;
-    reply.lines().map(without_markdown).find(|l| !l.is_empty())
+    })
+}
+
+/// Whether the turn after the last message from the user is written. Claude Code reports
+/// that it is done before it writes the turn, and ends it with a `turn_duration` line.
+/// Without either line there is nothing to wait for.
+pub fn turn_written(transcript: &Path) -> bool {
+    let Some(text) = tail(transcript) else { return true };
+    text.lines()
+        .rev()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["isSidechain"] != true)
+        .find_map(|v| {
+            if v["type"] == "system" && v["subtype"] == "turn_duration" {
+                return Some(true);
+            }
+            let content = &v["message"]["content"];
+            let prompt = v["type"] == "user"
+                && v["isMeta"] != true
+                && (content.is_string() || content.as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "text")));
+            prompt.then_some(false)
+        })
+        .unwrap_or(true)
 }
 
 fn without_markdown(line: &str) -> String {
@@ -353,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn last_reply_is_the_first_line_of_the_last_text_from_claude() {
+    fn the_answer_is_the_last_text_from_claude_and_the_reply_its_first_line() {
         let dir = temp("reply");
         let project = dir.join("projects/-a-nerdr");
         fs::create_dir_all(&project).unwrap();
@@ -370,6 +395,32 @@ mod tests {
         assert_eq!(code.transcript(&id("abc")), Some(path.clone()));
         assert_eq!(code.transcript(&id("annen")), None);
         assert_eq!(last_reply(&path).as_deref(), Some("Ferdig: cargo test er grønn"));
+        assert_eq!(last_answer(&path).as_deref(), Some("\n## **Ferdig**: `cargo test` er grønn\nMer"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_turn_is_written_when_turn_duration_comes_after_the_last_prompt() {
+        let dir = temp("turn");
+        let path = dir.join("abc.jsonl");
+        fs::create_dir_all(&dir).unwrap();
+        let written = |lines: &[&str]| {
+            fs::write(&path, lines.join("\n")).unwrap();
+            turn_written(&path)
+        };
+        let prompt = r#"{"type":"user","message":{"content":"halla"}}"#;
+        let answer = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hei"}]}}"#;
+        let tool_result = r#"{"type":"user","message":{"content":[{"type":"tool_result"}]}}"#;
+        let meta = r#"{"type":"user","isMeta":true,"message":{"content":"<local-command>"}}"#;
+        let agent = r#"{"type":"user","isSidechain":true,"message":{"content":"til agenten"}}"#;
+        let end = r#"{"type":"system","subtype":"turn_duration","durationMs":700}"#;
+
+        assert!(written(&[prompt, answer, end]));
+        assert!(written(&[prompt, answer, end, meta, agent]));
+        assert!(!written(&[prompt, answer, end, prompt]));
+        assert!(!written(&[prompt, tool_result, answer]));
+        assert!(written(&[answer]));
+        assert!(turn_written(&dir.join("finnes-ikke.jsonl")));
         fs::remove_dir_all(dir).unwrap();
     }
 

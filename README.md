@@ -87,11 +87,17 @@ i terminalfanen. TUI-et vedlikeholdes, men nye funksjoner kommer bare i appen.
 
 ## Claude-er som styrer Claude-er
 
-Skillen i [skill/nerdr](skill/nerdr/SKILL.md) lærer en Claude å bruke disse
-kommandoene: lese hva de andre holder på med, sende dem meldinger, starte nye
-med `nerdr ny` og vise deg diffen med `nerdr diff`. En Claude den starter, står
-under den i lista når kull er slått på i innstillingene. Skillen installeres ikke.
-Kopier `skill/nerdr` til `~/.claude/skills/`, så finner Claude Code den.
+Pluginen nerdr lærer en Claude å bruke disse kommandoene: lese hva de andre
+holder på med, sende dem meldinger og vente på svaret, starte nye med
+`nerdr ny` og vise deg diffen med `nerdr diff`. En Claude den starter, står
+under den i lista når kull er slått på i innstillingene. Installer den i
+Claude Code med
+
+```
+/plugin install nerdr --marketplace nicolayro/nerdr
+```
+
+Skillen står i [plugin/skills/nerdr](plugin/skills/nerdr/SKILL.md).
 
 ## Avinstaller
 

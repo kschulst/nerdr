@@ -89,9 +89,9 @@ const SECTIONS: [(&str, &str, &[Row]); 6] = [
         "For Claude",
         &[
             (
-                "Skillen nerdr",
-                "Lar en Claude lese, starte og snakke med de andre. Kopier skill/nerdr fra github.com/nicolayro/nerdr til ~/.claude/skills/.",
-                Keys::Word("/nerdr"),
+                "Pluginen nerdr",
+                "Lar en Claude lese, starte og snakke med de andre. Installer den i Claude Code med /plugin install nerdr --marketplace nicolayro/nerdr.",
+                Keys::Word("/nerdr:nerdr"),
             ),
             ("Start en Claude fra en Claude", "Den nye legges under den som startet den, når «Samle startede agenter» er på.", Keys::Word("nerdr ny")),
             ("Vis en diff eller PR", "I kortet til Claude-en som ba om den.", Keys::Word("nerdr diff")),
