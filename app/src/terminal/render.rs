@@ -384,7 +384,7 @@ impl TerminalView {
             })
     }
 
-    /// There while the mouse is on the card, as on the rows in the list.
+    /// Always there on the card you are in, and on the others while the mouse is on them.
     fn title_buttons(&self, i: usize, cx: &mut Context<Self>) -> gpui::Div {
         let id = self.panes[i].id.clone();
         let dim = hsla(self.theme.dim());
@@ -425,13 +425,14 @@ impl TerminalView {
             cx.stop_propagation();
             cx.notify();
         }));
+        let here = i == self.focused && !self.in_list;
         div()
             .absolute()
             .top(px(6.0))
             .right(px(8.0))
             .flex()
             .gap(px(2.0))
-            .opacity(0.0)
+            .when(!here, |d| d.opacity(0.0))
             .group_hover(pane_group(i), |s| s.opacity(1.0))
             .child(new)
             .children(zoom)
