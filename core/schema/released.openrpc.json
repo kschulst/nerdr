@@ -173,6 +173,42 @@
         },
         "type": "object"
       },
+      "CoreInfo": {
+        "properties": {
+          "id": {
+            "description": "`NERDR_CORE_SESSION`, which names the socket and the state directory.",
+            "type": "string"
+          },
+          "name": {
+            "description": "None until one is given, so a core started for a test has none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "Version of the nerdr-core binary.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "CoreRenameParams": {
+        "properties": {
+          "name": {
+            "description": "Not blank, no control characters, at most 64 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Cursor": {
         "properties": {
           "blinking": {
@@ -2281,6 +2317,39 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/TakeResult"
+        }
+      }
+    },
+    {
+      "description": "The core itself: its id and the name people see.",
+      "name": "core.get",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CoreInfo"
+        }
+      }
+    },
+    {
+      "description": "Give the core a name people see. The id stays, since terminals have the socket it names. Replies with the core.",
+      "name": "core.rename",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "description": "Not blank, no control characters, at most 64 characters.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/CoreInfo"
         }
       }
     }

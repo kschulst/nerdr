@@ -1933,7 +1933,7 @@ dependencies = [
 
 [[package]]
 name = "ghostty-sys"
-version = "0.20.0"
+version = "0.20.2"
 
 [[package]]
 name = "gif"
@@ -3524,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "libc",
  "nerdr-client",
@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-app"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "futures",
  "gpui",
@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-client"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "libc",
  "memchr",
@@ -3564,7 +3564,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-core"
-version = "0.20.0"
+version = "0.20.2"
 dependencies = [
  "ghostty-sys",
  "libc",
@@ -3575,7 +3575,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-core-protocol"
-version = "0.20.0"
+version = "0.20.2"
 dependencies = [
  "schemars",
  "serde",
@@ -3584,7 +3584,7 @@ dependencies = [
 
 [[package]]
 name = "nerdr-tui"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "libc",
  "nerdr-client",
