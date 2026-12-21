@@ -10,7 +10,7 @@ use crate::shortcuts::{self, Command};
 use nerdr_client::agent::{Activity, Badge};
 use nerdr_client::id::TerminalId;
 use nerdr_client::time::Timestamp;
-use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange, section_of};
+use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
 
 use crate::terminal::TerminalView;
 use crate::glide::glide;
@@ -301,7 +301,6 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
     let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, cx));
     let mut work: Option<Div> = None;
     let mut order = Vec::new();
-    let mut run_waits = false;
     let mut inbox_rows: Option<Div> = None;
     for (kind, entries) in sections(view) {
         let (key, title) = (kind.key(), title_of(kind));
@@ -311,8 +310,8 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         let count: usize = entries.iter().map(|e| e.cards().len()).sum();
         for e in entries.iter().filter(|e| shown(view, kind, e)) {
             let (id, parts) = match e {
-                Entry::Card(c) => (c.id.to_string(), card_rows(view, c, None, false, hovered, &look, now, cx)),
-                Entry::Batch(b) => (format!("batch-{}", b.id), batch_rows(view, b, hovered, &look, now, cx)),
+                Entry::Card(c) => (c.id.to_string(), card_rows(view, c, kind, None, false, hovered, &look, now, cx)),
+                Entry::Batch(b) => (format!("batch-{}", b.id), batch_rows(view, b, kind, hovered, &look, now, cx)),
             };
             order.push(id.clone());
             rows = rows.child(glide(id, &view.motion, glides(view), div().flex().flex_col().gap(px(2.0)).children(parts)));
@@ -322,13 +321,13 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
             // What waits and what you work with are one run of rows with a line between, which
             // glides with the cards, since a gap that stood still while they moved looked odd.
             (Layout::Inbox, _) => {
-                let mut run = work.take().unwrap_or_else(|| div().flex().flex_col().gap(px(2.0)));
-                if kind == Section::Recent && run_waits {
+                let mut run = work.take().unwrap_or_else(|| div().flex().flex_col().gap(px(2.0))).child(rows);
+                // Also with nothing under, so the line always tells where the inbox ends.
+                if kind == Section::Waiting {
                     order.push(DIVIDER.to_string());
                     run = run.child(glide(DIVIDER, &view.motion, glides(view), divider(&look)));
                 }
-                run_waits = kind == Section::Waiting;
-                work = Some(run.child(rows));
+                work = Some(run);
             }
             _ => {
                 // Open, the rows show how many there are; folded, the count stands in for them.
@@ -398,11 +397,13 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
 }
 
 /// The card, and under it the shells of the agent you are in. Only the row with the keys has
-/// a surface, as in the rest of the list. `fold` is what folds the batch the card leads.
+/// a surface, as in the rest of the list. `fold` is what folds the batch the card leads, and
+/// `kind` the section it stands in, which for the lead of a batch is the batch's.
 #[allow(clippy::too_many_arguments)]
 fn card_rows(
     view: &TerminalView,
     c: &Card,
+    kind: Section,
     mut fold: Option<Stateful<Div>>,
     one_line: bool,
     hovered: bool,
@@ -420,7 +421,7 @@ fn card_rows(
     let only = |id: &TerminalId| if !in_space || shown(id) == Shown::Focused { shown(id) } else { Shown::No };
     let look_of = match view.layout {
         // Only what waits gets two lines, so the size shows where the list divides.
-        Layout::Inbox if section_of(c, Layout::Inbox) == Section::Waiting => Weight::Full,
+        Layout::Inbox if kind == Section::Waiting => Weight::Full,
         Layout::Inbox => Weight::Idle,
         _ if is_idle(c) => Weight::Idle,
         _ => Weight::Full,
@@ -438,7 +439,7 @@ fn card_rows(
 /// The lead with a dot for each of the others on its card, or a heading of their own when the
 /// lead is gone. Open, the dots are the rows under, and an opened batch has an arrow that
 /// folds it.
-fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Vec<AnyElement> {
+fn batch_rows(view: &TerminalView, b: &Batch, kind: Section, hovered: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Vec<AnyElement> {
     let open = open(view, b);
     let locked = view.open_batches.contains(&b.id);
     let id = b.id.clone();
@@ -481,7 +482,7 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
         Some(lead) => {
             let mut lead = lead.clone();
             lead.badge = strongest.or(lead.badge);
-            card_rows(view, &lead, fold, false, hovered, l, now, cx)
+            card_rows(view, &lead, kind, fold, false, hovered, l, now, cx)
         }
         None => vec![
             div()
@@ -501,7 +502,7 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
     let under = under(view, b);
     if !under.is_empty() {
         let rows = div().flex().flex_col().gap(px(2.0)).ml(px(18.0));
-        out.push(rows.children(under.into_iter().flat_map(|c| card_rows(view, c, None, true, hovered, l, now, cx))).into_any_element());
+        out.push(rows.children(under.into_iter().flat_map(|c| card_rows(view, c, kind, None, true, hovered, l, now, cx))).into_any_element());
     }
     out
 }
