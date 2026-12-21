@@ -1,7 +1,7 @@
 //! The terminal view, and the screen without a terminal.
 
 use gpui::{
-    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div, svg,
+    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div, svg,
     prelude::*, relative,
 };
 use nerdr_core_protocol::input::MouseAction;
@@ -131,6 +131,11 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Right, cx.listener(|v, e: &MouseDownEvent, window, _| {
                 if v.in_bar(e, window) && topbar::own_frame(window) && window.window_controls().window_menu {
                     window.show_window_menu(e.position);
+                }
+            }))
+            .on_mouse_exit(cx.listener(|v, _: &MouseExitEvent, _, cx| {
+                if v.preview.take().is_some() {
+                    cx.notify();
                 }
             }))
             .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, window, cx| {
