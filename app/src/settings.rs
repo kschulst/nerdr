@@ -813,7 +813,8 @@ fn heading(l: &Look, text: &str) -> Div {
     div().px(px(16.0)).pt(px(14.0)).pb(px(2.0)).text_size(px(11.0)).text_color(l.ghost).child(text.to_uppercase())
 }
 
-fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bool, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let hover = hsla(view.theme.ink(view.theme.raised, 0.07));
     let (name, desc, key) = texts(view, row);
     let folder = matches!(row, Row::Root(_));
     let below = matches!(control(view, row), Control::Choices(..));
@@ -899,7 +900,7 @@ fn render_fonts(view: &TerminalView, l: &Look, chosen: usize, cx: &mut Context<T
 }
 
 /// The sections on the left, and the settings of the one with the chosen row on the right.
-pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>) -> Div {
+pub fn render(view: &TerminalView, panel: &Panel, scale: f32, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let l = Look::new(theme);
     let stops = view.stops();
@@ -954,7 +955,11 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
                 ),
                 _ => {}
             }
-            body.push(render_row(view, &l, row, stop, Some(stop) == panel.stop, hover, cx).into_any_element());
+            body.push(render_row(view, &l, row, stop, Some(stop) == panel.stop, cx).into_any_element());
+        }
+        if section == Section::List {
+            body.push(heading(&l, "Tilstander").into_any_element());
+            body.push(crate::marks::legend(view, &l, scale).into_any_element());
         }
     }
     let main = div()

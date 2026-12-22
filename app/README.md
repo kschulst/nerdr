@@ -79,7 +79,7 @@ skrift, innstillinger og lenker er Ctrl. Tastene står i `shortcuts.rs`.
 | I lista: Cmd+↑ ↓ eller Cmd+J K | raden over eller under, som vinduet viser med en gang. Du er i lista så lenge Cmd holdes, og slipper du, er tastene i kortet igjen |
 | Cmd+1–9 | kort nummer 1–9 |
 | Cmd+plus / Cmd+minus / Cmd+0 | større, mindre eller vanlig skrift |
-| Cmd+? | tastatursnarveier, delt i sesjoner, agentliste, terminal, vindu, diff og for Claude |
+| Cmd+? | hva merkene på kortene betyr, og tastatursnarveier, delt i sesjoner, agentliste, terminal, vindu, diff og for Claude |
 | Cmd+, | innstillinger: skrift, skriftstørrelse, farger, siste melding, gruppering og oppdateringer |
 | Cmd+klikk | åpner lenken under musa, som er understreket når Cmd holdes |
 | dra | markerer tekst, også forbi kanten, så kortet ruller. Dobbeltklikk tar ordet og trippelklikk linja. Bruker programmet musa, markerer du med Shift |

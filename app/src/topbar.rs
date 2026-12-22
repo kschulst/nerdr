@@ -45,6 +45,7 @@ impl AssetSource for Icons {
             "search.svg" => include_bytes!("../icons/search.svg"),
             "pencil.svg" => include_bytes!("../icons/pencil.svg"),
             "list.svg" => include_bytes!("../icons/list.svg"),
+            "marks.svg" => include_bytes!("../icons/marks.svg"),
             "terminal.svg" => include_bytes!("../icons/terminal.svg"),
             "window.svg" => include_bytes!("../icons/window.svg"),
             "diff.svg" => include_bytes!("../icons/diff.svg"),

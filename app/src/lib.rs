@@ -13,6 +13,7 @@ mod help;
 mod news;
 mod keys;
 mod layout_demo;
+mod marks;
 mod links;
 mod menu;
 mod picker;
