@@ -148,7 +148,8 @@ fn action(c: &Colors, a: Action, filled: bool, cx: &mut Context<TerminalView>) -
 }
 
 /// Each step is done when what it asks for is in the settings file, so a step chosen in the
-/// settings is not asked again, and one left halfway comes back.
+/// settings is not asked again, and one left halfway comes back. A choice on the page keeps its
+/// step open until Neste, so the options can be tried one after another.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Look,
@@ -260,7 +261,13 @@ fn theme_cards(view: &TerminalView, c: &Colors, cx: &mut Context<TerminalView>) 
             .cursor_pointer()
             .child(div().p(px(2.0)).rounded(px(9.0)).border_2().border_color(if on { c.accent } else { c.line }).child(picture))
             .child(div().text_size(px(12.5)).text_color(if on { c.fg } else { c.dim }).child(label))
-            .on_mouse_down(MouseButton::Left, on_click(move |v, w, cx| v.choose_theme(i, w, cx), cx))
+            .on_mouse_down(MouseButton::Left, on_click(
+                    move |v, w, cx| {
+                        v.front_step = Some(Step::Look);
+                        v.choose_theme(i, w, cx);
+                    },
+                    cx,
+                ))
     };
     let system = div()
         .relative()
@@ -286,7 +293,13 @@ fn swatches(view: &TerminalView, c: &Colors, cx: &mut Context<TerminalView>) -> 
             .border_color(if chosen == Some(i) { c.accent } else { gpui::transparent_black() })
             .cursor_pointer()
             .child(div().size_full().rounded_full().bg(linear_gradient(135.0, linear_color_stop(hsla(g.colors[0]), 0.5), linear_color_stop(hsla(g.colors[1]), 0.5))))
-            .on_mouse_down(MouseButton::Left, on_click(move |v, _, _| v.choose_glows(i), cx))
+            .on_mouse_down(MouseButton::Left, on_click(
+                    move |v, _, _| {
+                        v.front_step = Some(Step::Look);
+                        v.choose_glows(i);
+                    },
+                    cx,
+                ))
     });
     let name = chosen.map_or("Fra innstillingsfila", |i| GLOWS[i].label);
     div()
