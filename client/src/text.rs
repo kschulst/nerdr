@@ -30,18 +30,12 @@ pub fn place(terminal: &Terminal, repo: Option<&Repo>) -> String {
     repo.map_or_else(|| folder_name(&terminal.folder), |repo| repo.name.clone())
 }
 
-/// The session name when someone has given it, with `nerdr ny --navn`, «gi nytt
-/// navn» or `nerdr-core rename`. It goes before the title Claude Code sets, for
-/// that is set early and stays when the task changes.
-pub fn own_name<'a>(terminal: &'a Terminal, repo: Option<&Repo>) -> Option<&'a str> {
+/// The session name when someone gave it, with `nerdr ny --navn` or «gi nytt navn». It goes
+/// before the title Claude Code sets. The name the core gives from the folder a session
+/// started in, is no name, since the Claude can be in another folder by now.
+pub fn own_name(terminal: &Terminal) -> Option<&str> {
     let name = terminal.session_name.as_str();
-    let without_number = name
-        .rsplit_once('-')
-        .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-        .map_or(name, |(before, _)| before);
-    let defaults = [folder_name(&terminal.folder), place(terminal, repo), "claude".into()];
-    (!name.is_empty() && terminal.session != *name && !defaults.iter().any(|s| s == name || s == without_number))
-        .then_some(name)
+    (terminal.labels.named && !name.is_empty()).then_some(name)
 }
 
 #[cfg(test)]
@@ -49,20 +43,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn own_name_is_a_name_that_is_not_the_folder_or_the_repo() {
-        let named = |name: &str| Terminal {
+    fn own_name_is_only_a_name_someone_gave() {
+        let t = |name: &str, named: bool| Terminal {
             session_name: name.into(),
-            folder: "/h/nerdr/.claude/worktrees/fiks".into(),
+            labels: crate::terminal::Labels { named, ..Default::default() },
             ..crate::terminal::sample("t1")
         };
-        let repo = Repo { name: "nerdr".into(), branch: None, root: "/h/nerdr".into() };
-        for default in ["nerdr", "nerdr-2", "fiks", "claude", "s1", ""] {
-            let t = Terminal { session: "s1".into(), ..named(default) };
-            assert_eq!(own_name(&t, Some(&repo)), None, "{default}");
-        }
-        let t = named("Fiks reconnect");
-        assert_eq!(own_name(&t, Some(&repo)), Some("Fiks reconnect"));
-        assert_eq!(own_name(&named("nerdr-beta"), Some(&repo)), Some("nerdr-beta"));
+        assert_eq!(own_name(&t("bruker", false)), None, "the folder the shell started in");
+        assert_eq!(own_name(&t("Fiks reconnect", true)), Some("Fiks reconnect"));
+        assert_eq!(own_name(&t("nerdr", true)), Some("nerdr"));
+        assert_eq!(own_name(&t("", true)), None);
     }
 
     #[test]

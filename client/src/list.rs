@@ -302,7 +302,7 @@ fn card(t: &Terminal, repo: Option<&Repo>, current: bool, unseen: Unseen, now: T
     let mut card = Card {
         id: t.id.clone(),
         session: t.session.clone(),
-        title: text::own_name(t, repo)
+        title: text::own_name(t)
             .map(str::to_string)
             .or_else(|| task(t))
             .or(status_title)

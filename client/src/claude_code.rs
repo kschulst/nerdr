@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::SystemTime;
 
+use nerdr_core_protocol::input::from_terminal;
 use serde::Deserialize;
 
 use crate::agent::Registered;
@@ -91,27 +92,35 @@ impl ClaudeCode {
     }
 
     /// Living, interactive Claudes in the registry that no terminal in the core
-    /// has. One that crashed leaves the file behind, so the process must live.
+    /// has.
     pub fn outside_core(&self, known_pids: &[u32]) -> usize {
-        let Ok(files) = fs::read_dir(self.registry()) else { return 0 };
-        files
-            .flatten()
-            .filter(|file| {
-                let path = file.path();
-                let Some(pid) = path.file_stem().and_then(|s| s.to_str()) else { return false };
-                path.extension().is_some_and(|e| e == "json")
-                    && pid.parse::<u32>().is_ok_and(|p| !known_pids.contains(&p))
-                    && fs::read_to_string(&path).is_ok_and(|t| is_interactive(&t))
-                    && is_alive(pid)
-            })
-            .count()
+        self.living().filter(|(pid, _)| !known_pids.contains(pid)).count()
+    }
+
+    /// Also those in another core or outside nerdr, which this core knows nothing of.
+    pub fn running(&self) -> HashSet<ConversationId> {
+        self.living().filter_map(|(_, e)| ConversationId::parse(&e.session_id?)).collect()
+    }
+
+    /// One that crashed leaves the file behind, so the process must live.
+    fn living(&self) -> impl Iterator<Item = (u32, RegistryEntry)> {
+        fs::read_dir(self.registry()).into_iter().flatten().flatten().filter_map(|file| {
+            let path = file.path();
+            let pid = path.file_stem()?.to_str()?.parse::<u32>().ok()?;
+            let entry: RegistryEntry = path
+                .extension()
+                .is_some_and(|e| e == "json")
+                .then(|| serde_json::from_str(&fs::read_to_string(&path).ok()?).ok())??;
+            (is_interactive(&entry) && is_alive(pid)).then_some((pid, entry))
+        })
     }
 
     /// The `count` most recently changed conversations, newest first, without
-    /// those in `except`. Conversations without a folder that exists are left
+    /// those in `except` or running in any Claude. Conversations without a folder that exists are left
     /// out, since they cannot continue there, and so are conversations without a
     /// single message.
     pub fn recent(&self, count: usize, except: &HashSet<ConversationId>) -> Vec<Conversation> {
+        let running = self.running();
         let mut files: Vec<(SystemTime, ConversationId, PathBuf)> = fs::read_dir(self.projects())
             .into_iter()
             .flatten()
@@ -125,7 +134,7 @@ impl ClaudeCode {
                 let changed = file.metadata().ok()?.modified().ok()?;
                 Some((changed, id, path))
             })
-            .filter(|(_, id, _)| !except.contains(id))
+            .filter(|(_, id, _)| !except.contains(id) && !running.contains(id))
             .collect();
         files.sort_by_key(|f| Reverse(f.0));
 
@@ -193,18 +202,59 @@ impl ClaudeCode {
     }
 }
 
-/// The first line of the last thing Claude wrote to you, without the markdown
-/// characters. Agents Claude has started write in the same file, but that is
-/// not to you.
+/// The first line of `last_answer`, without the markdown characters.
 pub fn last_reply(transcript: &Path) -> Option<String> {
+    last_answer(transcript)?.lines().map(without_markdown).find(|l| !l.is_empty())
+}
+
+/// The last thing Claude wrote to you. Agents Claude has started write in the
+/// same file, but that is not to you.
+pub fn last_answer(transcript: &Path) -> Option<String> {
     let text = tail(transcript)?;
-    let reply = text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find_map(|v| {
+    text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find_map(|v| {
         if v["type"] != "assistant" || v["isSidechain"] == true {
             return None;
         }
         v["message"]["content"].as_array()?.iter().rev().find(|c| c["type"] == "text")?["text"].as_str().map(str::to_string)
-    })?;
-    reply.lines().map(without_markdown).find(|l| !l.is_empty())
+    })
+}
+
+/// Whether the turn that answers the last message from `sender` is written, or without a
+/// sender, the last message from anyone. Claude Code reports that it is done before it
+/// writes the turn, and ends the turn with a `turn_duration` line. A message from `sender`
+/// that is not in the file waits in the queue of Claude Code. It can also be further back
+/// than the tail, so `whole_file` reads all of it.
+pub fn turn_written(transcript: &Path, sender: Option<&str>, whole_file: bool) -> bool {
+    let prefix = sender.map(|s| from_terminal(s, ""));
+    let text = if whole_file { fs::read_to_string(transcript).ok() } else { tail(transcript) };
+    let Some(text) = text else { return false };
+    let mut ended = false;
+    for v in text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()) {
+        if v["isSidechain"] == true {
+            continue;
+        }
+        if v["type"] == "system" && v["subtype"] == "turn_duration" {
+            ended = true;
+        } else if let Some(prompt) = prompt(&v)
+            && prefix.as_ref().is_none_or(|p| prompt.starts_with(p.as_str()))
+        {
+            return ended;
+        }
+    }
+    sender.is_none() && ended
+}
+
+/// What the user wrote, not a tool result or a message Claude Code adds itself.
+fn prompt(v: &serde_json::Value) -> Option<String> {
+    if v["type"] != "user" || v["isMeta"] == true {
+        return None;
+    }
+    let content = &v["message"]["content"];
+    if let Some(text) = content.as_str() {
+        return Some(text.to_string());
+    }
+    let texts: Vec<&str> = content.as_array()?.iter().filter(|c| c["type"] == "text").filter_map(|c| c["text"].as_str()).collect();
+    (!texts.is_empty()).then(|| texts.concat())
 }
 
 fn without_markdown(line: &str) -> String {
@@ -247,13 +297,12 @@ fn read_title(text: &str) -> Option<(PathBuf, String)> {
     Some((folder?, own.or(ai).or(message)?))
 }
 
-fn is_interactive(text: &str) -> bool {
-    serde_json::from_str::<RegistryEntry>(text).is_ok_and(|e| e.kind.as_deref().is_none_or(|k| k == "interactive"))
+fn is_interactive(e: &RegistryEntry) -> bool {
+    e.kind.as_deref().is_none_or(|k| k == "interactive")
 }
 
-fn is_alive(pid: &str) -> bool {
-    pid.chars().all(|c| c.is_ascii_digit())
-        && Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+fn is_alive(pid: u32) -> bool {
+    Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 #[cfg(test)]
@@ -346,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn last_reply_is_the_first_line_of_the_last_text_from_claude() {
+    fn the_answer_is_the_last_text_from_claude_and_the_reply_its_first_line() {
         let dir = temp("reply");
         let project = dir.join("projects/-a-nerdr");
         fs::create_dir_all(&project).unwrap();
@@ -363,6 +412,41 @@ mod tests {
         assert_eq!(code.transcript(&id("abc")), Some(path.clone()));
         assert_eq!(code.transcript(&id("annen")), None);
         assert_eq!(last_reply(&path).as_deref(), Some("Ferdig: cargo test er grønn"));
+        assert_eq!(last_answer(&path).as_deref(), Some("\n## **Ferdig**: `cargo test` er grønn\nMer"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_turn_is_written_when_turn_duration_comes_after_the_last_prompt() {
+        let dir = temp("turn");
+        let path = dir.join("abc.jsonl");
+        let written = |lines: &[&str], sender: Option<&str>| {
+            fs::write(&path, lines.join("\n")).unwrap();
+            turn_written(&path, sender, false)
+        };
+        let prompt = r#"{"type":"user","message":{"content":"halla"}}"#;
+        let from_t3 = r#"{"type":"user","message":{"content":[{"type":"text","text":"[nerdr from t3] hei"}]}}"#;
+        let from_t30 = r#"{"type":"user","message":{"content":"[nerdr from t30] hei"}}"#;
+        let answer = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hei"}]}}"#;
+        let tool_result = r#"{"type":"user","message":{"content":[{"type":"tool_result"}]}}"#;
+        let meta = r#"{"type":"user","isMeta":true,"message":{"content":"<local-command>"}}"#;
+        let agent = r#"{"type":"user","isSidechain":true,"message":{"content":"til agenten"}}"#;
+        let end = r#"{"type":"system","subtype":"turn_duration","durationMs":700}"#;
+
+        assert!(written(&[prompt, answer, end], None));
+        assert!(written(&[prompt, answer, end, meta, agent], None));
+        assert!(!written(&[prompt, answer, end, prompt], None));
+        assert!(!written(&[prompt, tool_result, answer], None));
+        assert!(written(&[answer, end], None));
+        assert!(!written(&[answer], None));
+        // The message from t3 is still in the queue while the turn before it ends.
+        assert!(!written(&[prompt, answer, end], Some("t3")));
+        assert!(!written(&[from_t3, answer], Some("t3")));
+        assert!(written(&[from_t3, answer, end, prompt], Some("t3")));
+        assert!(written(&[from_t3, answer, end, from_t30], Some("t3")));
+        assert!(written(&[from_t30, answer, end, from_t3], Some("t30")));
+        assert!(!written(&[from_t3, answer, end, from_t30], Some("t30")));
+        assert!(!turn_written(&dir.join("finnes-ikke.jsonl"), None, false));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -388,6 +472,27 @@ mod tests {
         assert_eq!(code.recent(1, &HashSet::new()).len(), 1);
         assert_eq!(code.find(&id("gammel")).map(|c| c.title).as_deref(), Some("Gammel"));
         assert_eq!(ConversationId::parse("../-a-nerdr/ny"), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_claude_in_another_core_runs_too() {
+        let dir = temp("elsewhere");
+        let project = dir.join("projects/-a-nerdr");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        let folder = dir.display().to_string();
+        for (id, title) in [("her", "Her"), ("der", "Der")] {
+            fs::write(project.join(format!("{id}.jsonl")), format!("{{\"cwd\":\"{folder}\"}}\n{{\"type\":\"ai-title\",\"aiTitle\":\"{title}\"}}\n")).unwrap();
+        }
+        let me = std::process::id();
+        fs::write(dir.join(format!("sessions/{me}.json")), r#"{"kind":"interactive","sessionId":"der"}"#).unwrap();
+        fs::write(dir.join("sessions/4000000000.json"), r#"{"kind":"interactive","sessionId":"her"}"#).unwrap();
+
+        let code = ClaudeCode::at(&dir);
+        assert_eq!(code.running(), HashSet::from([id("der")]));
+        let titles: Vec<_> = code.recent(10, &HashSet::new()).into_iter().map(|c| c.title).collect();
+        assert_eq!(titles, ["Her"]);
         fs::remove_dir_all(dir).unwrap();
     }
 

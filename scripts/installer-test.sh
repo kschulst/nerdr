@@ -7,8 +7,7 @@ T=$(mktemp -d)
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) maal=aarch64-apple-darwin ;;
-  Darwin-x86_64) maal=x86_64-apple-darwin ;;
-  *) echo "installer-test: releasen finnes bare for macOS." >&2; exit 1 ;;
+  *) echo "installer-test: testen kjører bare på macOS med Apple Silicon." >&2; exit 1 ;;
 esac
 pakke=nerdr-$maal.tar.gz
 mkdir -p "$T/pakke"

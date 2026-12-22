@@ -1,0 +1,11 @@
+{
+  "name": "nerdr",
+  "version": "0.20.2",
+  "description": "Lar en Claude lese, starte og snakke med de andre Claude-ene i nerdr, og vise deg en diff i nerdr-app.",
+  "author": {
+    "name": "nicolayro"
+  },
+  "homepage": "https://github.com/nicolayro/nerdr",
+  "repository": "https://github.com/nicolayro/nerdr",
+  "license": "MIT-0"
+}

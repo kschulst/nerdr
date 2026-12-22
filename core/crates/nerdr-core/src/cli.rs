@@ -1,10 +1,11 @@
 use crate::autostart::connect_or_start;
+use nerdr_core_protocol::identity::{CoreInfo, CoreRenameParams};
 use nerdr_core_protocol::input::{
     from_terminal, InputEvent, InputParams, Key, KeyAction, KeyEvent,
 };
 use nerdr_core_protocol::methods::{
-    EventsSubscribe, Method, SessionList, SessionRename, TerminalInput, TerminalLabel,
-    TerminalList, TerminalRead, TerminalStart, TerminalStop, TerminalWait,
+    CoreGet, CoreRename, EventsSubscribe, Method, SessionList, SessionRename, TerminalInput,
+    TerminalLabel, TerminalList, TerminalRead, TerminalStart, TerminalStop, TerminalWait,
 };
 use nerdr_core_protocol::session::{RenameParams, Session, SessionListResult};
 use nerdr_core_protocol::terminal::{
@@ -27,6 +28,9 @@ pub const USAGE: &str = "usage: nerdr-core server
        nerdr-core wait [--json] <id> --status idle[,done...] [--timeout SECONDS] [--since-input]
        nerdr-core sessions [--json]
        nerdr-core rename [--json] <session or terminal id> <name>
+       nerdr-core list [--json] [--all]
+       nerdr-core name [--json] [<new name>]
+       nerdr-core forget <id>
        nerdr-core events
        nerdr-core --version";
 
@@ -51,6 +55,14 @@ pub enum Cmd {
     },
     Sessions,
     Rename(RenameParams),
+    /// `all` also gives the state left by cores that never had a name.
+    List {
+        all: bool,
+    },
+    /// Without a name, the one the core has.
+    Name(Option<String>),
+    /// The state of a core that does not run.
+    Forget(String),
     Read(ReadParams),
     Send {
         id: String,
@@ -89,6 +101,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
     let mut session = None;
     let mut session_name = None;
     let mut env = false;
+    let mut all = false;
     let mut status: Option<Vec<State>> = None;
     let mut timeout_ms = None;
     let mut remove: Vec<String> = Vec::new();
@@ -107,6 +120,7 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             "--json" => json = true,
             "--enter" if name == "send" => enter = true,
             "--env" if is_start => env = true,
+            "--all" if name == "list" => all = true,
             "--session" | "--session-name" if is_start => {
                 i += 1;
                 let Some(value) = rest.get(i) else {
@@ -193,6 +207,16 @@ pub fn parse(args: &[String]) -> Result<Cli, Usage> {
             no_args(&positional)?;
             Cmd::Sessions
         }
+        "list" => {
+            no_args(&positional)?;
+            Cmd::List { all }
+        }
+        "forget" => Cmd::Forget(one_id(positional)?),
+        "name" => match <[String; 1]>::try_from(positional) {
+            Ok([name]) => Cmd::Name(Some(name)),
+            Err(rest) if rest.is_empty() => Cmd::Name(None),
+            Err(_) => return usage("name takes at most one name"),
+        },
         "rename" => match <[String; 2]>::try_from(positional) {
             Ok([id, name]) => Cmd::Rename(RenameParams { id, name }),
             Err(_) => return usage("rename takes a session or terminal id and a name"),
@@ -303,6 +327,13 @@ fn one_line(s: &str) -> String {
         .collect()
 }
 
+fn core_line(core: &CoreInfo) -> String {
+    match &core.name {
+        Some(name) => format!("{}  {}\n", core.id, one_line(name)),
+        None => format!("{}\n", core.id),
+    }
+}
+
 pub fn table(list: &ListResult) -> String {
     if list.terminals.is_empty() {
         return String::new();
@@ -370,6 +401,26 @@ pub fn run(cli: Cli) -> ExitCode {
             };
         }
         Cmd::View { id, control } => return crate::view::run(id, *control),
+        Cmd::Forget(id) => {
+            return match crate::list::forget(id) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => fail(&format!("nerdr-core: {e}")),
+            };
+        }
+        // Before connecting, since a list should not start a core.
+        Cmd::List { all } => {
+            return match crate::list::cores(*all) {
+                Ok(list) if cli.json => {
+                    println_json(&json!(list));
+                    ExitCode::SUCCESS
+                }
+                Ok(list) => {
+                    print(&crate::list::table(&list));
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(&format!("nerdr-core: {e}")),
+            };
+        }
         _ => {}
     }
     let exe = match std::env::current_exe() {
@@ -444,7 +495,13 @@ fn execute(conn: &mut Connection, cli: Cli) -> Result<(), Failure> {
 
 fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
     Ok(match cmd {
-        Cmd::Server | Cmd::Version | Cmd::Help | Cmd::View { .. } | Cmd::Events => {
+        Cmd::Server
+        | Cmd::Version
+        | Cmd::Help
+        | Cmd::View { .. }
+        | Cmd::Events
+        | Cmd::List { .. }
+        | Cmd::Forget(_) => {
             unreachable!("handled before the request")
         }
         Cmd::Ls => (TerminalList::NAME, json!({}), |v| {
@@ -454,6 +511,12 @@ fn request(cmd: Cmd) -> Result<(&'static str, Value, Human), Failure> {
             let list: SessionListResult = from_value(v)?;
             Ok(list.sessions.iter().map(session_line).collect())
         }),
+        Cmd::Name(None) => (CoreGet::NAME, json!({}), |v| Ok(core_line(&from_value(v)?))),
+        Cmd::Name(Some(name)) => (
+            CoreRename::NAME,
+            to_value(&CoreRenameParams { name })?,
+            |v| Ok(core_line(&from_value(v)?)),
+        ),
         Cmd::Rename(params) => (SessionRename::NAME, to_value(&params)?, |v| {
             Ok(session_line(&from_value(v)?))
         }),

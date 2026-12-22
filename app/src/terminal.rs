@@ -103,7 +103,7 @@ pub struct TerminalView {
     pub(crate) error: Option<String>,
     pub marked: Option<String>,
     pub picker: Option<crate::picker::Picker>,
-    claude_code: nerdr_client::claude_code::ClaudeCode,
+    pub(crate) claude_code: nerdr_client::claude_code::ClaudeCode,
     disk: disk::Disk,
     _disk_reader: Option<gpui::Task<()>>,
     pub task: Option<crate::task::Task>,
@@ -150,8 +150,11 @@ pub struct TerminalView {
     /// The folders the picker looks for projects in, when set in the settings. `NERDR_MAPPER`
     /// is then not read, so the two do not have to agree.
     pub project_roots: Option<Vec<String>>,
-    /// The pulse stops while the window is in the background.
+    /// The pulse stops while the window or the space is in the background.
     pub active: bool,
+    /// The space of this view is the one in the window.
+    shown: bool,
+    pub workspaces: crate::workspace::Bar,
     /// The edge of the list is being dragged.
     pub resizing: bool,
     /// Pressed in the bar. It moves at the first move after, since moving at the press hands
@@ -188,12 +191,17 @@ pub struct TerminalView {
     pub announced: Option<String>,
     /// Start what the previous core ran, when the core has just started.
     pub restore: bool,
+    /// `FORCE_HYPERLINK` for the Claudes started from here.
+    pub claude_links: bool,
+    pub image_preview: bool,
     /// Turned off with the `×` on the hint.
     pub fullscreen_hint: bool,
     /// Until it is done, an empty list is not a reason to start a shell.
     restoring: bool,
     /// The link under the mouse while Cmd is held, and the pane it is in.
     link: Option<(usize, links::Link)>,
+    /// The image under the mouse, and where the mouse came onto the link.
+    pub(crate) preview: Option<(std::path::PathBuf, Point<Pixels>)>,
     _picker_reader: Option<gpui::Task<()>>,
     _messages: gpui::Task<()>,
     _tick: gpui::Task<()>,
@@ -274,7 +282,9 @@ impl TerminalView {
             animations: saved.animations(),
             inbox_below: saved.inbox_below(),
             motion: Default::default(),
-            active: true,
+            active: false,
+            shown: false,
+            workspaces: Default::default(),
             breath: 0,
             resizing: false,
             moving_window: false,
@@ -295,9 +305,12 @@ impl TerminalView {
             checking: false,
             announced: None,
             restore: saved.get("restore") == Some("on"),
+            claude_links: saved.get("links") != Some("off"),
+            image_preview: saved.get("image_preview") != Some("off"),
             fullscreen_hint: saved.get("fullscreen_hint") != Some("off"),
             restoring: false,
             link: None,
+            preview: None,
             _picker_reader: None,
             // The cards say how long ago things happened.
             _tick: cx.spawn_in(window, async move |this, cx| loop {
@@ -359,6 +372,9 @@ impl TerminalView {
         })
         .detach();
         cx.observe_window_activation(window, |view, window, cx| {
+            if !view.shown {
+                return;
+            }
             view.active = window.is_window_active();
             // Cmd let go in another app never reaches us.
             if !view.active {
@@ -372,13 +388,41 @@ impl TerminalView {
         view
     }
 
+    pub fn set_shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown == shown {
+            return;
+        }
+        self.shown = shown;
+        self.active = shown && window.is_window_active();
+        if shown {
+            self.workspaces.switched = Some(std::time::Instant::now());
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(crate::workspace::SWITCHING).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+        if !shown {
+            self.leave_list(window, cx);
+            let bar = &mut self.workspaces;
+            (bar.naming, bar.menu, bar.closing) = (None, false, false);
+        }
+        let focused = self.active;
+        self.send(vec![InputEvent::Focus { focused }]);
+        cx.notify();
+    }
+
     /// Right after the app starts, the shell's environment can take a second more.
     pub(crate) fn start(&mut self, params: StartParams, window: &Window, cx: &mut Context<Self>) {
         let (cols, rows) = self.fits(crate::frame::inner_size(window));
         let cols = if self.start_beside { cols / (self.panes.len() as u16 + 1) } else { cols };
         let params = StartParams { cols: Some(cols), rows: Some(rows), ..params };
+        let links = self.claude_links && Labels::parse(&params.labels).for_claude;
         cx.spawn(async move |this, cx| {
-            let env = cx.background_executor().spawn(async { shell_env::vars() }).await;
+            let mut env = cx.background_executor().spawn(async { shell_env::vars() }).await;
+            if links {
+                launch::with_links(&mut env);
+            }
             let params = StartParams { env: Some(env), ..params };
             let _ = this.update(cx, |view, _| view.core.call::<TerminalStart>(params, Some(Pending::Start)));
         })
@@ -809,14 +853,25 @@ impl TerminalView {
     }
 
     pub fn popup_open(&self) -> bool {
-        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some() || self.news.is_some()
+        self.picker.is_some() || self.task.is_some() || self.search.is_some() || self.settings.is_some() || self.help.is_some() || self.news.is_some() || self.workspaces.naming.is_some()
     }
 
     /// With a connection of its own, since each start waits for the one before it.
     fn restore_previous(&mut self, cx: &mut Context<Self>) {
         self.restoring = true;
+        let links = self.claude_links;
+        let core = self.core.address().clone();
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async { nerdr_client::restore::restore_all(&shell_env::vars()) }).await;
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut env = shell_env::vars();
+                    if links {
+                        launch::with_links(&mut env);
+                    }
+                    nerdr_client::restore::restore_all(&core, &env)
+                })
+                .await;
             let _ = this.update(cx, |view, cx| {
                 view.restoring = false;
                 match done {
@@ -864,6 +919,12 @@ impl TerminalView {
         }
         if self.inbox_below {
             text += "inbox=bottom\n";
+        }
+        if !self.claude_links {
+            text += "links=off\n";
+        }
+        if !self.image_preview {
+            text += "image_preview=off\n";
         }
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");
@@ -1033,6 +1094,8 @@ impl TerminalView {
         }
     }
 }
+
+impl gpui::EventEmitter<crate::workspace::Event> for TerminalView {}
 
 impl Focusable for TerminalView {
     fn focus_handle(&self, _: &App) -> FocusHandle {

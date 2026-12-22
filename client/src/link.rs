@@ -157,28 +157,126 @@ impl Link {
     }
 }
 
-/// Connects to the core at `socket_path()`, and starts it first if it is not listening.
-pub fn connect() -> ConnectResult<(Link, Receiver<Message>)> {
-    let socket = paths::socket_path().map_err(io::Error::other)?;
-    connect_with(&socket, &binary(), false)
+/// A nerdr-core to talk to: where it listens, and how one is started when none does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Core {
+    socket: PathBuf,
+    /// `NERDR_CORE_SESSION` for a core that is started. Without it the core takes the one in
+    /// the environment, which a terminal in nerdr does not have, so the state stays its own.
+    session: Option<String>,
+    binary: Option<PathBuf>,
 }
 
-/// `socket_in_env` sets `NERDR_CORE_SOCKET` on a core that is started, so it
-/// listens where `socket` points. `connect` lets the core find the path itself.
-pub fn connect_with(socket: &Path, binary: &Path, socket_in_env: bool) -> ConnectResult<(Link, Receiver<Message>)> {
-    connect_or_start(socket, binary, socket_in_env, IfDown::Start, open)?
-        .ok_or(ConnectError::CoreDidNotStart)
+impl Core {
+    /// The one `NERDR_CORE_SOCKET` or `NERDR_CORE_SESSION` points at. A terminal in nerdr has
+    /// only the socket, and the session is its name, so a core started again from there does
+    /// not get the state of `default`.
+    pub fn from_env() -> io::Result<Core> {
+        let socket = paths::socket_path().map_err(io::Error::other)?;
+        Ok(Core::at(&socket).own_session(std::env::var_os("NERDR_CORE_SESSION"), std::env::var_os("NERDR_CORE_SOCKET")))
+    }
+
+    fn own_session(mut self, session: Option<OsString>, socket: Option<OsString>) -> Core {
+        if session.is_none_or(|s| s.is_empty()) && socket.is_some_and(|s| !s.is_empty()) {
+            self.session = Some(self.id());
+        }
+        self
+    }
+
+    /// Beside the one `from_env` reaches, so a test core's neighbours are not the user's.
+    pub fn named(id: &str) -> io::Result<Core> {
+        let socket = paths::socket_path().map_err(io::Error::other)?.with_file_name(format!("{id}.sock"));
+        Ok(Core { session: Some(id.to_string()), ..Core::at(&socket) })
+    }
+
+    pub fn at(socket: &Path) -> Core {
+        Core { socket: socket.to_path_buf(), session: None, binary: None }
+    }
+
+    /// Instead of the one `NERDR_CORE`, the folder of this binary or `PATH` gives.
+    pub fn with_binary(self, binary: &Path) -> Core {
+        Core { binary: Some(binary.to_path_buf()), ..self }
+    }
+
+    /// The name of the socket, as the core's `NERDR_CORE_SESSION` gives it.
+    pub fn id(&self) -> String {
+        self.session.clone().unwrap_or_else(|| self.socket.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()))
+    }
+
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    /// The core does not say which process it is, but the socket does.
+    pub fn pid(&self) -> io::Result<i32> {
+        peer_pid(&UnixStream::connect(&self.socket)?)
+    }
+
+    fn binary(&self) -> PathBuf {
+        self.binary.clone().unwrap_or_else(binary)
+    }
+}
+
+/// Starts the core first if it is not listening.
+pub fn connect(core: &Core) -> ConnectResult<(Link, Receiver<Message>)> {
+    connect_or_start(core, IfDown::Start, open)?.ok_or(ConnectError::CoreDidNotStart)
 }
 
 /// For the commands, which make a few calls after each other and do not need the
 /// reader thread. With `IfDown::Leave` the answer is `Ok(None)` when no core listens.
-pub fn connect_blocking(if_down: IfDown) -> ConnectResult<Option<(Connection, Option<VersionMismatch>)>> {
-    connect_blocking_with(&binary(), if_down)
+pub fn connect_blocking(core: &Core, if_down: IfDown) -> ConnectResult<Option<(Connection, Option<VersionMismatch>)>> {
+    connect_or_start(core, if_down, |socket| hello(socket).map(|(_, c, m)| (c, m)))
 }
 
-pub fn connect_blocking_with(binary: &Path, if_down: IfDown) -> ConnectResult<Option<(Connection, Option<VersionMismatch>)>> {
-    let socket = paths::socket_path().map_err(io::Error::other)?;
-    connect_or_start(&socket, binary, false, if_down, |socket| hello(socket).map(|(_, c, m)| (c, m)))
+/// How long the terminals get to go before the core is stopped anyway.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// Stops the terminals before the signal, so the list the core saves on it is empty, and a
+/// core with the same name later has nothing to open again. Nothing to do when no core listens.
+pub fn stop(core: &Core) -> io::Result<()> {
+    use nerdr_core_protocol::methods::{Empty, TerminalList, TerminalStop};
+    use nerdr_core_protocol::terminal::IdParams;
+    let Ok((_, mut c, _)) = hello(&core.socket) else { return Ok(()) };
+    let list = |c: &mut Connection| c.call::<TerminalList>(&Empty {}).map_err(io::Error::other);
+    for t in list(&mut c)?.terminals {
+        let _ = c.call::<TerminalStop>(&IdParams { id: t.id });
+    }
+    let until = std::time::Instant::now() + STOP_WAIT;
+    while !list(&mut c)?.terminals.is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let pid = core.pid()?;
+    // SAFETY: a signal to a process, with no memory shared.
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn peer_pid(stream: &UnixStream) -> io::Result<i32> {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut len = size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `pid` and `len` live through the call, and the length is the size of `pid`.
+    let answer = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &mut len) };
+    if answer != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(pid)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn peer_pid(stream: &UnixStream) -> io::Result<i32> {
+    use std::os::fd::AsRawFd;
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: `cred` and `len` live through the call, and the length is the size of `cred`.
+    let answer = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
+    if answer != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(cred.pid)
 }
 
 /// The core that came with this nerdr, also when `NERDR_CORE` points at another,
@@ -187,22 +285,16 @@ pub fn bundled_binary() -> PathBuf {
     binary_from(None, std::env::current_exe().ok().as_deref(), std::env::var_os("PATH"))
 }
 
-fn connect_or_start<T>(
-    socket: &Path,
-    binary: &Path,
-    socket_in_env: bool,
-    if_down: IfDown,
-    connect: impl Fn(&Path) -> ConnectResult<T>,
-) -> ConnectResult<Option<T>> {
-    match connect(socket) {
+fn connect_or_start<T>(core: &Core, if_down: IfDown, connect: impl Fn(&Path) -> ConnectResult<T>) -> ConnectResult<Option<T>> {
+    match connect(&core.socket) {
         Err(ConnectError::Io(e)) if not_listening(&e) => {}
         other => return other.map(Some),
     }
     if if_down == IfDown::Leave {
         return Ok(None);
     }
-    start_core(binary, socket_in_env.then_some(socket))?;
-    connect(socket).map(Some)
+    start_core(core)?;
+    connect(&core.socket).map(Some)
 }
 
 fn not_listening(e: &io::Error) -> bool {
@@ -211,11 +303,13 @@ fn not_listening(e: &io::Error) -> bool {
 
 /// The rules for starting the core (setsid, `/`, the error before the log) live
 /// only in the core, so `ls` makes it do that, and we show what it writes if it fails.
-fn start_core(binary: &Path, socket: Option<&Path>) -> ConnectResult<()> {
+fn start_core(core: &Core) -> ConnectResult<()> {
+    let binary = &core.binary();
     let mut command = Command::new(binary);
     command.args(["ls", "--json"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    if let Some(socket) = socket {
-        command.env("NERDR_CORE_SOCKET", socket);
+    command.env("NERDR_CORE_SOCKET", &core.socket);
+    if let Some(session) = &core.session {
+        command.env("NERDR_CORE_SESSION", session);
     }
     let output = command
         .output()
@@ -297,7 +391,7 @@ fn parse(line: &[u8]) -> Message {
 /// The core's binary: `NERDR_CORE`, else next to this binary, else in `PATH`.
 /// If it is nowhere, only the name is returned, so the error at start says what
 /// was tried.
-fn binary() -> PathBuf {
+pub(crate) fn binary() -> PathBuf {
     binary_from(std::env::var_os("NERDR_CORE"), std::env::current_exe().ok().as_deref(), std::env::var_os("PATH"))
 }
 
@@ -408,16 +502,44 @@ mod tests {
     #[test]
     fn a_missing_binary_gives_an_error_that_says_which() {
         let socket = folder("missing").join("k.sock");
-        let Err(e) = connect_with(&socket, Path::new("/finnes/ikke/nerdr-core"), true) else {
+        let Err(e) = connect(&Core::at(&socket).with_binary(Path::new("/finnes/ikke/nerdr-core"))) else {
             panic!("expected an error");
         };
         assert!(e.to_string().contains("/finnes/ikke/nerdr-core"), "{e}");
     }
 
     #[test]
+    fn a_core_by_id_listens_beside_the_one_in_the_environment() {
+        let core = Core::named("fagdag").unwrap();
+        assert_eq!(core.socket().file_name().unwrap(), "fagdag.sock");
+        assert_eq!(core.socket().parent(), paths::socket_path().unwrap().parent());
+        assert_eq!(core.id(), "fagdag");
+        assert_eq!(Core::at(Path::new("/tmp/x/jobb.sock")).id(), "jobb");
+    }
+
+    #[test]
+    fn a_core_started_from_a_terminal_in_nerdr_keeps_its_own_state() {
+        let core = || Core::at(Path::new("/tmp/n/fagdag.sock"));
+        let from_terminal = core().own_session(None, Some("/tmp/n/fagdag.sock".into()));
+        assert_eq!(from_terminal.session.as_deref(), Some("fagdag"));
+        assert_eq!(core().own_session(Some("test-1".into()), Some("/tmp/n/fagdag.sock".into())).session, None);
+        assert_eq!(core().own_session(None, None).session, None);
+    }
+
+    #[test]
     fn leaving_a_core_that_is_down_gives_none() {
         let socket = folder("down").join("k.sock");
-        let result = connect_or_start(&socket, Path::new("/finnes/ikke"), false, IfDown::Leave, open);
+        let result = connect_or_start(&Core::at(&socket).with_binary(Path::new("/finnes/ikke")), IfDown::Leave, open);
         assert!(matches!(result, Ok(None)));
+    }
+
+    #[test]
+    fn the_pid_of_the_one_listening_on_the_socket() {
+        let dir = std::env::temp_dir().join(format!("nerdr-pid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("s");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        assert_eq!(Core::at(&socket).pid().unwrap(), std::process::id() as i32);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

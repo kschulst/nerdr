@@ -369,11 +369,12 @@ because screen state needs no byte streams or credit-based flow control.
 | `session.list` → `{sessions}` | `Session`: id, name |
 | `session.rename {id, name}` → `Session` | new name; a terminal id renames its session; `name_taken` if another session has it |
 | `restore.take` → `{previous}` | what the previous core ran, once; see Restart |
+| `core.get` → `CoreInfo`, `core.rename {name}` → `CoreInfo` | the core itself: `id` (its `NERDR_CORE_SESSION`), `version`, and `name`, the one people see, which is absent until one is given. A name is not blank, has no control characters and is at most 64 characters (`invalid`). The id never changes, since every terminal has the socket it names; see Several cores |
 | `events.subscribe` → `{terminals, sessions}` | notifications for every terminal and session from now on, one name per event: `events.started` (the whole `Terminal`), `exited`, `removed`, `title`, `cwd`, `foreground`, `bell`, `status`, `labels` (all labels after the change), `size`, `session` (the whole `Session`, made or renamed) and `session_removed`. The others carry the id and what changed. The reply lists the terminals and sessions as they are, so none falls between a list and the subscription, and a terminal in it gets no `started`. `removed` follows `exited` when the terminal is stopped. Events arrive in the order they happened, between replies in the order they were queued. A call that changes nothing (a label set to its value, a resize to the same size) gives no event. One name per event, not one tagged `event`: a new event is then a new name, where a new value in a reply enum would break the released API |
 
 ### CLI
 
-`nerdr-core server | ls | start | read | send | stop | label | wait | sessions | rename`.
+`nerdr-core server | ls | start | read | send | stop | label | wait | sessions | rename | list | name | forget`.
 `ls` shows each terminal's session by name, `sessions` the ids and names, and
 `rename <session or terminal id> <name>` gives a session a new name. `start [--session ID |
 --session-name NAME] [--env]` joins or names a session, and `--env` gives the
@@ -385,6 +386,13 @@ terminals, it puts `[nerdr from t3]` before the text, so a hook in the receiver 
 the user did not type it. A slash command is marked too, so another Claude picks the model with `nerdr ny --modell`. The CLI does that and not the core, so it supports hooks and is no
 security boundary: anything that calls `terminal.input` itself sends without the mark. Every command is one API
 call, and `--json` prints the result.
+
+`name [<new name>]` prints the core's id and name, or gives it a new name. `list [--all]` is
+the one command that is not an API call: it reads the state directories beside this core's and
+asks each core that listens on `<id>.sock` beside this socket for its version and terminals.
+A core in it is one that runs or has a name, so the state left by cores started for a test
+stays out; `--all` shows them too. It never starts a core. `forget <id>` removes the state directory of a core
+that does not run, name and all, so it leaves the list.
 
 `nerdr-core events` is a hidden test client too: it subscribes and prints every `events.*` notification as a JSON line.
 
@@ -401,6 +409,8 @@ draws a terminal's screen on the terminal it runs in, and takes no input.
   (see Restart). The log is `core.log`;
   the previous one is kept as `core.log.old`. The core's stdout and stderr go
   there, so panics are logged too.
+- Name: `name` in the state directory, written through `name.new` and a rename. See Several
+  cores.
 - Lock: `<socket>.lock`, held for the life of the core. A second core on the
   same socket exits with code 1; with the lock held, an existing socket file is
   stale and is replaced. The socket's directory must be ours with mode `0700`,
@@ -408,6 +418,13 @@ draws a terminal's screen on the terminal it runs in, and takes no input.
 - Keep socket paths short: macOS allows 104 bytes.
 - `socket_path()` lives in `nerdr-core-protocol`, so every client finds the
   socket by the same rule.
+
+## Several cores
+
+A user can run several cores side by side, each with its own `NERDR_CORE_SESSION`. The
+session is the core's id: it names the socket and the state directory and never changes. The
+name people see is set with `core.rename` and kept in the state directory, so `list` shows it
+for a core that does not run. Clients pick which core they mean; the core knows only itself.
 
 ## Lifecycle
 

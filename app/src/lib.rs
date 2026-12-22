@@ -16,6 +16,7 @@ mod links;
 mod menu;
 mod picker;
 mod popup;
+mod preview;
 mod release;
 mod scale;
 mod search;
@@ -28,6 +29,7 @@ mod text_field;
 mod theme;
 mod topbar;
 mod update;
+mod workspace;
 
 use std::borrow::Cow;
 
@@ -43,10 +45,11 @@ use terminal::{Metrics, Target, TerminalView};
 /// For the screenshot test, which is a crate of its own, since it needs the main thread.
 #[doc(hidden)]
 pub mod for_tests {
-    pub use crate::core::connect_at;
+    pub use crate::core::connect;
     pub use crate::diff::Assets;
     pub use crate::settings::Saved;
     pub use crate::terminal::Target;
+    pub use crate::workspace::Naming;
 }
 
 /// Bundled from `app/fonts/`, so the app looks the same without it installed.
@@ -74,7 +77,7 @@ pub fn run() {
         }
         Some(id) => Target::Existing(id.into()),
     };
-    let link = match core::connect() {
+    let link = match nerdr_client::link::Core::from_env().and_then(|c| core::connect(&c)) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("nerdr-app: {e}");
@@ -119,7 +122,7 @@ pub fn run() {
 }
 
 fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
-    let link = match link.map_or_else(core::connect, Ok) {
+    let link = match link.map_or_else(|| nerdr_client::link::Core::from_env().and_then(|c| core::connect(&c)), Ok) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("nerdr-app: {e}");
@@ -146,7 +149,7 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
     let mut setup = Some((link, target));
     let window = cx.open_window(options, move |window, cx| {
         let (link, target) = setup.take().expect("the window opens once");
-        build_view(link, target, &saved, window, cx)
+        cx.new(|cx| workspace::Workspaces::new(link, target, &saved, window, cx))
     });
     cx.spawn(async move |cx| match window.await {
         Ok(window) => {

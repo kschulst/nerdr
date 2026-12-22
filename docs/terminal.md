@@ -192,8 +192,17 @@ med et `versjon`-felt.
 | `nerdr ny --fortsett <id>` | Fortsett en samtale i mappa den hørte til, som «hent samtale» |
 | `nerdr ny … --navn <navn> -- <prompt>` | Med et navn på sesjonen og i agentlista, og den første meldingen |
 | `nerdr ny … --modell <modell>` | Med en annen modell, som `claude --model`. Med `--fortsett` bytter den modell på en samtale |
-| `nerdr oppgrader` | Bytt til kjernen som kom med nerdr etter en oppdatering. Claude-ene startes på nytt med samtalen sin, og resten stoppes. Den spør først, eller ikke med `--ja`. |
+| `nerdr kjerner` | Kjernene, én per område i appen, med id, navn, om de kjører, versjon og antall terminaler. `--alle` tar med dem uten navn som er stoppet. |
+| `nerdr les <terminal>` | Skjermen til en terminal. `--linjer <n>` tar med de siste linjene over skjermen |
+| `nerdr send <terminal> <tekst>` | Send en melding, med avsenderen foran når den kommer fra en terminal i nerdr. Den sendes ikke til en Claude som spør om noe, eller til din egen terminal |
+| `nerdr vent <terminal>` | Vent på svaret på den siste meldingen fra terminalen du er i, også når den står i kø eller bare bakgrunnsjobber går, og skriv svaret. Utenfor nerdr er det svaret på den siste meldingen. Spør Claude-en om noe, kommer skjermen i stedet. `--tidsgrense <sekunder>` er 600 uten valget |
+| `nerdr oppgrader` | Bytt til kjernen som kom med nerdr etter en oppdatering, i alle kjernene som kjører en annen versjon. Claude-ene startes på nytt med samtalen sin, og resten stoppes. Den spør først, eller ikke med `--ja`. |
 | `nerdr forklar` | Hvordan nerdr brukes, skrevet for en agent som skal forklare det eller gjøre noe for deg. `nerdr --help` viser til den. |
+
+Kommandoene gjelder kjernen terminalen de kjører i hører til. Utenfor nerdr er det kjernen
+med navn når det er én, og ellers må du si hvilken med `--kjerne <id eller navn>`, som
+`nerdr --kjerne fagdag liste`. `nerdr ny --fortsett` sier fra og starter ikke samtalen når
+den kjører i en annen kjerne.
 
 I JSON fra `liste` er `tilstand` det Claude melder selv (`venter`, `jobber`,
 `klar` eller `feil`), eller `null` når nerdr ikke kjenner statusen. `merke` er det agentlista viser (`spør`, `feil`, `ulest`, `jobber`, `sett` eller
@@ -201,16 +210,17 @@ I JSON fra `liste` er `tilstand` det Claude melder selv (`venter`, `jobber`,
 for `spør`, `feil` og `ulest`, `jobber` for `jobber` og `starter`, og `ferdig` for `sett`.
 `sett` er da du sist var inne i Claude-en i nerdr, i millisekunder som
 `endret`, eller `null` når nerdr ikke har sett den. `terminal` er id-en i
-kjernen, som `t3`, og den du gir til `nerdr-core read`, `send` og `wait`. `pane`
+kjernen, som `t3`, og den du gir til `nerdr les`, `send` og `vent`. `pane`
 har samme verdi, for dem som leser det fra før. `sesjon` er navnet på sesjonen,
 `sesjon_id` id-en i kjernen, som `s2`, som står fast når navnet endres, og
 `vindu` nummeret på fanen. `forelder` er terminalen til Claude-en som startet
 den med `nerdr ny`, eller `null`. `ny` har også `sesjon` og `sesjon_id`.
 
-Skillen i `skill/nerdr/SKILL.md` lærer en Claude å bruke disse kommandoene og
-`nerdr-core` til å lese og styre de andre. Den installeres ikke. Vil du ha
-den, kopier `skill/nerdr` til `~/.claude/skills/`. `avinstaller.sh` fjerner
-skillen som `installer.sh` i 0.14 la der.
+Pluginen nerdr til Claude Code lærer en Claude å bruke disse kommandoene til å
+lese og styre de andre. Den installeres med
+`/plugin install nerdr --marketplace nicolayro/nerdr` i Claude Code, og
+skillen står i `plugin/skills/nerdr/SKILL.md`. `avinstaller.sh` fjerner
+skillen som `installer.sh` i 0.14 la i `~/.claude/skills/`.
 
 ## Innstillinger
 
@@ -245,7 +255,7 @@ hoppes over, og fila kan slettes.
 | `NERDR_MAPPER` | Mappene mappevelgeren søker under, i tillegg til dem du har brukt Claude i. Kolonseparert, som `~/git:~/kode`. Standard er `~`. |
 | `NERDR_PREFIKS` | Prefikset, skrevet som `C-a`, `M-a` eller `C-Space`. Standard er `C-b`. |
 | `NERDR_CORE` | Stien til `nerdr-core`. Standard er den ved siden av `nerdr`, ellers den i `PATH`. |
-| `NERDR_CORE_SESSION` | Navnet på kjernen, så du kan ha flere, som en til prøving. Standard er `default`. |
+| `NERDR_CORE_SESSION` | Id-en til kjernen, så du kan ha flere, som en til prøving. Standard er `default`. `--kjerne` går foran. |
 | `CLAUDE_CONFIG_DIR` | Katalogen til Claude Code, som for Claude Code selv. Standard er `~/.claude`. |
 
 

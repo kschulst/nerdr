@@ -31,6 +31,8 @@ tmux brukes bare som vert for nerdr i `scripts/tui-test.sh`.
 
 I klienten heter de på engelsk det som står i parentes.
 
+- **Kjerne** (`link::Core`) er én nerdr-core, med id-en fra `NERDR_CORE_SESSION` og
+  socketen sin. Det er ikke en sesjon: sesjonene er grupperinger av terminaler inni kjernen.
 - **Terminal** er det kjernen kjører (`Terminal`, `TerminalId`, `t3`). **Sesjon** er
   kjernen sin (`SessionId`, `Terminal.session`, `s2`), med et navn som kan endres, og
   **fane** (`Tab`) er én terminal i den. nerdr grupperer på id-en og viser navnet. Det

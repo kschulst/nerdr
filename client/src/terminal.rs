@@ -20,6 +20,7 @@ const DIFF_ASKED: &str = "nerdr.diff.bedt";
 pub(crate) const PARENT: &str = "nerdr.forelder";
 /// The conversation a Claude runs, so it can continue after a restart.
 const CONVERSATION: &str = "nerdr.samtale";
+const NAMED: &str = "nerdr.navngitt";
 
 const CLAUDE_CODE: &str = "claude-code";
 
@@ -100,6 +101,8 @@ pub struct Labels {
     pub parent: Option<TerminalId>,
     pub diff: Option<DiffRequest>,
     pub conversation: Option<ConversationId>,
+    /// Someone gave the session its name, so it goes before the title Claude Code sets.
+    pub named: bool,
 }
 
 /// What `nerdr diff` last asked the app to show in the terminal.
@@ -125,13 +128,17 @@ impl Labels {
                 asked: Timestamp::from_millis(labels.get(DIFF_ASKED).and_then(|s| s.parse().ok()).unwrap_or(0)),
             }),
             conversation: labels.get(CONVERSATION).and_then(|c| ConversationId::parse(c)),
+            named: labels.contains_key(NAMED),
         }
     }
 
     /// For `terminal.start` with a Claude.
-    pub fn for_claude_start(parent: Option<&TerminalId>) -> BTreeMap<String, String> {
+    pub fn for_claude_start(parent: Option<&TerminalId>, named: bool) -> BTreeMap<String, String> {
         let mut labels = Labels::for_shell_start();
         labels.insert(FOR_CLAUDE.into(), "1".into());
+        if named {
+            labels.insert(NAMED.into(), "1".into());
+        }
         if let Some(parent) = parent {
             labels.insert(PARENT.into(), parent.to_string());
         }
@@ -147,6 +154,11 @@ impl Labels {
 /// For `terminal.label`: you were inside the terminal at `at`.
 pub fn mark_seen(id: &TerminalId, at: Timestamp) -> LabelParams {
     LabelParams { id: id.to_string(), set: BTreeMap::from([(SEEN.into(), at.millis().to_string())]), remove: Vec::new() }
+}
+
+/// For `terminal.label`: someone gave the session the terminal is in, its name.
+pub fn mark_named(id: &TerminalId) -> LabelParams {
+    LabelParams { id: id.to_string(), set: BTreeMap::from([(NAMED.into(), "1".into())]), remove: Vec::new() }
 }
 
 /// For `terminal.label`: the conversation the terminal runs, or none.
@@ -372,7 +384,7 @@ mod tests {
     fn the_labels_nerdr_writes_are_the_ones_it_reads() {
         let id = TerminalId::from("t3");
         let parent = TerminalId::from("t1");
-        let started = Labels::parse(&Labels::for_claude_start(Some(&parent)));
+        let started = Labels::parse(&Labels::for_claude_start(Some(&parent), false));
         assert!(started.by_nerdr && started.for_claude);
         assert_eq!(started.parent, Some(parent));
         let shell = Labels::parse(&Labels::for_shell_start());
@@ -432,7 +444,7 @@ mod tests {
         assert!(t.claude && t.status().is_some());
         t.set_status(None);
         assert!(!t.claude && t.status().is_none());
-        t.set_labels(Labels::parse(&Labels::for_claude_start(None)));
+        t.set_labels(Labels::parse(&Labels::for_claude_start(None, false)));
         assert!(t.claude);
     }
 

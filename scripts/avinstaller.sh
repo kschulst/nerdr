@@ -84,4 +84,4 @@ fi
 if [ -n "${NERDR_MAPPER:-}" ]; then
   printf '  %-22s %s\n' NERDR_MAPPER "i skallets oppstartsfil, om du vil fjerne den"
 fi
-printf '  %-22s %s\n' kjernen "er den i gang, kjører den med terminalene til du stopper dem"
+printf '  %-22s %s\n' kjernene "de som er i gang, kjører med terminalene til du stopper dem"

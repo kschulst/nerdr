@@ -41,6 +41,9 @@ sett_versjon() {
   sed -i.bak "s/^version = \".*\"$/version = \"$ny\"/" "$1" && rm "$1.bak"
 }
 sett_versjon "$rot/Cargo.toml"
+# Claude Code henter pluginen på nytt når versjonen endres, så skillen kommer med releasen.
+plugin=$rot/plugin/.claude-plugin/plugin.json
+sed -i.bak "s/^  \"version\": \".*\",$/  \"version\": \"$ny\",/" "$plugin" && rm "$plugin.bak"
 kjernen=uendret
 if [ -z "$samme_kjerne" ] && ! git diff --quiet "$forrige" HEAD -- core/ \
   ':(exclude,glob)core/crates/*/tests/**' ':(exclude)core/docs' ':(exclude)core/CLAUDE.md'; then
@@ -63,11 +66,11 @@ trap 'rm -f "$notater"' EXIT
 } > "$notater"
 ${EDITOR:-vi} "$notater"
 if ! grep -q '^[^#[:space:]]' "$notater"; then
-  git checkout -q -- Cargo.toml Cargo.lock core/
+  git checkout -q -- Cargo.toml Cargo.lock core/ plugin/
   feil "ingen notater, så ingenting er endret"
 fi
 
-git add Cargo.toml Cargo.lock core/
+git add Cargo.toml Cargo.lock core/ plugin/
 git commit -q -m "Versjon $ny"
 git tag -a "v$ny" --cleanup=strip -F "$notater"
 echo

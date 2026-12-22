@@ -28,6 +28,7 @@ enum Item {
     Task,
     Sessions,
     Resume,
+    NewSpace,
 }
 
 impl Item {
@@ -45,12 +46,13 @@ impl Item {
             Item::Task => "Ny chat …",
             Item::Sessions => "Sesjoner …",
             Item::Resume => "Søk i samtaler …",
+            Item::NewSpace => "Nytt område …",
         }
     }
 
     fn keys(&self) -> &'static str {
         let command = match self {
-            Item::OpenLink(_) | Item::CopyLink(_) => return "",
+            Item::OpenLink(_) | Item::CopyLink(_) | Item::NewSpace => return "",
             Item::Copy => Command::Copy,
             Item::Paste => Command::Paste,
             Item::Shell => Command::Shell,
@@ -81,7 +83,8 @@ impl Menu {
 
     /// For the room in the list that no card takes.
     pub fn list(at: Point<Pixels>) -> Menu {
-        Menu { at, groups: vec![vec![Item::New, Item::Task, Item::Sessions, Item::Resume], vec![Item::Help, Item::Settings]] }
+        let groups = vec![vec![Item::New, Item::Task, Item::Sessions, Item::Resume], vec![Item::NewSpace], vec![Item::Help, Item::Settings]];
+        Menu { at, groups }
     }
 }
 
@@ -101,6 +104,10 @@ impl TerminalView {
             Item::Task => self.open_task(),
             Item::Sessions => self.open_tab(crate::popup::Tab::Sessions, window, cx),
             Item::Resume => self.open_tab(crate::popup::Tab::Resume, window, cx),
+            Item::NewSpace => {
+                self.workspaces.naming = Some(crate::workspace::Naming { text: String::new(), space: None });
+                self.workspaces.menu = true;
+            }
         }
     }
 }

@@ -38,6 +38,21 @@ På macOS tegner `cargo build -p nerdr-core && cargo test -p nerdr-app --test sc
 vinduet med Metal uten å vise det, mot en egen kjerne, og skriver det til
 `target/skjermbilder/vindu.png` og med diffen åpen til `diff.png`. Uten `--ignored` hopper testen over, siden CI ikke har GPU.
 
+## Områder
+
+Hvert område er en egen nerdr-core, og vinduet viser ett om gangen, så det som venter i de
+andre, vises ikke. Navnet på området du er i står først i feltet øverst i lista, og et
+klikk på det åpner lista over områdene, med Nytt område og × for å lukke et. Med bare ett
+område står det ingenting der, og det neste lages med Nytt område … i høyreklikkmenyen i
+lista. Et dobbeltklikk på et navn i lista gir nytt navn. Å lukke stopper terminalene i
+området og så kjernen, og kjernen glemmes, så den forsvinner fra `nerdr kjerner`.
+
+Navnet er kjernens eget (`core.rename`), så kommandoene viser det samme. Kjernen appen startes
+mot er alltid den første og kan ikke lukkes. Et nytt område får en kort id (`k3f9a`), og appen
+starter alle kjernene i lista når den åpnes, også de med navn som er laget utenfor appen.
+`spaces` i innstillingsfila husker rekkefølgen og `space` hvor du var (`workspace.rs`). Kjører
+appen mot en testkjerne som `gui`, heter nøkkelen `spaces-gui`.
+
 ## Taster
 
 Midlertidige, til prefikstastene fra TUI-en kommer. Tabellen er for macOS. På Linux er

@@ -14,6 +14,11 @@ pub fn config_dir() -> Option<PathBuf> {
     xdg_dir(std::env::var_os("XDG_CONFIG_HOME"), std::env::var_os("HOME"), ".config")
 }
 
+/// The app's settings. The commands read the few that are about the Claudes they start.
+pub fn settings_file() -> Option<PathBuf> {
+    Some(config_dir()?.join("innstillinger"))
+}
+
 fn data_dir_in(xdg: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
     xdg_dir(xdg, home, ".local/share")
 }

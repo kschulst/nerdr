@@ -5,6 +5,7 @@
 pub mod agent;
 pub mod claude_code;
 pub mod cleanup;
+pub mod cores;
 pub mod dirs;
 pub mod event;
 pub mod history;

@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
-    linear_color_stop, linear_gradient, point, prelude::*, svg,
+    AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString,
+    Stateful, Window, deferred, div, linear_color_stop, linear_gradient, point, prelude::*, svg,
 };
 
 use crate::scale::px;
@@ -10,7 +10,7 @@ use crate::shortcuts::{self, Command};
 use nerdr_client::agent::{Activity, Badge};
 use nerdr_client::id::TerminalId;
 use nerdr_client::time::Timestamp;
-use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange, section_of};
+use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
 
 use crate::terminal::TerminalView;
 use crate::glide::glide;
@@ -298,10 +298,9 @@ pub fn rows(view: &TerminalView) -> Vec<TerminalId> {
 pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view, window.scale_factor());
     let now = Timestamp::now().millis();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(&look, cx));
+    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(view, &look, cx));
     let mut work: Option<Div> = None;
     let mut order = Vec::new();
-    let mut run_waits = false;
     let mut inbox_rows: Option<Div> = None;
     for (kind, entries) in sections(view) {
         let (key, title) = (kind.key(), title_of(kind));
@@ -311,8 +310,8 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         let count: usize = entries.iter().map(|e| e.cards().len()).sum();
         for e in entries.iter().filter(|e| shown(view, kind, e)) {
             let (id, parts) = match e {
-                Entry::Card(c) => (c.id.to_string(), card_rows(view, c, None, false, hovered, &look, now, cx)),
-                Entry::Batch(b) => (format!("batch-{}", b.id), batch_rows(view, b, hovered, &look, now, cx)),
+                Entry::Card(c) => (c.id.to_string(), card_rows(view, c, kind, None, false, hovered, &look, now, cx)),
+                Entry::Batch(b) => (format!("batch-{}", b.id), batch_rows(view, b, kind, hovered, &look, now, cx)),
             };
             order.push(id.clone());
             rows = rows.child(glide(id, &view.motion, glides(view), div().flex().flex_col().gap(px(2.0)).children(parts)));
@@ -322,13 +321,13 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
             // What waits and what you work with are one run of rows with a line between, which
             // glides with the cards, since a gap that stood still while they moved looked odd.
             (Layout::Inbox, _) => {
-                let mut run = work.take().unwrap_or_else(|| div().flex().flex_col().gap(px(2.0)));
-                if kind == Section::Recent && run_waits {
+                let mut run = work.take().unwrap_or_else(|| div().flex().flex_col().gap(px(2.0))).child(rows);
+                // Also with nothing under, so the line always tells where the inbox ends.
+                if kind == Section::Waiting {
                     order.push(DIVIDER.to_string());
                     run = run.child(glide(DIVIDER, &view.motion, glides(view), divider(&look)));
                 }
-                run_waits = kind == Section::Waiting;
-                work = Some(run.child(rows));
+                work = Some(run);
             }
             _ => {
                 // Open, the rows show how many there are; folded, the count stands in for them.
@@ -378,6 +377,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 .child(rows)
         }))
         .children(crate::update::render(view, cx))
+        .children(space_menu(view, &look, cx))
         .child(
             div()
                 .absolute()
@@ -397,12 +397,250 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         )
 }
 
+/// The name of the space you are in, in the field at the top, with two or more. The first
+/// one is made from the menu in the list.
+fn space_chip(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let bar = &view.workspaces;
+    let label = bar.labels.get(bar.active).cloned().unwrap_or_default();
+    let chip = div()
+        .id("space-chip")
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.0))
+        .px(px(6.0))
+        .py(px(3.0))
+        .rounded(px(6.0))
+        .text_color(l.dim)
+        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
+        .when(bar.menu, |d| d.bg(l.glass(0.1)).text_color(l.bright))
+        .when(bar.switching(), |d| d.bg(l.glass(0.14)).text_color(l.bright))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                view.workspaces.menu = !view.workspaces.menu;
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+    chip.max_w(px(110.0))
+        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.0)).child(label))
+        .child(div().flex_none().text_size(px(11.0)).text_color(l.dim).child("▾"))
+}
+
+/// Under the field, over the list, and painted after `space_menu_outside`.
+fn space_menu(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Option<impl IntoElement> {
+    use crate::workspace::{Event, Naming};
+    let bar = &view.workspaces;
+    if !(bar.menu || bar.error.is_some()) {
+        return None;
+    }
+    let field = |n: &Naming, hint: &str| {
+        // The caret is laid over the hint, so the hint stays where the name will begin.
+        let text = if n.text.is_empty() {
+            let caret = div().absolute().top_0().left(px(-3.0)).text_color(l.bright).child("▏");
+            div().relative().text_color(l.quiet).child(hint.to_string()).child(caret)
+        } else {
+            div().text_color(l.bright).child(format!("{}▏", n.text))
+        };
+        div().flex().items_center().gap(px(8.0)).px(px(10.0)).py(px(6.0)).rounded(px(7.0)).bg(l.glass(0.08)).child(text.flex_1())
+    };
+    let row = |id: SharedString| div().id(id).flex().items_center().gap(px(8.0)).px(px(10.0)).py(px(6.0)).rounded(px(7.0)).cursor_pointer();
+    let mut rows = div().flex().flex_col().gap(px(1.0));
+    for (i, label) in bar.labels.iter().enumerate() {
+        let here = i == bar.active;
+        if let Some(n) = bar.naming.as_ref().filter(|n| n.space == Some(i)) {
+            rows = rows.child(field(n, "Navn"));
+            continue;
+        }
+        if here && bar.closing {
+            let stops = match view.roster.terminals().len() {
+                0 => "Ingen terminaler stoppes.".to_string(),
+                1 => "Terminalen i det stoppes.".to_string(),
+                n => format!("De {n} terminalene i det stoppes."),
+            };
+            let button = |id: &'static str, text: &'static str| {
+                div().id(id).flex_none().px(px(7.0)).py(px(2.0)).rounded(px(6.0)).cursor_pointer().hover(|s| s.bg(l.glass(0.1))).child(text)
+            };
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(7.0))
+                    .bg(l.glass(0.06))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_color(l.bright).child(format!("Lukke {label}?")))
+                            .child(div().text_size(px(11.0)).text_color(l.quiet).child(stops)),
+                    )
+                    .child(button("space-close", "Lukk").text_color(l.failed).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                            view.workspaces.closing = false;
+                            view.workspaces.menu = false;
+                            cx.emit(Event::Close(i));
+                            cx.stop_propagation();
+                        }),
+                    ))
+                    .child(button("space-keep", "Avbryt").text_color(l.dim).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                            view.workspaces.closing = false;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )),
+            );
+            continue;
+        }
+        let group = SharedString::from(format!("space-row-{i}"));
+        let name = label.clone();
+        let rename = div()
+            .id(SharedString::from(format!("space-pencil-{i}")))
+            .flex_none()
+            .p(px(4.0))
+            .rounded(px(5.0))
+            .text_color(l.quiet)
+            .opacity(0.0)
+            .group_hover(group.clone(), |s| s.opacity(1.0))
+            .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
+            .child(svg().path("pencil.svg").size(px(11.0)).text_color(l.dim))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                    view.workspaces.naming = Some(Naming { text: name.clone(), space: Some(i) });
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            );
+        let close = (i > 0).then(|| {
+            div()
+                .id(SharedString::from(format!("space-x-{i}")))
+                .flex_none()
+                .px(px(5.0))
+                .rounded(px(5.0))
+                .text_color(l.quiet)
+                .opacity(0.0)
+                .group_hover(group.clone(), |s| s.opacity(1.0))
+                .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
+                .child("×")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, _: &MouseDownEvent, _, cx| {
+                        cx.emit(Event::AskClose(i));
+                        cx.stop_propagation();
+                    }),
+                )
+        });
+        rows = rows.child(
+            row(SharedString::from(format!("space-{i}")))
+                .group(group)
+                .when(here, |d| d.bg(l.glass(0.08)))
+                .hover(|s| s.bg(l.glass(0.1)))
+                .child(div().flex_none().size(px(6.0)).rounded_full().bg(if here { l.bright } else { l.quiet }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(if here { l.bright } else { l.dim })
+                        .child(label.clone()),
+                )
+                .child(rename)
+                .children(close)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                        view.workspaces.menu = false;
+                        cx.emit(Event::Go(i));
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    let new = match bar.naming.as_ref().filter(|n| n.space.is_none()) {
+        Some(n) => field(n, "Navn på nytt område").into_any_element(),
+        None => row("space-new".into())
+            .text_color(l.dim)
+            .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
+            .child(div().flex_none().w(px(6.0)).text_size(px(13.0)).child("+"))
+            .child("Nytt område")
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                    view.workspaces.naming = Some(Naming { text: String::new(), space: None });
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+    };
+    let menu = div()
+        .id("space-menu")
+        .absolute()
+        .top(px(42.0))
+        .left(px(8.0))
+        .right(px(8.0))
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .p(px(4.0))
+        .rounded(px(10.0))
+        .bg(hsla(l.theme.raised))
+        .border_1()
+        .border_color(l.glass(0.12))
+        .shadow(vec![shadow(l.theme.shade(0.3), 4.0, 16.0, 0.0, l.zoom)])
+        .text_size(px(12.5))
+        .children(bar.error.clone().map(|e| div().px(px(10.0)).py(px(6.0)).text_color(l.failed).child(e)))
+        .child(rows)
+        .child(div().h(px(1.0)).mx(px(6.0)).bg(l.glass(0.08)))
+        .child(new)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    Some(deferred(menu))
+}
+
+/// Over the whole window, so a click anywhere outside the space menu closes it, as with the
+/// other popups.
+pub fn space_menu_outside(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div> {
+    let bar = &view.workspaces;
+    if !(bar.menu || bar.error.is_some()) {
+        return None;
+    }
+    let close = |view: &mut TerminalView, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<TerminalView>| {
+        let bar = &mut view.workspaces;
+        (bar.menu, bar.naming, bar.closing, bar.error) = (false, None, false, None);
+        cx.stop_propagation();
+        cx.notify();
+    };
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(close))
+            .on_mouse_down(MouseButton::Right, cx.listener(close))
+            .on_mouse_down(MouseButton::Middle, cx.listener(close)),
+    )
+}
+
 /// The card, and under it the shells of the agent you are in. Only the row with the keys has
-/// a surface, as in the rest of the list. `fold` is what folds the batch the card leads.
+/// a surface, as in the rest of the list. `fold` is what folds the batch the card leads, and
+/// `kind` the section it stands in, which for the lead of a batch is the batch's.
 #[allow(clippy::too_many_arguments)]
 fn card_rows(
     view: &TerminalView,
     c: &Card,
+    kind: Section,
     mut fold: Option<Stateful<Div>>,
     one_line: bool,
     hovered: bool,
@@ -420,7 +658,7 @@ fn card_rows(
     let only = |id: &TerminalId| if !in_space || shown(id) == Shown::Focused { shown(id) } else { Shown::No };
     let look_of = match view.layout {
         // Only what waits gets two lines, so the size shows where the list divides.
-        Layout::Inbox if section_of(c, Layout::Inbox) == Section::Waiting => Weight::Full,
+        Layout::Inbox if kind == Section::Waiting => Weight::Full,
         Layout::Inbox => Weight::Idle,
         _ if is_idle(c) => Weight::Idle,
         _ => Weight::Full,
@@ -438,7 +676,7 @@ fn card_rows(
 /// The lead with a dot for each of the others on its card, or a heading of their own when the
 /// lead is gone. Open, the dots are the rows under, and an opened batch has an arrow that
 /// folds it.
-fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Vec<AnyElement> {
+fn batch_rows(view: &TerminalView, b: &Batch, kind: Section, hovered: bool, l: &Look, now: u64, cx: &mut Context<TerminalView>) -> Vec<AnyElement> {
     let open = open(view, b);
     let locked = view.open_batches.contains(&b.id);
     let id = b.id.clone();
@@ -481,7 +719,7 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
         Some(lead) => {
             let mut lead = lead.clone();
             lead.badge = strongest.or(lead.badge);
-            card_rows(view, &lead, fold, false, hovered, l, now, cx)
+            card_rows(view, &lead, kind, fold, false, hovered, l, now, cx)
         }
         None => vec![
             div()
@@ -501,7 +739,7 @@ fn batch_rows(view: &TerminalView, b: &Batch, hovered: bool, l: &Look, now: u64,
     let under = under(view, b);
     if !under.is_empty() {
         let rows = div().flex().flex_col().gap(px(2.0)).ml(px(18.0));
-        out.push(rows.children(under.into_iter().flat_map(|c| card_rows(view, c, None, true, hovered, l, now, cx))).into_any_element());
+        out.push(rows.children(under.into_iter().flat_map(|c| card_rows(view, c, kind, None, true, hovered, l, now, cx))).into_any_element());
     }
     out
 }
@@ -528,7 +766,8 @@ fn glow(color: nerdr_core_protocol::display::Rgb, radius: f32, strength: f32, co
 /// The way into the popup for those who do not know the keys: the field opens it on the
 /// sessions, and + on a new one. It searches also when the list is empty, since the page in
 /// the card shows how to start one then.
-fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+fn search_field(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let named = view.workspaces.labels.len() > 1;
     let new = div()
         .id("new-session-button")
         .flex()
@@ -555,7 +794,7 @@ fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
         .flex()
         .items_center()
         .gap(px(9.0))
-        .pl(px(10.0))
+        .pl(px(if named { 4.0 } else { 10.0 }))
         .pr(px(4.0))
         .py(px(4.0))
         .mt(px(2.0))
@@ -567,13 +806,15 @@ fn search_field(l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
         .text_color(l.quiet)
         .cursor_pointer()
         .hover(|s| s.bg(l.glass(0.06)))
+        .when(named, |d| d.child(space_chip(view, l, cx)).child(div().flex_none().w(px(1.0)).h(px(14.0)).bg(l.glass(0.12))))
         .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.quiet))
-        .child(div().flex_1().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
+        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
         .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(Command::Sessions)))
-        .child(new)
+        .when(!named, |d| d.child(new))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                view.workspaces.menu = false;
                 view.open_tab(crate::popup::Tab::Sessions, window, cx);
                 cx.stop_propagation();
                 cx.notify();

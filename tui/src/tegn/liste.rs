@@ -207,7 +207,7 @@ pub(super) fn kort_for(app: &App, terminal: &Terminal, merke: Badge) -> Vec<kort
             Some(Agent::Leftover) => Some(format!("{} kjører", terminal.tab_name())),
             _ => None,
         }
-        .or_else(|| text::own_name(terminal, repo).map(str::to_string))
+        .or_else(|| text::own_name(terminal).map(str::to_string))
         .or_else(|| terminal.task().map(str::to_string)),
         navn: terminal.session_name.clone(),
         sted: app.sted(terminal),

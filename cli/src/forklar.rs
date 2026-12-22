@@ -1,6 +1,6 @@
 //! `nerdr forklar`: hvordan nerdr brukes, skrevet for en agent som skal
-//! forklare det for brukeren eller gjøre noe for dem. Skillen i
-//! `skill/nerdr` er valgfri og handler om å styre andre Claude-er, så det
+//! forklare det for brukeren eller gjøre noe for dem. Pluginen i
+//! `plugin/` er valgfri og handler om å styre andre Claude-er, så det
 //! agenten vet om å bruke nerdr, er det den leser her, via pekeren i
 //! `nerdr --help`.
 
@@ -10,7 +10,7 @@ use crate::hjelp::MERKER;
 
 /// Det brukeren vil, med musen og med tastaturet. Musen står først, for de
 /// fleste kan ikke tastene.
-const OFTEST: [(&str, &str, &str); 17] = [
+const OFTEST: [(&str, &str, &str); 19] = [
     ("Starte en ny Claude", "knappen for ny sesjon øverst i agentlista, søk fram mappa og trykk ⏎", "Cmd+N"),
     ("Spørre om noe uten et prosjekt", "", "Cmd+Shift+N"),
     ("Fortsette en tidligere samtale", "", "Cmd+R"),
@@ -27,7 +27,9 @@ const OFTEST: [(&str, &str, &str); 17] = [
     ("Bare ett kort på skjermen, eller alle igjen", "knappen ved siden av lista", "Cmd+Enter"),
     ("Kopiere tekst", "dra over teksten, og trykk Cmd+C. Sporer programmet musen, holder du Shift", "Cmd+C"),
     ("Større eller mindre skrift", "", "Cmd+plus, Cmd+minus, Cmd+0"),
+    ("Se et bilde Claude har fått eller skrevet stien til", "hold musen over lenken, og Cmd+klikk for å åpne det. Lenkene fra Claude Code slås av i innstillingene og gjelder Claude-er som startes etterpå", ""),
     ("Innstillinger og alle tastene", "", "Cmd+, og Cmd+?"),
+    ("Et eget område, så det som venter i de andre, ikke vises", "høyreklikk i agentlista og velg Nytt område …", ""),
 ];
 
 pub fn tekst() -> String {
@@ -90,6 +92,8 @@ Merkene i agentlista:
 - **Flere terminaler ved siden av hverandre:** hver terminal i en sesjon har et kort
   og står ved siden av de andre. Cmd+T starter et skall.
 - **Endre taster:** de kan ikke bindes om.
+- **Områder:** hvert område har sin egen kjerne, med navnet på området. Navnet øverst
+  i agentlista bytter mellom dem, og × i lista over dem lukker et og stopper Claude-ene i det.
 
 ## Det du kan gjøre selv
 
@@ -108,6 +112,9 @@ Merkene i agentlista:
   `nerdr diff <lenke til en PR på GitHub>` viser PR-en fra en lokal klone.
   Kommentarene brukeren skriver i diffen, kommer til deg som meldinger. Bruk
   det når brukeren vil se over endringene eller reviewe en PR sammen med deg.
+- Kommandoene gjelder kjernen du kjører i. Har brukeren flere områder og du
+  står utenfor nerdr, si hvilken med `--kjerne <navn eller id>`. `nerdr kjerner`
+  lister dem.
 - Endre ikke skallets oppstartsfil uten å spørre brukeren.
 
 ## Feil og ønsker

@@ -11,7 +11,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use nerdr_client::link::{Link, Message, connect_with};
+use nerdr_client::link::{Core, Link, Message, connect};
 
 pub const WAIT: Duration = Duration::from_secs(10);
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -55,9 +55,21 @@ impl IsolatedCore {
         core
     }
 
+    #[allow(dead_code)] // the test files use different parts
+    pub fn exits_within(&mut self, wait: Duration) -> bool {
+        let start = Instant::now();
+        while self.child.try_wait().unwrap().is_none() {
+            if start.elapsed() > wait {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
     pub fn connect(&self) -> (Link, Receiver<Message>) {
         // The core listens already, so the binary is not needed.
-        connect_with(&self.socket, Path::new("nerdr-core"), true).expect("could not connect")
+        connect(&Core::at(&self.socket)).expect("could not connect")
     }
 }
 
@@ -80,7 +92,7 @@ impl Drop for IsolatedCore {
 
 /// `NERDR_CORE`, else the core is built in `target/kjerne` so we do not write in
 /// another worktree's target folder. Built once per test process.
-fn core_binary() -> PathBuf {
+pub fn core_binary() -> PathBuf {
     static BINARY: OnceLock<PathBuf> = OnceLock::new();
     static BUILD: Mutex<()> = Mutex::new(());
     BINARY

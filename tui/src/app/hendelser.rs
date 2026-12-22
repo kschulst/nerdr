@@ -5,7 +5,7 @@ use nerdr_client::agent::{Agent, leftovers};
 use nerdr_client::event::Event;
 use nerdr_client::id::{SessionId, TerminalId};
 use nerdr_client::repo::Repo;
-use nerdr_client::terminal::mark_seen;
+use nerdr_client::terminal::{mark_named, mark_seen};
 use nerdr_client::time::Timestamp;
 use nerdr_core_protocol::ErrorKind;
 use nerdr_core_protocol::rpc::RpcError;
@@ -88,7 +88,13 @@ impl App {
                 if matches!(&self.popup, Some(Popup::Navn(n)) if n.sesjon == sesjon.id.as_str()) {
                     self.popup = None;
                 }
-                let hendelse = Event::Session { id: SessionId::from(sesjon.id.as_str()), name: sesjon.name };
+                let id = SessionId::from(sesjon.id.as_str());
+                let i_sesjonen: Vec<TerminalId> =
+                    self.roster.terminals().iter().filter(|t| t.session == id).map(|t| t.id.clone()).collect();
+                for t in &i_sesjonen {
+                    self.kall("terminal.label", json!(mark_named(t)), Svar::Ingenting);
+                }
+                let hendelse = Event::Session { id, name: sesjon.name };
                 self.roster.apply(&hendelse, &Register(&*self.ut));
                 self.oppdater_lista();
                 true

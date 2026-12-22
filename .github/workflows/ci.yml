@@ -39,8 +39,7 @@ jobs:
         with:
           version: 0.17.1
       # Bare biblioteket caches. Finnes det, trenger build.rs verken kilden
-      # eller Zig-pakkene. Nøkkelen er Rust-targetet og ikke runneren, fordi
-      # x86_64-apple-darwin bygges på en ARM-runner.
+      # eller Zig-pakkene.
       - id: ghostty
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

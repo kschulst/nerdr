@@ -11,7 +11,13 @@ const NAVN: &str = "nerdr-tui";
 
 /// `exec`, så TUI-et får terminalen, signalene og exit-koden selv.
 pub fn åpne() -> io::Result<()> {
-    let feil = Command::new(binær()).exec();
+    let mut kommando = Command::new(binær());
+    // Uten `--kjerne` finner TUI-et kjernen selv, som før.
+    if crate::kommandoer::ønsket_kjerne().is_some() {
+        let kjerne = crate::kommandoer::kjernen()?;
+        kommando.env("NERDR_CORE_SOCKET", kjerne.socket()).env("NERDR_CORE_SESSION", kjerne.id());
+    }
+    let feil = kommando.exec();
     Err(io::Error::other(format!("fikk ikke startet {NAVN}: {feil}")))
 }
 

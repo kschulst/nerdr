@@ -133,7 +133,8 @@ pub fn run() -> Result<(), String> {
 
     // After the lock, so a second core cannot move the first one's list.
     let saver = Saver::open(&state);
-    let mut hub = Hub::new(socket.clone(), hub_tx, saver);
+    let identity = crate::identity::Identity::load(session.clone(), Some(state.clone()));
+    let mut hub = Hub::new(socket.clone(), hub_tx, saver, identity);
     loop {
         let msg = match hub.next_deadline() {
             None => hub_rx.recv().map_err(|_| RecvTimeoutError::Disconnected),

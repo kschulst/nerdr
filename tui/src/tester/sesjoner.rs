@@ -89,6 +89,10 @@ fn dollar_gir_sesjonen_nytt_navn_og_et_navn_som_er_tatt_holder_feltet_åpent() {
     assert!(p.app.popup.is_none());
     assert_eq!(p.app.roster.terminals()[0].session_name, "annen2");
     assert!(p.app.fokus == Fokus::Pane, "du er der du var");
+    let merket: Vec<_> = p.kalt().into_iter().filter(|(m, _)| *m == "terminal.label").map(|(_, params)| params).collect();
+    for id in ["t1", "t2"] {
+        assert!(merket.iter().any(|v| v["id"] == id && v["set"]["nerdr.navngitt"] == "1"), "{id}: {merket:?}");
+    }
 }
 
 #[test]
