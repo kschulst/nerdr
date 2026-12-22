@@ -26,6 +26,8 @@ pub const RIGHT: f32 = 12.0;
 const LIGHTS_WIDTH: f32 = 82.0;
 /// Where the middle of the traffic lights is, the line the buttons beside them are put on.
 const LIGHTS_MIDDLE: f32 = 19.0;
+/// The least room over a button in the bar, in points of the window.
+const EDGE: f32 = 5.0;
 const BUTTON: f32 = 28.0;
 const GAP: f32 = 4.0;
 
@@ -155,8 +157,10 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
     let lights = lights(window);
     let z = view.zoom();
     let left = if lights { LIGHTS_WIDTH / z } else { RIGHT };
-    // The bar grows with the text, and its middle moves away from the traffic lights.
-    let off_middle = HEIGHT * z / 2.0 - LIGHTS_MIDDLE;
+    // The bar grows with the text, and its middle moves away from the traffic lights. The
+    // buttons stay beside the lights until they grow too big to fit there.
+    let middle = LIGHTS_MIDDLE.max(BUTTON * z / 2.0 + EDGE);
+    let off_middle = HEIGHT * z / 2.0 - middle;
     div()
         .relative()
         .flex()
@@ -302,8 +306,6 @@ impl Button {
             .items_center()
             .justify_center()
             .size(px(BUTTON))
-            // Under the middle of the bar, since the hover looked too high there.
-            .mt(px(2.0))
             .rounded(px(7.0))
             .hover(|s| s.bg(self.hover))
             .active(|s| s.bg(self.pressed))
