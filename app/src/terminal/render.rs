@@ -41,7 +41,7 @@ impl Render for TerminalView {
         let lone = |view: &Self| view.card(hsla(view.terminal_bg()), false).when(side, |d| d.child(topbar::title(view, "")));
         let cards = if let Some(error) = &self.error {
             cards.child(lone(self).child(Self::padded(div().child(error.clone()))))
-        } else if self.panes.is_empty() && !self.choosing {
+        } else if self.shows_front() {
             cards.child(lone(self).child(Self::padded(div().size_full().child(crate::front::render(self, cx)))))
         } else if self.panes.is_empty() {
             cards.child(lone(self))

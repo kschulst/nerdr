@@ -427,6 +427,9 @@ fn detail(text: impl Into<SharedString>, l: &Look) -> Div {
 
 pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div> {
     let update = view.update.as_ref()?;
+    if matches!(update, Update::Ask) && crate::front::asks_updates(view) {
+        return None;
+    }
     let t = view.theme;
     let l = Look {
         theme: t,

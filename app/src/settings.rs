@@ -266,7 +266,7 @@ impl TerminalView {
 
     /// The folders from the settings, or from `NERDR_MAPPER` and the home folder until they
     /// are changed here.
-    fn roots_shown(&self) -> Vec<String> {
+    pub(crate) fn roots_shown(&self) -> Vec<String> {
         match &self.project_roots {
             Some(roots) => roots.clone(),
             None => match crate::shell_env::var_now(nerdr_client::search::ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
@@ -456,14 +456,15 @@ impl TerminalView {
     }
 
     /// Mørk, Lys and then System, as the segment shows them.
-    fn theme_index(&self) -> usize {
+    pub(crate) fn theme_index(&self) -> usize {
         match self.follows_system {
             true => 2,
             false => crate::theme::THEMES.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0),
         }
     }
 
-    fn choose_theme(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn choose_theme(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme_chosen = true;
         self.follows_system = i == 2;
         let theme = crate::theme::THEMES.get(i).copied().unwrap_or_else(|| crate::theme::of_system(window.appearance()));
         self.set_theme(theme, window, cx);
@@ -471,14 +472,14 @@ impl TerminalView {
     }
 
     /// None for colors written in the settings file.
-    fn glows_index(&self) -> Option<usize> {
+    pub(crate) fn glows_index(&self) -> Option<usize> {
         match &self.glow {
             None => Some(0),
             Some(name) => crate::theme::GLOWS.iter().position(|g| g.name == name),
         }
     }
 
-    fn choose_glows(&mut self, i: usize) {
+    pub(crate) fn choose_glows(&mut self, i: usize) {
         self.glow = crate::theme::GLOWS.get(i).map(|g| g.name.to_string());
         self.save_settings();
     }
@@ -518,7 +519,7 @@ impl TerminalView {
         }
     }
 
-    fn add_root(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn add_root(&mut self, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,

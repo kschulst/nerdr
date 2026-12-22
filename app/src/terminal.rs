@@ -71,6 +71,10 @@ pub struct TerminalView {
     pub metrics: Metrics,
     pub theme: &'static Theme,
     pub follows_system: bool,
+    /// Written to the settings only when chosen, so the front page knows to ask.
+    pub theme_chosen: bool,
+    /// A step of the front page opened by hand, instead of the first not done.
+    pub front_step: Option<crate::front::Step>,
     /// The terminals shown side by side, which are the rows marked in the list.
     panes: Vec<Pane>,
     focused: usize,
@@ -238,6 +242,8 @@ impl TerminalView {
             metrics,
             theme,
             follows_system: saved.get("theme") == Some(crate::theme::SYSTEM),
+            theme_chosen: saved.get("theme").is_some(),
+            front_step: None,
             panes: Vec::new(),
             focused: 0,
             split: 0.5,
@@ -848,6 +854,10 @@ impl TerminalView {
         .detach();
     }
 
+    pub fn shows_front(&self) -> bool {
+        self.error.is_none() && self.panes.is_empty() && !self.choosing
+    }
+
     pub fn glows(&self) -> [nerdr_core_protocol::display::Rgb; 2] {
         crate::theme::glows(self.glow.as_deref())
     }
@@ -938,8 +948,11 @@ impl TerminalView {
         let batches = if self.batches { "on" } else { "off" };
         let mut folded: Vec<&str> = self.folded.iter().map(String::as_str).collect();
         folded.sort();
-        let theme = if self.follows_system { crate::theme::SYSTEM } else { self.theme.name };
-        let mut text = format!("theme={}\ngroups={groups}\nlook={look}\ncolors={}\nsaid={said}\nbatches={batches}\nfolded={}\n", theme, self.colors, folded.join(","));
+        let mut text = String::new();
+        if self.theme_chosen {
+            text += &format!("theme={}\n", if self.follows_system { crate::theme::SYSTEM } else { self.theme.name });
+        }
+        text += &format!("groups={groups}\nlook={look}\ncolors={}\nsaid={said}\nbatches={batches}\nfolded={}\n", self.colors, folded.join(","));
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
