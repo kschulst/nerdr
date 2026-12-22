@@ -43,8 +43,8 @@ pub const PADDING_TOP: f32 = 8.0;
 pub const PADDING_SIDE: f32 = 14.0;
 pub const PADDING_BOTTOM: f32 = 10.0;
 /// Between the terminal's frame and the edges of the window and the list.
-const INSET: f32 = 10.0;
-const BORDER: f32 = 1.0;
+pub const INSET: f32 = 10.0;
+pub const BORDER: f32 = 1.0;
 /// How long a terminal is on the screen before it counts as read.
 const SEEN_AFTER: Duration = Duration::from_millis(1500);
 /// The glows as they were before they could be turned up.
@@ -138,6 +138,7 @@ pub struct TerminalView {
     /// By conversation: the file, when it was changed and the last reply in it.
     replies: std::collections::HashMap<ConversationId, (std::path::PathBuf, std::time::SystemTime, Option<String>)>,
     pub list_width: f32,
+    pub list_scroll: gpui::ScrollHandle,
     pub list_hidden: bool,
     /// The keys move between the rows in the list instead of going to the terminal.
     pub in_list: bool,
@@ -286,6 +287,7 @@ impl TerminalView {
             base_size: saved.font_size(),
             replies: Default::default(),
             list_width: agents::WIDTH,
+            list_scroll: gpui::ScrollHandle::new(),
             list_hidden: false,
             in_list: false,
             layout: saved.layout(),

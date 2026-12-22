@@ -78,7 +78,7 @@ impl Render for TerminalView {
                         .w(px(self.list_width))
                         .child(topbar::render(self, true, window, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
-                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink(1.0)))),
+                        .child(topbar::footer(self, cx)),
                 )
                 .child(cards)
         } else {

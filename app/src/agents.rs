@@ -6,13 +6,13 @@ use gpui::{
 };
 
 use crate::scale::px;
-use crate::shortcuts::{self, Command};
 use nerdr_client::agent::{Activity, Badge};
 use nerdr_client::id::TerminalId;
 use nerdr_client::time::Timestamp;
 use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
 
-use crate::terminal::TerminalView;
+use crate::terminal::{BORDER, INSET, TerminalView};
+use crate::topbar;
 use crate::glide::glide;
 use crate::theme::{UI_FONT, hsla};
 
@@ -302,7 +302,7 @@ pub fn rows(view: &TerminalView) -> Vec<TerminalId> {
 pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view, window.scale_factor());
     let now = Timestamp::now().millis();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(view, &look, cx));
+    let mut list = div().flex().flex_col().px(px(8.0)).pt(px(10.0)).gap(px(10.0));
     let mut work: Option<Div> = None;
     let mut order = Vec::new();
     let mut inbox_rows: Option<Div> = None;
@@ -344,6 +344,9 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         }
     }
     let list = list.children(work);
+    let named = view.workspaces.labels.len() > 1;
+    let scrolled = view.list_scroll.offset().y < gpui::px(0.0);
+    let level = !named && !crate::topbar::own_frame(window);
     view.motion.borrow_mut().begin(order);
     div()
         .flex()
@@ -353,9 +356,22 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         .w(px(view.list_width))
         .font_family(UI_FONT)
         .text_size(px(13.0))
+        // The line shows only when cards are under the bar, as the bars in macOS do, and lies
+        // level with the one under the title of the card beside.
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .px(px(8.0))
+                .when(level, |d| d.pt(px(INSET + BORDER + topbar::TITLE_HEIGHT - 1.0 - topbar::HEIGHT)))
+                .border_b_1()
+                .border_color(if scrolled { look.glass(0.16) } else { gpui::transparent_black() })
+                .when(named, |d| d.pb(px(6.0)).child(space_chip(view, &look, cx))),
+        )
         .child(
             div()
                 .id("cards")
+                .track_scroll(&view.list_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -404,7 +420,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         )
 }
 
-/// The name of the space you are in, in the field at the top, with two or more. The first
+/// The name of the space you are in, over the line at the top, with two or more. The first
 /// one is made from the menu in the list.
 fn space_chip(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
     let bar = &view.workspaces;
@@ -435,7 +451,7 @@ fn space_chip(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> 
         .child(div().flex_none().text_size(px(11.0)).text_color(l.dim).child("▾"))
 }
 
-/// Under the field, over the list, and painted after `space_menu_outside`.
+/// Under the name of the space, over the list, and painted after `space_menu_outside`.
 fn space_menu(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Option<impl IntoElement> {
     use crate::workspace::{Event, Naming};
     let bar = &view.workspaces;
@@ -595,7 +611,8 @@ fn space_menu(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> 
     let menu = div()
         .id("space-menu")
         .absolute()
-        .top(px(42.0))
+        // With one space there is no name over the line to open it under.
+        .top(px(if bar.labels.len() > 1 { 34.0 } else { 6.0 }))
         .left(px(8.0))
         .right(px(8.0))
         .flex()
@@ -768,65 +785,6 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
 fn glow(color: nerdr_core_protocol::display::Rgb, radius: f32, strength: f32, colors: u8) -> Div {
     let scale = colors as f32 / crate::terminal::DEFAULT_COLORS as f32;
     crate::glow::glow(crate::glow::Glow { color: hsla(color), radius, strength: strength * scale })
-}
-
-/// The way into the popup for those who do not know the keys: the field opens it on the
-/// sessions, and + on a new one. It searches also when the list is empty, since the page in
-/// the card shows how to start one then.
-fn search_field(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
-    let named = view.workspaces.labels.len() > 1;
-    let new = div()
-        .id("new-session-button")
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(20.0))
-        .rounded(px(5.0))
-        .text_size(px(15.0))
-        .text_color(l.dim)
-        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
-        .child("+")
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.open_tab(crate::popup::Tab::New, window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        );
-    div()
-        .id("search")
-        .group("search")
-        .flex()
-        .items_center()
-        .gap(px(9.0))
-        .pl(px(if named { 4.0 } else { 10.0 }))
-        .pr(px(4.0))
-        .py(px(4.0))
-        .mt(px(2.0))
-        .mb(px(2.0))
-        .rounded(px(9.0))
-        .bg(l.glass(0.03))
-        .border_1()
-        .border_color(l.glass(0.07))
-        .text_color(l.quiet)
-        .cursor_pointer()
-        .hover(|s| s.bg(l.glass(0.06)))
-        .when(named, |d| d.child(space_chip(view, l, cx)).child(div().flex_none().w(px(1.0)).h(px(14.0)).bg(l.glass(0.12))))
-        .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.quiet))
-        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
-        .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(Command::Sessions)))
-        .when(!named, |d| d.child(new))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.workspaces.menu = false;
-                view.open_tab(crate::popup::Tab::Sessions, window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        )
 }
 
 /// The dot a card has in the list, for a row outside it.
