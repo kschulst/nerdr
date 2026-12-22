@@ -222,6 +222,12 @@ pub fn connect(core: &Core) -> ConnectResult<(Link, Receiver<Message>)> {
     connect_or_start(core, IfDown::Start, open)?.ok_or(ConnectError::CoreDidNotStart)
 }
 
+/// For a client whose core closed the connection: the core that took over listens on the
+/// same socket. One that is gone is not started again, since it would have nothing it ran.
+pub fn connect_if_up(core: &Core) -> ConnectResult<Option<(Link, Receiver<Message>)>> {
+    connect_or_start(core, IfDown::Leave, open)
+}
+
 /// For the commands, which make a few calls after each other and do not need the
 /// reader thread. With `IfDown::Leave` the answer is `Ok(None)` when no core listens.
 pub fn connect_blocking(core: &Core, if_down: IfDown) -> ConnectResult<Option<(Connection, Option<VersionMismatch>)>> {

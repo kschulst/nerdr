@@ -1,10 +1,11 @@
 //! Messages from the core, and the list and connection they drive.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use gpui::{ClipboardItem, Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
-use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
+use nerdr_core_protocol::methods::{DisplaySet, Empty, EventsSubscribe, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
 use nerdr_core_protocol::screen::ScrollbackResult;
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, Role, Terminal};
 use nerdr_client::agent::Unseen;
@@ -16,7 +17,11 @@ use nerdr_client::list::cards;
 use nerdr_client::terminal::mark_seen;
 use nerdr_client::time::Timestamp;
 
-use crate::core::Pending;
+use crate::core::{Core, Pending};
+
+use super::paint::display;
+
+const FIND_CORE_AGAIN: Duration = Duration::from_secs(5);
 
 use super::{Space, TerminalView};
 use super::pane::{Edge, Pane};
@@ -93,7 +98,7 @@ impl TerminalView {
                 },
                 Message::Event(event) => self.notification(event, window, cx),
                 Message::Invalid(line) => eprintln!("nerdr-app: {line}"),
-                Message::Closed(why) => self.error = Some(close_text(&why)),
+                Message::Closed(why) => self.core_closed(why, window, cx),
             }
         }
         if self.cards_stale {
@@ -101,6 +106,47 @@ impl TerminalView {
         }
         self.read_disk(window, cx);
         cx.notify();
+    }
+
+    /// A core that upgraded itself closes every connection and listens again on the same
+    /// socket within milliseconds, with the same terminals.
+    fn core_closed(&mut self, why: CloseReason, window: &mut Window, cx: &mut Context<Self>) {
+        let again = self.core.again();
+        cx.spawn_in(window, async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let end = Instant::now() + FIND_CORE_AGAIN;
+                    loop {
+                        match again.connect() {
+                            Ok(Some(core)) => return Some(core),
+                            _ if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+                            _ => return None,
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                match found {
+                    Some(core) => view.connected_again(core, window),
+                    None => view.error = Some(close_text(&why)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn connected_again(&mut self, core: Core, window: &mut Window) {
+        self.core = core;
+        self.listing = false;
+        self.error = None;
+        self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
+        self.core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
+        for pane in &mut self.panes {
+            pane.attached = false;
+            self.core.call::<TerminalAttach>(AttachParams { id: pane.id.to_string(), role: Role::Control }, Some(Pending::Attach));
+        }
     }
 
     pub(super) fn notification(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
