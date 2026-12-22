@@ -74,7 +74,16 @@ pub enum Event {
 
 /// A test core's spaces are kept apart from the user's.
 fn key(base: &str) -> String {
-    if base == "default" { KEY.to_string() } else { format!("{KEY}-{base}") }
+    keyed(KEY, base)
+}
+
+/// Kept apart as the list is, or a test app would open its own space in the user's app.
+fn active_key(base: &str) -> String {
+    keyed(ACTIVE_KEY, base)
+}
+
+fn keyed(key: &str, base: &str) -> String {
+    if base == "default" { key.to_string() } else { format!("{key}-{base}") }
 }
 
 /// The ids in the order of the list. Before the names were the core's, an entry was
@@ -173,7 +182,7 @@ impl Workspaces {
         let spaces = parse(saved.get(&key(&base.id())), &base.id());
         let wanted = match target {
             Target::Existing(_) => None,
-            Target::New => saved.get(ACTIVE_KEY).map(str::to_string),
+            Target::New => saved.get(&active_key(&base.id())).map(str::to_string),
         };
         let mut this = Workspaces { views: spaces.iter().map(|_| None).collect(), spaces, active: 0, base, _subscriptions: Vec::new() };
         let first = this.make(link, target, window, cx);
@@ -314,7 +323,7 @@ impl Workspaces {
                 if self.active >= i {
                     self.active -= 1;
                 }
-                settings::save_value(ACTIVE_KEY, &self.spaces[self.active].id);
+                settings::save_value(&active_key(&self.base.id()), &self.spaces[self.active].id);
                 if !self.open(self.active, window, cx) {
                     self.active = 0;
                 }
@@ -396,7 +405,7 @@ impl Workspaces {
                 v.list_hidden = hidden;
             });
         }
-        settings::save_value(ACTIVE_KEY, &self.spaces[i].id);
+        settings::save_value(&active_key(&self.base.id()), &self.spaces[i].id);
         self.show(window, cx);
     }
 
@@ -487,6 +496,7 @@ mod tests {
     fn a_test_core_keeps_its_spaces_apart_from_the_users() {
         assert_eq!(key("default"), "spaces");
         assert_eq!(key("gui"), "spaces-gui");
+        assert_eq!((active_key("default"), active_key("gui")), ("space".to_string(), "space-gui".to_string()));
     }
 
     #[test]
