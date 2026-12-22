@@ -361,9 +361,10 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 .flex_col()
                 .gap(px(6.0))
                 .mx(px(8.0))
-                .pb(px(10.0))
+                .pt(px(6.0))
+                .pb(px(14.0))
                 .border_b_1()
-                .border_color(look.glass(0.16))
+                .border_color(look.glass(0.26))
                 .when(named, |d| d.child(div().flex().child(space_chip(view, &look, cx))))
                 .child(start_buttons(view, &look, cx)),
         )
@@ -426,8 +427,8 @@ fn start_buttons(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) 
             .id(id)
             .flex()
             .items_center()
-            .h(px(30.0))
-            .rounded(px(8.0))
+            .h(px(36.0))
+            .rounded(px(9.0))
             .bg(l.glass(0.06))
             .border_1()
             .border_color(l.glass(0.10))
@@ -438,8 +439,8 @@ fn start_buttons(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) 
         .flex_1()
         .min_w_0()
         .gap(px(8.0))
-        .px(px(10.0))
-        .text_size(px(12.5))
+        .px(px(12.0))
+        .text_size(px(13.0))
         .text_color(l.bright)
         .child(svg().path("new.svg").flex_none().size(px(13.0)).text_color(l.dim))
         .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child("Ny Claude"))
@@ -455,9 +456,9 @@ fn start_buttons(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) 
     let search = button("search")
         .flex_none()
         .justify_center()
-        .w(px(34.0))
+        .w(px(36.0))
         .tooltip(crate::topbar::tip(view.theme, "Søk", Command::Sessions))
-        .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.dim))
+        .child(svg().path("search.svg").flex_none().size(px(15.0)).text_color(l.dim))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, window, cx| {
@@ -467,7 +468,7 @@ fn start_buttons(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) 
                 cx.notify();
             }),
         );
-    div().flex().gap(px(6.0)).child(new).child(search)
+    div().flex().gap(px(8.0)).child(new).child(search)
 }
 
 /// The name of the space you are in, over the line at the top, with two or more. The first
