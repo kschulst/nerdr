@@ -468,9 +468,23 @@ impl Vt {
 
     /// For a new core that goes on with the same program, so the modes it asked for come
     /// along. The palette is the display's, which a client sets again.
-    pub fn dump_with_state(&self) -> Vec<u8> {
+    pub fn dump_with_state(&mut self) -> Vec<u8> {
         let extras = GHOSTTY_FORMATTER_EXTRAS_ALL & !GHOSTTY_FORMATTER_EXTRA_PALETTE;
-        self.format(None, Some(extras)).into_bytes()
+        let active = self.format(None, Some(extras)).into_bytes();
+        let screen: Option<GhosttyTerminalScreen> =
+            unsafe { terminal_get(self.term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) };
+        if screen != Some(GHOSTTY_TERMINAL_SCREEN_ALTERNATE) {
+            return active;
+        }
+        // The formatter sees only the active screen, and the program goes back to the
+        // primary one when it is done. Fed again, this vt is as the next core gets it.
+        let events = std::mem::take(&mut self.effects.events);
+        self.feed(b"\x1b[?1049l").clear();
+        let mut both = self.dump();
+        self.feed(&active).clear();
+        self.effects.events = events;
+        both.extend(active);
+        both
     }
 
     /// VT with `extras` when set, plain text otherwise.
@@ -533,6 +547,21 @@ mod tests {
             vt.feed(format!("line {i}\r\n").as_bytes());
         }
         vt
+    }
+
+    #[test]
+    fn the_dump_on_the_alternate_screen_has_the_primary_one_behind_it() {
+        let mut old = Vt::new(80, 24, &Display::default());
+        old.feed(b"main\r\n\x1b[?1049halt");
+        let before = old.text(None);
+        let dump = old.dump_with_state();
+        assert_eq!(old.text(None), before);
+
+        let mut new = Vt::new(80, 24, &Display::default());
+        new.feed(&dump);
+        assert_eq!(new.text(None), before);
+        new.feed(b"\x1b[?1049l");
+        assert_eq!(new.text(None), "main");
     }
 
     #[test]
