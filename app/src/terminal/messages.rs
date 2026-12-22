@@ -48,8 +48,12 @@ impl TerminalView {
                         }
                         Err(e) => self.error = Some(format!("Uventet svar på terminal.start: {e}")),
                     },
-                    (Some(Pending::Attach), Ok(v)) => {
+                    (Some(Pending::Attach(was)), Ok(v)) => {
                         let Ok(t) = serde_json::from_value::<Terminal>(v) else { continue };
+                        if was.is_some_and(|pid| pid != t.pid) {
+                            self.error = Some(close_text(&CloseReason::CoreClosed));
+                            continue;
+                        }
                         // A reply to an attach we have since switched away from.
                         let Some(i) = self.pane_of(&TerminalId::from(t.id)) else { continue };
                         self.panes[i].attached = true;
@@ -87,7 +91,7 @@ impl TerminalView {
                     (Some(p), Err(e)) => {
                         let what = match p {
                             Pending::Start => "startet terminalen",
-                            Pending::Attach => "koblet til terminalen",
+                            Pending::Attach(_) => "koblet til terminalen",
                             Pending::List | Pending::Subscribe => "hentet terminalene",
                             Pending::Scrollback(_) => unreachable!("matched above"),
                         };
@@ -145,7 +149,8 @@ impl TerminalView {
         self.core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
         for pane in &mut self.panes {
             pane.attached = false;
-            self.core.call::<TerminalAttach>(AttachParams { id: pane.id.to_string(), role: Role::Control }, Some(Pending::Attach));
+            let was = self.roster.get(&pane.id).map(|t| t.pid);
+            self.core.call::<TerminalAttach>(AttachParams { id: pane.id.to_string(), role: Role::Control }, Some(Pending::Attach(was)));
         }
     }
 
@@ -454,7 +459,7 @@ impl TerminalView {
             let pane = match old.iter().position(|p| p.id == *id) {
                 Some(at) => old.swap_remove(at),
                 None => {
-                    self.core.call::<TerminalAttach>(AttachParams { id: id.to_string(), role: Role::Control }, Some(Pending::Attach));
+                    self.core.call::<TerminalAttach>(AttachParams { id: id.to_string(), role: Role::Control }, Some(Pending::Attach(None)));
                     // In the place of one that goes, it takes its place in the column too.
                     let stacked = places.get(k).is_some_and(|(was, stacked)| *stacked && !ids.contains(was));
                     Pane { stacked, ..Pane::new(id.clone()) }

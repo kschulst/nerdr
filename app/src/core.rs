@@ -11,7 +11,9 @@ use nerdr_client::link::{self, CallId, ConnectError, Link, Message, VersionMisma
 #[derive(Debug, Clone)]
 pub enum Pending {
     Start,
-    Attach,
+    /// With the pid it had when the view connects again, which a core that started over
+    /// does not have.
+    Attach(Option<u32>),
     List,
     /// The list at the moment the subscription starts.
     Subscribe,
