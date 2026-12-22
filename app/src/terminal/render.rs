@@ -36,7 +36,7 @@ impl Render for TerminalView {
             .mr(px(INSET))
             .mb(px(INSET))
             // The buttons GNOME would put in the frame stand above the cards.
-            .when(side, |d| d.mt(px(if topbar::own_frame(window) { topbar::HEIGHT } else { INSET })))
+            .when(side, |d| if topbar::own_frame(window) { d.mt(gpui::px(topbar::HEIGHT)) } else { d.mt(px(INSET)) })
             .when(!side, |d| d.ml(px(INSET)));
         let lone = |view: &Self| view.card(hsla(view.terminal_bg()), false).when(side, |d| d.child(topbar::title(view, "")));
         let cards = if let Some(error) = &self.error {
@@ -183,7 +183,7 @@ impl Render for TerminalView {
             // The bar ends at the list, and the buttons stand above the cards.
             .when(side, |d| {
                 d.children(
-                    topbar::window_buttons(self, window).map(|b| b.absolute().top_0().right(px(topbar::RIGHT)).h(px(topbar::HEIGHT))),
+                    topbar::window_buttons(self, window).map(|b| b.absolute().top_0().right(gpui::px(topbar::RIGHT)).h(gpui::px(topbar::HEIGHT))),
                 )
             })
             .children(agents::space_menu_outside(self, cx))
@@ -213,7 +213,7 @@ impl TerminalView {
     }
 
     fn in_bar(&self, e: &MouseDownEvent, window: &Window) -> bool {
-        f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT * self.zoom()
+        f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT
     }
 
     /// Whether holding a title moves the card. When not, it moves the window.

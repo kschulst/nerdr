@@ -12,22 +12,21 @@ use gpui::{
 };
 
 use crate::popup::{Look, Tab};
-use crate::scale::px;
+use gpui::px;
 use crate::shortcuts::{self, Command};
 
 use crate::terminal::TerminalView;
 use crate::theme::{Theme, UI_FONT, hsla};
 
+/// Twice the middle of the traffic lights at `traffic_light_position` in lib.rs, so the
+/// buttons stand level with them. The bar keeps its size when the text is zoomed, as the
+/// traffic lights do, and so it does not count with the zoom.
 pub const HEIGHT: f32 = 38.0;
+/// The title over a card, which zooms with the card.
 pub const TITLE_HEIGHT: f32 = 30.0;
 pub const RIGHT: f32 = 12.0;
-/// Clears the traffic lights at `traffic_light_position` in main.rs. They keep their size
-/// when the text is zoomed, so this does too.
+/// Clears the traffic lights.
 const LIGHTS_WIDTH: f32 = 82.0;
-/// Where the middle of the traffic lights is, the line the buttons beside them are put on.
-const LIGHTS_MIDDLE: f32 = 19.0;
-/// The least room over a button in the bar, in points of the window.
-const EDGE: f32 = 5.0;
 const BUTTON: f32 = 28.0;
 const GAP: f32 = 4.0;
 
@@ -77,12 +76,12 @@ pub fn title(view: &TerminalView, text: &str) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .h(px(TITLE_HEIGHT))
-        .px(px(16.0))
+        .h(crate::scale::px(TITLE_HEIGHT))
+        .px(crate::scale::px(16.0))
         .border_b_1()
         .border_color(hsla(view.line()))
         .font_family(UI_FONT)
-        .text_size(px(12.0))
+        .text_size(crate::scale::px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(hsla(theme.dim()))
         .child(title_text(text))
@@ -155,20 +154,13 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         )
     });
     let lights = lights(window);
-    let z = view.zoom();
-    let left = if lights { LIGHTS_WIDTH / z } else { RIGHT };
-    // The bar grows with the text, and its middle moves away from the traffic lights. The
-    // buttons stay beside the lights until they grow too big to fit there.
-    let middle = LIGHTS_MIDDLE.max(BUTTON * z / 2.0 + EDGE);
-    let off_middle = HEIGHT * z / 2.0 - middle;
+    let left = if lights { LIGHTS_WIDTH } else { RIGHT };
     div()
         .relative()
         .flex()
         .flex_none()
         .items_center()
         .h(px(HEIGHT))
-        .when(lights && off_middle > 0.0, |d| d.pb(gpui::px(2.0 * off_middle)))
-        .when(lights && off_middle < 0.0, |d| d.pt(gpui::px(-2.0 * off_middle)))
         .pl(px(left))
         .pr(px(RIGHT))
         .gap(px(GAP))
@@ -181,7 +173,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         .child(settings_button(view, cx))
         .child(help_button(view, cx))
         .child(logo(theme))
-        .when(over_list, |d| d.w(px(view.list_width)))
+        .when(over_list, |d| d.w(crate::scale::px(view.list_width)))
         .when(!over_list, |d| {
             d.child(
                 div()

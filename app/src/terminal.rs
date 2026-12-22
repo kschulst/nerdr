@@ -730,10 +730,10 @@ impl TerminalView {
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, topbar::HEIGHT + topbar::TITLE_HEIGHT) };
+        let (left, title) = if self.list_hidden { (INSET, 0.0) } else { (0.0, topbar::TITLE_HEIGHT) };
         let z = self.zoom();
         let w = f32::from(viewport.width) - z * (self.shown_list_width() + left + INSET + 2.0 * BORDER + 2.0 * PADDING_SIDE);
-        let h = f32::from(viewport.height) - z * (above + INSET + 2.0 * BORDER + PADDING_TOP + PADDING_BOTTOM);
+        let h = f32::from(viewport.height) - topbar::HEIGHT - z * (title + INSET + 2.0 * BORDER + PADDING_TOP + PADDING_BOTTOM);
         self.metrics.cells_in(w, h)
     }
 
