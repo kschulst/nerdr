@@ -1,9 +1,13 @@
 mod common;
 
-use common::{core, kind, read, start, wait_for_text, BIN};
-use nerdr_core_protocol::methods::{CoreUpgrade, SessionList, TerminalGet, TerminalStart};
+use common::{core, kind, next_screen, read, screen_text, start, wait_for_text, BIN};
+use nerdr_core_protocol::input::{InputEvent, InputParams};
+use nerdr_core_protocol::methods::{
+    CoreUpgrade, SessionList, TerminalAttach, TerminalGet, TerminalInput, TerminalStart,
+};
 use nerdr_core_protocol::restore::UpgradeParams;
-use nerdr_core_protocol::terminal::{IdParams, StartParams};
+use nerdr_core_protocol::screen::Screen;
+use nerdr_core_protocol::terminal::{AttachParams, IdParams, Role, StartParams};
 use nerdr_core_protocol::{methods::Empty, Error, ErrorKind};
 
 const COUNT_TO: u32 = 80;
@@ -41,7 +45,7 @@ fn the_programs_go_on_in_the_new_core_with_their_screen() {
         .unwrap();
     let alt = start(
         &mut c.conn,
-        r"printf 'main\n\033[?1049halt\n'; exec sleep 30",
+        r"printf 'main\n\033[?1049halt\n'; read x; printf '\033[?1049l'; exec sleep 30",
     );
     wait_for_text(&mut c.conn, &counting.id, "n 10");
     wait_for_text(&mut c.conn, &alt.id, "alt");
@@ -82,6 +86,12 @@ fn the_programs_go_on_in_the_new_core_with_their_screen() {
         alt_text.contains("alt") && !alt_text.contains("main"),
         "{alt_text:?}"
     );
+    conn.call::<TerminalInput>(&InputParams {
+        id: alt.id.clone(),
+        events: vec![InputEvent::Text { text: "\r".into() }],
+    })
+    .unwrap();
+    wait_for_text(&mut conn, &alt.id, "main");
 
     let next = start(&mut conn, "echo new; exec sleep 30");
     assert_eq!(next.id, "t3");
@@ -98,4 +108,42 @@ fn a_binary_that_cannot_run_leaves_the_core_as_it_was() {
     assert_eq!(kind(upgrade.unwrap_err()), ErrorKind::Invalid);
     let text = wait_for_text(&mut c.conn, &counting.id, &format!("n {COUNT_TO}"));
     assert_eq!(numbers(&text), (0..=COUNT_TO).collect::<Vec<_>>(), "{text}");
+}
+
+#[test]
+fn a_viewer_still_gets_the_screen_when_the_exec_fails() {
+    let mut c = core();
+    let t = start(&mut c.conn, "echo one; read x; echo two; exec sleep 30");
+    wait_for_text(&mut c.conn, &t.id, "one");
+    c.conn
+        .call::<TerminalAttach>(&AttachParams {
+            id: t.id.clone(),
+            role: Role::Control,
+        })
+        .unwrap();
+
+    // It says yes to the format and cannot run after that, so only the exec fails.
+    let binary = c.scratch.dir.join("refuses-to-run");
+    std::fs::write(&binary, "#!/bin/sh\nchmod -x \"$0\"\n").unwrap();
+    std::fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let upgrade = c.conn.call::<CoreUpgrade>(&UpgradeParams {
+        binary: binary.to_string_lossy().into_owned(),
+    });
+    let error = upgrade.unwrap_err();
+    assert!(error.to_string().contains("cannot run"), "{error}");
+
+    c.conn
+        .call::<TerminalInput>(&InputParams {
+            id: t.id.clone(),
+            events: vec![InputEvent::Text { text: "\r".into() }],
+        })
+        .unwrap();
+    let mut screen = Screen::default();
+    while !screen_text(&screen).contains("two") {
+        let update = next_screen(&mut c.conn);
+        if update.full {
+            screen = Screen::default();
+        }
+        screen.apply(update);
+    }
 }

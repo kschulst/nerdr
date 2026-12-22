@@ -122,6 +122,11 @@ impl Terminals {
         for (number, piece) in pieces {
             if let Some(entry) = self.entries.get_mut(&number) {
                 entry.handle = adopted(&self.hub, number, &entry.info, piece, &entry.display);
+                entry.inputs = 0;
+                entry.status_after_inputs = 0;
+                if !entry.viewers.is_empty() {
+                    entry.handle.send(Command::Watch(true));
+                }
             }
         }
     }
@@ -149,6 +154,8 @@ impl Terminals {
                     "{} with pid {} is not a child, left out",
                     info.id, info.pid
                 ));
+                terminals.sessions.remove(number);
+                drop(master.and_then(|fd| own_master(fd, &info.id)));
                 continue;
             }
             let master = master.and_then(|fd| own_master(fd, &info.id));

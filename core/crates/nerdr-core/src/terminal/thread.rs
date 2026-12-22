@@ -7,7 +7,7 @@ use super::{Command, Event, Piece};
 use crate::screen::Frame;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, SendError, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -99,13 +99,20 @@ pub fn run(
                 Command::Save(path) => crate::restore::write_screen(&path, t.vt.dump()),
                 Command::Handover(to) => {
                     t.write_out();
-                    let _ = to.send(Piece {
+                    let piece = Piece {
                         master: t.master.take(),
                         screen: t.vt.dump_with_state(),
                         unwritten: std::mem::take(&mut t.out),
-                    });
-                    // No reap and no `Gone`: the program and the terminal go on in the next core.
-                    return;
+                    };
+                    match to.send(piece) {
+                        // No reap and no `Gone`: the program and the terminal go on in the next core.
+                        Ok(()) => return,
+                        // The core gave up waiting and kept this thread, so it goes on.
+                        Err(SendError(piece)) => {
+                            t.master = piece.master;
+                            t.out = piece.unwritten;
+                        }
+                    }
                 }
                 Command::Exited(exit) => {
                     t.exited = true;
