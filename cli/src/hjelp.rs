@@ -61,7 +61,7 @@ pub fn tekst() -> String {
          nerdr ny … -- <prompt>            med den første meldingen\n       \
          nerdr les <terminal>              skjermen til en Claude, med --linjer <n> også det over\n       \
          nerdr send <terminal> <tekst>     send en melding til en Claude\n       \
-         nerdr vent <terminal>             vent til turen er over, og skriv svaret\n       \
+         nerdr vent <terminal>             vent på svaret på meldingen din, og skriv det\n       \
          nerdr diff [mappe | pr-lenke]     vis diffen i nerdr-app, med kommentarer til Claude-en her\n       \
          nerdr oppgrader [--ja]            bytt til kjernen som kom med nerdr, og start Claude-ene på nytt\n\n  \
          --json         JSON i stedet for tekst, med et versjonsfelt\n  \

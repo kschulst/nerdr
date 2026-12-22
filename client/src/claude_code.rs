@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::SystemTime;
 
+use nerdr_core_protocol::input::from_terminal;
 use serde::Deserialize;
 
 use crate::agent::Registered;
@@ -218,26 +219,42 @@ pub fn last_answer(transcript: &Path) -> Option<String> {
     })
 }
 
-/// Whether the turn after the last message from the user is written. Claude Code reports
-/// that it is done before it writes the turn, and ends it with a `turn_duration` line.
-/// Without either line there is nothing to wait for.
-pub fn turn_written(transcript: &Path) -> bool {
-    let Some(text) = tail(transcript) else { return true };
-    text.lines()
-        .rev()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter(|v| v["isSidechain"] != true)
-        .find_map(|v| {
-            if v["type"] == "system" && v["subtype"] == "turn_duration" {
-                return Some(true);
-            }
-            let content = &v["message"]["content"];
-            let prompt = v["type"] == "user"
-                && v["isMeta"] != true
-                && (content.is_string() || content.as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "text")));
-            prompt.then_some(false)
-        })
-        .unwrap_or(true)
+/// Whether the turn that answers the last message from `sender` is written, or without a
+/// sender, the last message from anyone. Claude Code reports that it is done before it
+/// writes the turn, and ends the turn with a `turn_duration` line. A message from `sender`
+/// that is not in the file waits in the queue of Claude Code. It can also be further back
+/// than the tail, so `whole_file` reads all of it.
+pub fn turn_written(transcript: &Path, sender: Option<&str>, whole_file: bool) -> bool {
+    let prefix = sender.map(|s| from_terminal(s, ""));
+    let text = if whole_file { fs::read_to_string(transcript).ok() } else { tail(transcript) };
+    let Some(text) = text else { return false };
+    let mut ended = false;
+    for v in text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()) {
+        if v["isSidechain"] == true {
+            continue;
+        }
+        if v["type"] == "system" && v["subtype"] == "turn_duration" {
+            ended = true;
+        } else if let Some(prompt) = prompt(&v)
+            && prefix.as_ref().is_none_or(|p| prompt.starts_with(p.as_str()))
+        {
+            return ended;
+        }
+    }
+    sender.is_none() && ended
+}
+
+/// What the user wrote, not a tool result or a message Claude Code adds itself.
+fn prompt(v: &serde_json::Value) -> Option<String> {
+    if v["type"] != "user" || v["isMeta"] == true {
+        return None;
+    }
+    let content = &v["message"]["content"];
+    if let Some(text) = content.as_str() {
+        return Some(text.to_string());
+    }
+    let texts: Vec<&str> = content.as_array()?.iter().filter(|c| c["type"] == "text").filter_map(|c| c["text"].as_str()).collect();
+    (!texts.is_empty()).then(|| texts.concat())
 }
 
 fn without_markdown(line: &str) -> String {
@@ -403,24 +420,33 @@ mod tests {
     fn the_turn_is_written_when_turn_duration_comes_after_the_last_prompt() {
         let dir = temp("turn");
         let path = dir.join("abc.jsonl");
-        fs::create_dir_all(&dir).unwrap();
-        let written = |lines: &[&str]| {
+        let written = |lines: &[&str], sender: Option<&str>| {
             fs::write(&path, lines.join("\n")).unwrap();
-            turn_written(&path)
+            turn_written(&path, sender, false)
         };
         let prompt = r#"{"type":"user","message":{"content":"halla"}}"#;
+        let from_t3 = r#"{"type":"user","message":{"content":[{"type":"text","text":"[nerdr from t3] hei"}]}}"#;
+        let from_t30 = r#"{"type":"user","message":{"content":"[nerdr from t30] hei"}}"#;
         let answer = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hei"}]}}"#;
         let tool_result = r#"{"type":"user","message":{"content":[{"type":"tool_result"}]}}"#;
         let meta = r#"{"type":"user","isMeta":true,"message":{"content":"<local-command>"}}"#;
         let agent = r#"{"type":"user","isSidechain":true,"message":{"content":"til agenten"}}"#;
         let end = r#"{"type":"system","subtype":"turn_duration","durationMs":700}"#;
 
-        assert!(written(&[prompt, answer, end]));
-        assert!(written(&[prompt, answer, end, meta, agent]));
-        assert!(!written(&[prompt, answer, end, prompt]));
-        assert!(!written(&[prompt, tool_result, answer]));
-        assert!(written(&[answer]));
-        assert!(turn_written(&dir.join("finnes-ikke.jsonl")));
+        assert!(written(&[prompt, answer, end], None));
+        assert!(written(&[prompt, answer, end, meta, agent], None));
+        assert!(!written(&[prompt, answer, end, prompt], None));
+        assert!(!written(&[prompt, tool_result, answer], None));
+        assert!(written(&[answer, end], None));
+        assert!(!written(&[answer], None));
+        // The message from t3 is still in the queue while the turn before it ends.
+        assert!(!written(&[prompt, answer, end], Some("t3")));
+        assert!(!written(&[from_t3, answer], Some("t3")));
+        assert!(written(&[from_t3, answer, end, prompt], Some("t3")));
+        assert!(written(&[from_t3, answer, end, from_t30], Some("t3")));
+        assert!(written(&[from_t30, answer, end, from_t3], Some("t30")));
+        assert!(!written(&[from_t3, answer, end, from_t30], Some("t30")));
+        assert!(!turn_written(&dir.join("finnes-ikke.jsonl"), None, false));
         fs::remove_dir_all(dir).unwrap();
     }
 

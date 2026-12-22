@@ -5,9 +5,10 @@
 mod common;
 
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use common::{IsolatedCore, wait_for};
@@ -57,6 +58,10 @@ impl Miljø {
 
     /// Som en Claude i terminalen `fra`, eller utenfor nerdr.
     fn nerdr_fra(&self, socket: &Path, fra: Option<&str>, args: &[&str]) -> Output {
+        self.kommando(socket, fra, args).output().unwrap()
+    }
+
+    fn kommando(&self, socket: &Path, fra: Option<&str>, args: &[&str]) -> Command {
         let mut kommando = Command::new(env!("CARGO_BIN_EXE_nerdr"));
         match fra {
             Some(fra) => kommando.env("NERDR_CORE_TERMINAL", fra),
@@ -68,9 +73,8 @@ impl Miljø {
             // Ingen test skal starte en kjerne selv.
             .env("NERDR_CORE", "/finnes/ikke/nerdr-core")
             .env("CLAUDE_CONFIG_DIR", &self.konfig)
-            .env("SHELL", &self.skall)
-            .output()
-            .unwrap()
+            .env("SHELL", &self.skall);
+        kommando
     }
 
     fn json(&self, socket: &Path, args: &[&str]) -> Value {
@@ -93,11 +97,19 @@ impl Miljø {
         fs::write(self.konfig.join(format!("sessions/{pid}.json")), format!(r#"{{"sessionId":"{samtale}","updatedAt":1}}"#)).unwrap();
     }
 
-    fn svar_i_samtalen(&self, samtale: &str, svar: &str) {
+    /// En tur i samtalen, slik Claude Code skriver den: meldingen, svaret og `turn_duration`.
+    fn tur_i_samtalen(&self, samtale: &str, melding: &str, svar: &str) {
         let prosjekt = self.konfig.join("projects/-prosjekt");
         fs::create_dir_all(&prosjekt).unwrap();
-        let linje = serde_json::json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": svar }] } });
-        fs::write(prosjekt.join(format!("{samtale}.jsonl")), format!("{linje}\n")).unwrap();
+        let linjer = [
+            serde_json::json!({ "type": "user", "message": { "content": melding } }),
+            serde_json::json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": svar }] } }),
+            serde_json::json!({ "type": "system", "subtype": "turn_duration", "durationMs": 700 }),
+        ];
+        let mut fil = fs::OpenOptions::new().create(true).append(true).open(prosjekt.join(format!("{samtale}.jsonl"))).unwrap();
+        for linje in linjer {
+            writeln!(fil, "{linje}").unwrap();
+        }
     }
 }
 
@@ -250,7 +262,7 @@ fn send_og_vent_gir_svaret_også_når_bare_bakgrunnsjobber_går() {
     vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["tilstand"] == "klar");
     let samtale = "22222222-2222-2222-2222-222222222222";
     m.registrer(&kjerne, id, samtale);
-    m.svar_i_samtalen(samtale, "Svaret er 42.\n\nMer under.");
+    m.tur_i_samtalen(samtale, "halla", "Svaret er 42.\n\nMer under.");
 
     let klar = m.nerdr(&kjerne.socket, &["vent", id]);
     assert_eq!(tekst(&klar), format!("{id} er klar. Svaret:\n\nSvaret er 42.\n\nMer under.\n"));
@@ -307,4 +319,24 @@ fn en_melding_fra_en_claude_får_avsenderen_foran() {
         assert!(start.elapsed() < Duration::from_secs(10), "{}", tekst(&m.nerdr(&kjerne.socket, &["les", id])));
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[test]
+fn vent_venter_på_svaret_på_din_melding_også_når_den_står_i_kø() {
+    let m = Miljø::ny("ko");
+    let kjerne = IsolatedCore::start();
+    let mappe = m.mappe("prosjekt");
+    let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--json", "--", "status=idle"]);
+    let id = ny["terminal"].as_str().unwrap();
+    vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["tilstand"] == "klar");
+    let samtale = "33333333-3333-3333-3333-333333333333";
+    m.registrer(&kjerne, id, samtale);
+    m.tur_i_samtalen(samtale, "en annen oppgave", "Ferdig med den andre oppgaven.");
+
+    let venter = m.kommando(&kjerne.socket, Some("t77"), &["vent", id, "--tidsgrense", "20"]).stdout(Stdio::piped()).spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    m.tur_i_samtalen(samtale, "[nerdr from t77] Hva er 17 ganger 23?", "391");
+
+    let ut = venter.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ut.stdout), format!("{id} er klar. Svaret:\n\n391\n"));
 }

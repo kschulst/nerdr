@@ -195,7 +195,7 @@ med et `versjon`-felt.
 | `nerdr kjerner` | Kjernene, én per område i appen, med id, navn, om de kjører, versjon og antall terminaler. `--alle` tar med dem uten navn som er stoppet. |
 | `nerdr les <terminal>` | Skjermen til en terminal. `--linjer <n>` tar med de siste linjene over skjermen |
 | `nerdr send <terminal> <tekst>` | Send en melding, med avsenderen foran når den kommer fra en terminal i nerdr. Den sendes ikke til en Claude som spør om noe, eller til din egen terminal |
-| `nerdr vent <terminal>` | Vent til turen er over, også når bare bakgrunnsjobber går, og skriv svaret. Spør Claude-en om noe, kommer skjermen i stedet. `--tidsgrense <sekunder>` er 600 uten valget |
+| `nerdr vent <terminal>` | Vent på svaret på den siste meldingen fra terminalen du er i, også når den står i kø eller bare bakgrunnsjobber går, og skriv svaret. Utenfor nerdr er det svaret på den siste meldingen. Spør Claude-en om noe, kommer skjermen i stedet. `--tidsgrense <sekunder>` er 600 uten valget |
 | `nerdr oppgrader` | Bytt til kjernen som kom med nerdr etter en oppdatering, i alle kjernene som kjører en annen versjon. Claude-ene startes på nytt med samtalen sin, og resten stoppes. Den spør først, eller ikke med `--ja`. |
 | `nerdr forklar` | Hvordan nerdr brukes, skrevet for en agent som skal forklare det eller gjøre noe for deg. `nerdr --help` viser til den. |
 

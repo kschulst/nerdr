@@ -16,25 +16,12 @@ med `ls` og `find` når oppgaven ikke sier hvor.
 
 Du er terminal `$NERDR_CORE_TERMINAL`.
 
-- **Se hvem som kjører:** `nerdr liste --json` gir `tilstand`, `mappe`, `samtale`
-  og `terminal`.
-- **Starte:** `nerdr ny <mappe> --json --navn "<kort navn>" -- "<oppgaven>"` gir
-  terminalen, med navnet i agentlista og oppgaven som første melding.
-  `nerdr ny --fortsett <id>` fortsetter en samtale fra `nerdr samtaler`.
-  `--modell <modell>` velger modellen, som `claude --model`.
-- **Lese:** `nerdr-core read <terminal> --lines 200` gir skjermen. Hele samtalen
-  ligger i `~/.claude/projects/<mappe med / og . byttet til ->/<samtale>.jsonl`,
-  og svaret står sist.
-- **Sende:** `nerdr-core send <terminal> "<tekst>" --enter`. Skriv på én linje,
-  for et linjeskift sender meldingen. Mottakeren ser `[nerdr from <din terminal>]`
-  foran teksten, også på oppgaven fra `nerdr ny`. Det gjør `/kommandoer` til
-  vanlige meldinger, så de virker ikke.
-- **Vente på svar:** `nerdr-core wait <terminal> --status idle,done --since-input --timeout 600`,
-  og les så svaret.
+- `nerdr liste --json` gir de som kjører, med `tilstand`, `mappe` og `terminal`.
+- `nerdr ny <mappe> --navn "<kort navn>" -- "<oppgaven>"` starter en Claude under deg.
+- `nerdr send <terminal> "<tekst>"` sender en melding, og `nerdr vent <terminal>`
+  venter i opptil ti minutter på svaret. Kjør den i bakgrunnen.
+- `nerdr les <terminal>` gir skjermen.
 
 En Claude du starter, vet bare det du skriver til den. Ta med konteksten den
 trenger, og be den avslutte med et sammendrag. Skal flere endre filer i samme
-repo, be hver jobbe i et eget worktree.
-
-Send ikke til en Claude som `spør`, for da blir teksten svaret på spørsmålet.
-Skriv aldri til din egen terminal, og spør brukeren før du stopper en.
+repo, be hver jobbe i et eget worktree. Spør brukeren før du stopper en.
