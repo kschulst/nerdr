@@ -243,7 +243,7 @@ impl TerminalView {
             metrics,
             theme,
             follows_system: saved.get("theme") == Some(crate::theme::SYSTEM),
-            asked: saved.get("asked").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+            asked: saved.asked(),
             front_step: None,
             panes: Vec::new(),
             focused: 0,
@@ -397,7 +397,7 @@ impl TerminalView {
             if !view.active {
                 view.leave_list(window, cx);
             } else {
-                view.reread_colors(cx);
+                view.reread_settings(cx);
             }
             let focused = view.active;
             view.send(vec![InputEvent::Focus { focused }]);
@@ -421,7 +421,9 @@ impl TerminalView {
             })
             .detach();
         }
-        if !shown {
+        if shown {
+            self.reread_settings(cx);
+        } else {
             self.leave_list(window, cx);
             let bar = &mut self.workspaces;
             (bar.naming, bar.menu, bar.closing) = (None, false, false);
@@ -838,16 +840,18 @@ impl TerminalView {
         self.save_settings();
     }
 
-    /// The colors can be changed in the settings file while nerdr runs, and are read again when
-    /// the window comes forward.
-    fn reread_colors(&mut self, cx: &mut Context<Self>) {
+    /// Read again when the window or the space comes forward: the colors so they can be tried
+    /// in the file while nerdr runs, and what the front page asks for, since each space has its
+    /// own view and would otherwise write back what it read when it was made.
+    fn reread_settings(&mut self, cx: &mut Context<Self>) {
         let read = cx.background_executor().spawn(async { crate::settings::Saved::load() });
         cx.spawn(async move |this, cx| {
             let saved = read.await;
             this.update(cx, |view, cx| {
-                let (glow, colors, tint) = (saved.get("glow").map(str::to_string), saved.colors(), saved.tint());
-                if (&glow, colors, tint) != (&view.glow, view.colors, view.tint) {
-                    (view.glow, view.colors, view.tint) = (glow, colors, tint);
+                let fresh = (saved.get("glow").map(str::to_string), saved.colors(), saved.tint(), saved.asked(), saved.get("restore") == Some("on"), saved.get("updates").map(|v| v == "on"));
+                let now = (view.glow.clone(), view.colors, view.tint, view.asked.clone(), view.restore, view.updates);
+                if fresh != now {
+                    (view.glow, view.colors, view.tint, view.asked, view.restore, view.updates) = fresh;
                     cx.notify();
                 }
             })

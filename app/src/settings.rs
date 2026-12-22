@@ -62,6 +62,11 @@ impl Saved {
         }
     }
 
+    /// The steps of the front page that are done.
+    pub fn asked(&self) -> Vec<String> {
+        self.get("asked").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect()
+    }
+
     pub fn tint(&self) -> u8 {
         self.get("tint").and_then(|v| v.parse::<u8>().ok()).map_or(0, |t| t.min(100))
     }
