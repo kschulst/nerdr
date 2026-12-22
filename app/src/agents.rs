@@ -365,7 +365,6 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 .pb(px(14.0))
                 .border_b_1()
                 .border_color(look.glass(0.26))
-                .when(named, |d| d.child(div().flex().child(space_chip(view, &look, cx))))
                 .child(start_buttons(view, &look, cx)),
         )
         .child(
@@ -399,6 +398,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 .child(rows)
         }))
         .children(crate::update::render(view, cx))
+        .children(named.then(|| space_bar(view, &look, cx)))
         .children(space_menu(view, &look, cx))
         .child(
             div()
@@ -471,24 +471,25 @@ fn start_buttons(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) 
     div().flex().gap(px(8.0)).child(new).child(search)
 }
 
-/// The name of the space you are in, over the line at the top, with two or more. The first
-/// one is made from the menu in the list.
-fn space_chip(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+const SPACE_BAR: f32 = 36.0;
+
+/// Under the list as in Arc, and only with two or more spaces, since most have one. The first
+/// is made from the menu in the list.
+fn space_bar(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    let (dim, bright, quiet) = (l.dim, l.bright, l.quiet);
     let bar = &view.workspaces;
     let label = bar.labels.get(bar.active).cloned().unwrap_or_default();
-    let chip = div()
-        .id("space-chip")
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(4.0))
+    let open = bar.menu || bar.switching();
+    let name = div()
+        .id("space-name")
+        .max_w(px(160.0))
         .px(px(6.0))
-        .py(px(3.0))
-        .rounded(px(6.0))
-        .text_color(l.dim)
-        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
-        .when(bar.menu, |d| d.bg(l.glass(0.1)).text_color(l.bright))
-        .when(bar.switching(), |d| d.bg(l.glass(0.14)).text_color(l.bright))
+        .rounded(px(5.0))
+        .text_size(px(12.0))
+        .text_color(if open { bright } else { dim })
+        .cursor_pointer()
+        .hover(move |s| s.text_color(bright))
+        .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, _, cx| {
@@ -497,12 +498,37 @@ fn space_chip(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> 
                 cx.notify();
             }),
         );
-    chip.max_w(px(110.0))
-        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.0)).child(label))
-        .child(div().flex_none().text_size(px(11.0)).text_color(l.dim).child("▾"))
+    let dots = div().flex().items_center().gap(px(2.0)).children((0..bar.labels.len()).map(|i| {
+        let here = i == bar.active;
+        div()
+            .id(SharedString::from(format!("space-dot-{i}")))
+            .p(px(2.0))
+            .cursor_pointer()
+            .child(div().size(px(5.0)).rounded_full().bg(if here { bright } else { quiet }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                    view.workspaces.menu = false;
+                    cx.emit(crate::workspace::Event::Go(i));
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+    }));
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .h(px(SPACE_BAR))
+        .mx(px(8.0))
+        .mb(px(6.0))
+        .child(name)
+        .child(dots)
 }
 
-/// Under the name of the space, over the list, and painted after `space_menu_outside`.
+/// Over the bar at the bottom, and painted after `space_menu_outside`.
 fn space_menu(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Option<impl IntoElement> {
     use crate::workspace::{Event, Naming};
     let bar = &view.workspaces;
@@ -663,7 +689,7 @@ fn space_menu(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> 
         .id("space-menu")
         .absolute()
         // With one space there is no name over the line to open it under.
-        .top(px(if bar.labels.len() > 1 { 34.0 } else { 6.0 }))
+        .bottom(px(if bar.labels.len() > 1 { SPACE_BAR + 10.0 } else { 10.0 }))
         .left(px(8.0))
         .right(px(8.0))
         .flex()
