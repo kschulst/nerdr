@@ -49,6 +49,7 @@ const BORDER: f32 = 1.0;
 const SEEN_AFTER: Duration = Duration::from_millis(1500);
 /// The glows as they were before they could be turned up.
 pub const DEFAULT_COLORS: u8 = 50;
+pub const MAX_COLORS: u8 = 200;
 const COLORS_STEP: u8 = 10;
 
 /// What a session had on the screen when you left it, so it is there when you come back.
@@ -148,6 +149,11 @@ pub struct TerminalView {
     pub colors: u8,
     /// What Cmd+G turns the glows back on to.
     pub colors_on: u8,
+    /// Which pair of glows, as the settings file says it. None until it is chosen.
+    pub glow: Option<String>,
+    /// How far the list is tinted toward the glows, from 0 to 100. Only in the settings file,
+    /// to try more color with.
+    pub tint: u8,
     /// The folders the picker looks for projects in, when set in the settings. `NERDR_MAPPER`
     /// is then not read, so the two do not have to agree.
     pub project_roots: Option<Vec<String>>,
@@ -278,6 +284,8 @@ impl TerminalView {
             layout: saved.layout(),
             colors,
             colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
+            glow: saved.get("glow").map(str::to_string),
+            tint: saved.tint(),
             project_roots: saved.get("project_roots").map(|v| v.split(':').filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).collect()),
             replies_shown: saved.get("said") == Some("on"),
             animations: saved.animations(),
@@ -381,6 +389,8 @@ impl TerminalView {
             // Cmd let go in another app never reaches us.
             if !view.active {
                 view.leave_list(window, cx);
+            } else {
+                view.reread_colors(cx);
             }
             let focused = view.active;
             view.send(vec![InputEvent::Focus { focused }]);
@@ -821,8 +831,29 @@ impl TerminalView {
         self.save_settings();
     }
 
+    /// The colors can be changed in the settings file while nerdr runs, and are read again when
+    /// the window comes forward.
+    fn reread_colors(&mut self, cx: &mut Context<Self>) {
+        let read = cx.background_executor().spawn(async { crate::settings::Saved::load() });
+        cx.spawn(async move |this, cx| {
+            let saved = read.await;
+            this.update(cx, |view, cx| {
+                let (glow, colors, tint) = (saved.get("glow").map(str::to_string), saved.colors(), saved.tint());
+                if (&glow, colors, tint) != (&view.glow, view.colors, view.tint) {
+                    (view.glow, view.colors, view.tint) = (glow, colors, tint);
+                    cx.notify();
+                }
+            })
+        })
+        .detach();
+    }
+
+    pub fn glows(&self) -> [nerdr_core_protocol::display::Rgb; 2] {
+        crate::theme::glows(self.glow.as_deref())
+    }
+
     pub fn step_colors(&mut self, step: i32) {
-        self.colors = (self.colors as i32 + step * COLORS_STEP as i32).clamp(0, 100) as u8;
+        self.colors = (self.colors as i32 + step * COLORS_STEP as i32).clamp(0, MAX_COLORS as i32) as u8;
         if self.colors > 0 {
             self.colors_on = self.colors;
         }
@@ -911,6 +942,9 @@ impl TerminalView {
         let mut text = format!("theme={}\ngroups={groups}\nlook={look}\ncolors={}\nsaid={said}\nbatches={batches}\nfolded={}\n", theme, self.colors, folded.join(","));
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
+        }
+        if let Some(glow) = &self.glow {
+            text += &format!("glow={glow}\n");
         }
         text += &format!("restore={}\n", if self.restore { "on" } else { "off" });
         if !self.fullscreen_hint {

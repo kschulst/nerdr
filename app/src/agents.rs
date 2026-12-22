@@ -61,6 +61,7 @@ struct Look {
     dim: Hsla,
     panel_top: Hsla,
     panel_bottom: Hsla,
+    glows: [nerdr_core_protocol::display::Rgb; 2],
     hovered_more: Hsla,
     bright: Hsla,
     quiet: Hsla,
@@ -76,6 +77,8 @@ impl Look {
     fn new(view: &TerminalView, scale: f32) -> Look {
         let theme = view.theme;
         let panel = view.panel();
+        let glows = view.glows();
+        let tint = view.tint as f32 / 100.0;
         Look {
             theme,
             now: Timestamp::now().millis(),
@@ -83,8 +86,9 @@ impl Look {
             scale: scale * view.zoom(),
             zoom: view.zoom(),
             dim: hsla(theme.on_list(0.55)),
-            panel_top: hsla(theme.sink(panel, 0.45)),
-            panel_bottom: hsla(theme.sink(panel, 0.6)),
+            panel_top: hsla(crate::theme::mix(theme.sink(panel, 0.45), glows[0], tint)),
+            panel_bottom: hsla(crate::theme::mix(theme.sink(panel, 0.6), glows[1], tint)),
+            glows,
             hovered_more: hsla(theme.ink(theme.background, 0.16)),
             bright: hsla(theme.foreground),
             quiet: hsla(theme.on_list(0.35)),
@@ -756,8 +760,8 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
         .inset_0()
         .overflow_hidden()
         .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
-        .child(glow(look.theme.glows[0], 550.0, 0.065, view.colors).top_0().left(px(20.0)))
-        .child(glow(look.theme.glows[1], 410.0, 0.072, view.colors).bottom(px(10.0)).left(px(view.shown_list_width() - 30.0)))
+        .child(glow(look.glows[0], 550.0, 0.065, view.colors).top_0().left(px(20.0)))
+        .child(glow(look.glows[1], 410.0, 0.072, view.colors).bottom(px(10.0)).left(px(view.shown_list_width() - 30.0)))
 }
 
 /// `strength` is the alpha in the middle at the default colors, which more colors scale.

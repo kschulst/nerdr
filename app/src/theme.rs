@@ -23,8 +23,6 @@ pub struct Theme {
     /// What waits for you, and search hits.
     pub accent: Rgb,
     pub cursor: Rgb,
-    /// The glows behind the list, top left and bottom right.
-    pub glows: [Rgb; 2],
     pub ansi: [Rgb; 16],
 }
 
@@ -49,7 +47,6 @@ pub static NERDR: Theme = Theme {
     lift: hex(0xd4d6de),
     accent: hex(0xd97757),
     cursor: hex(0xf0b86e),
-    glows: [hex(0x8b5cf6), hex(0x14b8a6)],
     ansi: [
         hex(0x22232c),
         hex(0xe46c6c),
@@ -103,11 +100,42 @@ pub static LIGHT: Theme = Theme {
     lift: WHITE,
     accent: LIGHT_ACCENT,
     cursor: LIGHT_ACCENT,
-    glows: [hex(0x8b5cf6), hex(0x14b8a6)],
     ansi: LIGHT_ANSI,
 };
 
 pub static THEMES: [&Theme; 2] = [&NERDR, &LIGHT];
+
+/// The lights behind the list, top left and then bottom right. They are the same in every
+/// theme, since `colors` and the light ground already set how much they show.
+pub struct Glows {
+    /// What the settings file says.
+    pub name: &'static str,
+    pub label: &'static str,
+    pub colors: [Rgb; 2],
+}
+
+pub static GLOWS: [Glows; 6] = [
+    Glows { name: "nerdr", label: "Lilla og turkis", colors: [hex(0x8b5cf6), hex(0x14b8a6)] },
+    Glows { name: "nordlys", label: "Nordlys", colors: [hex(0x22c55e), hex(0xa855f7)] },
+    Glows { name: "skumring", label: "Skumring", colors: [hex(0x6366f1), hex(0xf472b6)] },
+    Glows { name: "hav", label: "Hav", colors: [hex(0x3b82f6), hex(0x10b981)] },
+    Glows { name: "fersken", label: "Fersken og lilla", colors: [hex(0xfdba74), hex(0xa78bfa)] },
+    Glows { name: "petrol", label: "Petrol og magenta", colors: [hex(0x0e7490), hex(0xc026d3)] },
+];
+
+/// A name from `GLOWS`, or two colors as `#22c55e,#a855f7` so any pair can be tried from
+/// the settings file.
+pub fn glows(value: Option<&str>) -> [Rgb; 2] {
+    let Some(value) = value else { return GLOWS[0].colors };
+    if let Some(g) = GLOWS.iter().find(|g| g.name == value) {
+        return g.colors;
+    }
+    let parse = |s: &str| u32::from_str_radix(s.trim().trim_start_matches('#'), 16).ok().filter(|_| s.trim().trim_start_matches('#').len() == 6).map(hex);
+    match value.split_once(',').map(|(a, b)| (parse(a), parse(b))) {
+        Some((Some(a), Some(b))) => [a, b],
+        _ => GLOWS[0].colors,
+    }
+}
 
 /// What the settings file says when the theme follows the system.
 pub const SYSTEM: &str = "system";
@@ -393,6 +421,15 @@ mod tests {
                 assert!(!hex && !named, "{}:{}: {}", p.display(), n + 1, line.trim());
             }
         }
+    }
+
+    #[test]
+    fn glows_by_name_or_by_color() {
+        assert_eq!(glows(None), GLOWS[0].colors);
+        assert_eq!(glows(Some("hav")), GLOWS[3].colors);
+        assert_eq!(glows(Some("#123456, abcdef")), [hex(0x123456), hex(0xabcdef)]);
+        assert_eq!(glows(Some("#12345,#abcdef")), GLOWS[0].colors);
+        assert_eq!(glows(Some("ukjent")), GLOWS[0].colors);
     }
 
     #[test]
