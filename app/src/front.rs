@@ -1,5 +1,6 @@
 //! What the card shows when no terminal is open: the two ways to start, and where the keys
-//! and the settings are. Until the look and the updates are chosen, it asks for them first.
+//! and the settings are. Until the look, the restore and the updates are chosen, it asks for
+//! them first.
 
 use gpui::{Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, Stateful, div, linear_color_stop, linear_gradient, prelude::*, svg};
 
@@ -147,22 +148,36 @@ fn action(c: &Colors, a: Action, filled: bool, cx: &mut Context<TerminalView>) -
         .on_mouse_down(MouseButton::Left, opens(a.tab, cx))
 }
 
-/// Each step is done when what it asks for is in the settings file, so a step chosen in the
-/// settings is not asked again, and one left halfway comes back. A choice on the page keeps its
-/// step open until Neste, so the options can be tried one after another.
+/// A step is done when it was answered here, or when its setting was changed from the default
+/// in the settings, so one left halfway comes back. A choice on the page keeps its step open
+/// until Neste, so the options can be tried one after another.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Look,
+    Restore,
     Updates,
 }
 
-const STEPS: [Step; 2] = [Step::Look, Step::Updates];
+const STEPS: [Step; 3] = [Step::Look, Step::Restore, Step::Updates];
+
+impl Step {
+    /// What `asked` in the settings file says.
+    fn name(self) -> &'static str {
+        match self {
+            Step::Look => "look",
+            Step::Restore => "restore",
+            Step::Updates => "updates",
+        }
+    }
+}
 
 fn done(view: &TerminalView, step: Step) -> bool {
-    match step {
-        Step::Look => view.theme_chosen && view.glow.is_some(),
-        Step::Updates => view.updates.is_some(),
-    }
+    view.asked.iter().any(|a| a == step.name())
+        || match step {
+            Step::Look => false,
+            Step::Restore => view.restore,
+            Step::Updates => view.updates.is_some(),
+        }
 }
 
 fn open_step(view: &TerminalView) -> Option<Step> {
@@ -175,23 +190,34 @@ pub fn asks_updates(view: &TerminalView) -> bool {
 }
 
 /// Writes what the step shows, also when nothing was changed.
-fn finish(v: &mut TerminalView, step: Step, window: &mut gpui::Window, cx: &mut Context<TerminalView>) {
+fn finish(v: &mut TerminalView, step: Step, cx: &mut Context<TerminalView>) {
     match step {
         Step::Look => {
-            if !v.theme_chosen {
-                v.choose_theme(v.theme_index(), window, cx);
-            }
             if v.glow.is_none() {
-                v.choose_glows(0);
+                v.glow = Some(GLOWS[0].name.to_string());
             }
         }
+        Step::Restore => {}
         Step::Updates => {
             if v.updates.is_none() {
                 crate::update::set_updates(v, false, cx);
             }
         }
     }
+    if !v.asked.iter().any(|a| a == step.name()) {
+        v.asked.push(step.name().to_string());
+    }
+    v.save_settings();
     v.front_step = None;
+}
+
+fn answer(v: &mut TerminalView, step: Step, yes: bool, cx: &mut Context<TerminalView>) {
+    match step {
+        Step::Restore => v.restore = yes,
+        Step::Updates => crate::update::set_updates(v, yes, cx),
+        Step::Look => {}
+    }
+    finish(v, step, cx);
 }
 
 fn on_click(f: impl Fn(&mut TerminalView, &mut gpui::Window, &mut Context<TerminalView>) + 'static, cx: &mut Context<TerminalView>) -> impl Fn(&MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static {
@@ -327,18 +353,23 @@ fn button(c: &Colors, id: &'static str, text: &'static str, filled: bool) -> Sta
 }
 
 fn step_body(view: &TerminalView, c: &Colors, step: Step, cx: &mut Context<TerminalView>) -> Div {
-    let next = |cx: &mut Context<TerminalView>| button(c, "front-next", "Neste", true).on_mouse_down(MouseButton::Left, on_click(move |v, w, cx| finish(v, step, w, cx), cx));
+    let next = |cx: &mut Context<TerminalView>| button(c, "front-next", "Neste", true).on_mouse_down(MouseButton::Left, on_click(move |v, _, cx| finish(v, step, cx), cx));
     let body = div().flex().flex_col().gap(px(12.0)).mt(px(14.0)).ml(px(32.0)).mb(px(2.0));
     match step {
         Step::Look => body.child(theme_cards(view, c, cx)).child(swatches(view, c, cx)).child(div().flex().justify_end().child(next(cx))),
-        Step::Updates => body.child(div().text_size(px(12.0)).text_color(c.dim).child("nerdr spør GitHub én gang i timen. Ingenting annet sendes.")).child(
-            div()
-                .flex()
-                .gap(px(8.0))
-                .child(button(c, "front-updates-yes", "Ja", true).on_mouse_down(MouseButton::Left, on_click(|v, _, cx| { crate::update::set_updates(v, true, cx); v.front_step = None; }, cx)))
-                .child(button(c, "front-updates-no", "Nei", false).on_mouse_down(MouseButton::Left, on_click(|v, _, cx| { crate::update::set_updates(v, false, cx); v.front_step = None; }, cx))),
-        ),
+        Step::Restore => yes_no(body, c, step, "Åpner sesjonene som kjørte, når maskinen har startet på nytt.", ("front-restore-yes", "front-restore-no"), cx),
+        Step::Updates => yes_no(body, c, step, "nerdr spør GitHub én gang i timen. Ingenting annet sendes.", ("front-updates-yes", "front-updates-no"), cx),
     }
+}
+
+fn yes_no(body: Div, c: &Colors, step: Step, text: &'static str, ids: (&'static str, &'static str), cx: &mut Context<TerminalView>) -> Div {
+    body.child(div().text_size(px(12.0)).text_color(c.dim).child(text)).child(
+        div()
+            .flex()
+            .gap(px(8.0))
+            .child(button(c, ids.0, "Ja", true).on_mouse_down(MouseButton::Left, on_click(move |v, _, cx| answer(v, step, true, cx), cx)))
+            .child(button(c, ids.1, "Nei", false).on_mouse_down(MouseButton::Left, on_click(move |v, _, cx| answer(v, step, false, cx), cx))),
+    )
 }
 
 fn step_value(view: &TerminalView, step: Step) -> String {
@@ -351,6 +382,7 @@ fn step_value(view: &TerminalView, step: Step) -> String {
             let glow = view.glows_index().map_or("Egne farger", |i| GLOWS[i].label);
             format!("{theme} · {glow}")
         }
+        Step::Restore => if view.restore { "Ja" } else { "Nei" }.into(),
         Step::Updates => if view.updates == Some(true) { "Ja" } else { "Nei" }.into(),
     }
 }
@@ -365,6 +397,7 @@ fn steps(view: &TerminalView, c: &Colors, cx: &mut Context<TerminalView>) -> Vec
             let is_done = done(view, step) && !is_open;
             let title = match step {
                 Step::Look => "Utseende",
+                Step::Restore => "Åpne sesjonene igjen etter en omstart?",
                 Step::Updates => "Si fra om nye versjoner?",
             };
             let badge = div()
@@ -415,9 +448,9 @@ fn getting_started(view: &TerminalView, c: &Colors, cx: &mut Context<TerminalVie
         .on_mouse_down(
             MouseButton::Left,
             on_click(
-                |v, w, cx| {
+                |v, _, cx| {
                     for step in STEPS {
-                        finish(v, step, w, cx);
+                        finish(v, step, cx);
                     }
                 },
                 cx,

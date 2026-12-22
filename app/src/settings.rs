@@ -124,7 +124,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 20] = ["theme", "glow", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "links", "image_preview", "skipped", "project_roots", "font", "font_size", "animations", "linger", "inbox"];
+const KEYS: [&str; 21] = ["theme", "glow", "asked", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "links", "image_preview", "skipped", "project_roots", "font", "font_size", "animations", "linger", "inbox"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
@@ -464,7 +464,6 @@ impl TerminalView {
     }
 
     pub(crate) fn choose_theme(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.theme_chosen = true;
         self.follows_system = i == 2;
         let theme = crate::theme::THEMES.get(i).copied().unwrap_or_else(|| crate::theme::of_system(window.appearance()));
         self.set_theme(theme, window, cx);
