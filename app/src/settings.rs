@@ -266,7 +266,7 @@ impl TerminalView {
 
     /// The folders from the settings, or from `NERDR_MAPPER` and the home folder until they
     /// are changed here.
-    pub(crate) fn roots_shown(&self) -> Vec<String> {
+    fn roots_shown(&self) -> Vec<String> {
         match &self.project_roots {
             Some(roots) => roots.clone(),
             None => match crate::shell_env::var_now(nerdr_client::search::ROOTS_VARIABLE).filter(|v| !v.trim().is_empty()) {
@@ -519,7 +519,7 @@ impl TerminalView {
         }
     }
 
-    pub(crate) fn add_root(&mut self, cx: &mut Context<Self>) {
+    fn add_root(&mut self, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,

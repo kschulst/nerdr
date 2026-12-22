@@ -1,6 +1,5 @@
 //! What the card shows when no terminal is open: the two ways to start, and where the keys
-//! and the settings are. Until the look, the project folders and the updates are chosen, it
-//! asks for them first.
+//! and the settings are. Until the look and the updates are chosen, it asks for them first.
 
 use gpui::{Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, Stateful, div, linear_color_stop, linear_gradient, prelude::*, svg};
 
@@ -153,16 +152,14 @@ fn action(c: &Colors, a: Action, filled: bool, cx: &mut Context<TerminalView>) -
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Look,
-    Projects,
     Updates,
 }
 
-const STEPS: [Step; 3] = [Step::Look, Step::Projects, Step::Updates];
+const STEPS: [Step; 2] = [Step::Look, Step::Updates];
 
 fn done(view: &TerminalView, step: Step) -> bool {
     match step {
         Step::Look => view.theme_chosen && view.glow.is_some(),
-        Step::Projects => view.project_roots.is_some(),
         Step::Updates => view.updates.is_some(),
     }
 }
@@ -186,10 +183,6 @@ fn finish(v: &mut TerminalView, step: Step, window: &mut gpui::Window, cx: &mut 
             if v.glow.is_none() {
                 v.choose_glows(0);
             }
-        }
-        Step::Projects => {
-            v.project_roots = Some(v.roots_shown());
-            v.save_settings();
         }
         Step::Updates => {
             if v.updates.is_none() {
@@ -325,32 +318,6 @@ fn step_body(view: &TerminalView, c: &Colors, step: Step, cx: &mut Context<Termi
     let body = div().flex().flex_col().gap(px(12.0)).mt(px(14.0)).ml(px(32.0)).mb(px(2.0));
     match step {
         Step::Look => body.child(theme_cards(view, c, cx)).child(swatches(view, c, cx)).child(div().flex().justify_end().child(next(cx))),
-        Step::Projects => body
-            .child(div().text_size(px(12.0)).text_color(c.dim).child("nerdr leter etter prosjekter her når du starter en Claude."))
-            .children(view.roots_shown().into_iter().map(|r| {
-                div().px(px(12.0)).py(px(5.0)).rounded(px(8.0)).border_1().border_color(c.line).font_family(view.metrics.regular.family.clone()).text_size(px(12.5)).child(r)
-            }))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .id("front-add-root")
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .cursor_pointer()
-                            .text_size(px(12.5))
-                            .text_color(c.dim)
-                            .hover(|d| d.text_color(c.fg))
-                            .child(svg().path("new.svg").size(px(12.0)).text_color(c.dim))
-                            .child("Legg til en mappe")
-                            .on_mouse_down(MouseButton::Left, on_click(|v, _, cx| v.add_root(cx), cx)),
-                    )
-                    .child(div().flex_1())
-                    .child(next(cx)),
-            ),
         Step::Updates => body.child(div().text_size(px(12.0)).text_color(c.dim).child("nerdr spør GitHub én gang i timen. Ingenting annet sendes.")).child(
             div()
                 .flex()
@@ -371,7 +338,6 @@ fn step_value(view: &TerminalView, step: Step) -> String {
             let glow = view.glows_index().map_or("Egne farger", |i| GLOWS[i].label);
             format!("{theme} · {glow}")
         }
-        Step::Projects => view.roots_shown().join(", "),
         Step::Updates => if view.updates == Some(true) { "Ja" } else { "Nei" }.into(),
     }
 }
@@ -386,7 +352,6 @@ fn steps(view: &TerminalView, c: &Colors, cx: &mut Context<TerminalView>) -> Vec
             let is_done = done(view, step) && !is_open;
             let title = match step {
                 Step::Look => "Utseende",
-                Step::Projects => "Hvor ligger prosjektene dine?",
                 Step::Updates => "Si fra om nye versjoner?",
             };
             let badge = div()
