@@ -6,6 +6,7 @@ use super::input::Encoders;
 use super::render::{render_hold, Renderer};
 use super::Event;
 use ghostty_sys::*;
+use nerdr_core_protocol::events::Clipboard;
 use nerdr_core_protocol::terminal::{State, Status, StatusKind};
 use std::ptr;
 
@@ -14,7 +15,7 @@ const SCROLLBACK_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 pub(super) struct Effects {
     pub(super) replies: Vec<u8>,
-    size: GhosttySizeReportSize,
+    pub(super) size: GhosttySizeReportSize,
     scheme: Option<GhosttyColorScheme>,
     pub(super) renderer: Renderer,
     pub(super) history: History,
@@ -64,6 +65,56 @@ extern "C" fn report_scheme(
 extern "C" fn bell(_: GhosttyTerminal, userdata: *mut std::ffi::c_void) {
     let effects = unsafe { &mut *(userdata as *mut Effects) };
     effects.events.push(Event::Bell);
+}
+
+/// Text only, and no clearing: the client's clipboard is the user's, so a program may add to
+/// it but not empty it.
+extern "C" fn clipboard_write(
+    _: GhosttyTerminal,
+    userdata: *mut std::ffi::c_void,
+    write: *const GhosttyClipboardWrite,
+) {
+    let effects = unsafe { &mut *(userdata as *mut Effects) };
+    let write = unsafe { &*write };
+    let contents = match write.contents_len {
+        0 => &[][..],
+        n => unsafe { std::slice::from_raw_parts(write.contents, n) },
+    };
+    let text = contents
+        .iter()
+        .find(|c| bytes(&c.mime).starts_with(b"text/plain"))
+        .and_then(|c| std::str::from_utf8(bytes(&c.data)).ok());
+    let clipboard = match write.location {
+        GHOSTTY_CLIPBOARD_LOCATION_STANDARD => Some(Clipboard::Standard),
+        GHOSTTY_CLIPBOARD_LOCATION_SELECTION | GHOSTTY_CLIPBOARD_LOCATION_PRIMARY => {
+            Some(Clipboard::Primary)
+        }
+        _ => None,
+    };
+    let result = match (clipboard, text) {
+        (Some(clipboard), Some(text)) if !text.is_empty() => {
+            effects
+                .events
+                .push(Event::Clipboard(clipboard, text.to_owned()));
+            GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS
+        }
+        _ => GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED,
+    };
+    let reply = GhosttyClipboardWriteReply {
+        size: std::mem::size_of::<GhosttyClipboardWriteReply>(),
+        result,
+        remember: false,
+    };
+    if let Some(answer) = write.reply {
+        unsafe { answer(write, &reply) };
+    }
+}
+
+fn bytes(s: &GhosttyString) -> &[u8] {
+    if s.ptr.is_null() {
+        return &[];
+    }
+    unsafe { std::slice::from_raw_parts(s.ptr, s.len) }
 }
 
 fn string_data(term: GhosttyTerminal, data: GhosttyTerminalData) -> String {
@@ -201,6 +252,10 @@ impl Vt {
                 (
                     GHOSTTY_TERMINAL_OPT_BELL,
                     callback!(bell, GhosttyTerminalBellFn),
+                ),
+                (
+                    GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE,
+                    callback!(clipboard_write, GhosttyTerminalClipboardWriteFn),
                 ),
                 (
                     GHOSTTY_TERMINAL_OPT_TITLE_CHANGED,
@@ -671,6 +726,45 @@ mod tests {
         assert_eq!(statuses(&mut vt), [None]);
         vt.feed(b"\x1b]7501;state=idle\x07\x1bc");
         assert_eq!(statuses(&mut vt).last(), Some(&None));
+    }
+
+    fn clipboards(vt: &mut Vt) -> Vec<(Clipboard, String)> {
+        vt.take_events()
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::Clipboard(c, text) => Some((c, text)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn osc_52_gives_the_decoded_text_and_every_write_in_one_read() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        // "marked with" and "ø"
+        vt.feed(b"\x1b]52;c;bWFya2VkIHdpdGg=\x07\x1b]52;p;w7g=\x1b\\");
+        assert_eq!(
+            clipboards(&mut vt),
+            [
+                (Clipboard::Standard, "marked with".into()),
+                (Clipboard::Primary, "\u{f8}".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn iterm_copy_takes_the_same_way() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        vt.feed(b"\x1b]1337;Copy=:b3Jk\x07");
+        assert_eq!(clipboards(&mut vt), [(Clipboard::Standard, "ord".into())]);
+    }
+
+    #[test]
+    fn osc_52_neither_clears_nor_reads_the_clipboard() {
+        let mut vt = Vt::new(80, 24, &Display::default());
+        vt.feed(b"\x1b]52;c;\x07\x1b]52;c;?\x07");
+        assert_eq!(clipboards(&mut vt), []);
+        assert!(vt.effects.replies.is_empty());
     }
 
     #[test]

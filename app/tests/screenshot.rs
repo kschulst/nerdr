@@ -106,6 +106,35 @@ mod mac {
             assert!(ok, "label {id}");
         }
 
+        /// A Claude that only says what Claude Code would with OSC 7501, so the list has a card
+        /// in each state without Claude.
+        fn start_claude(&self, folder: &Path, session: &str, title: &str, state: &str, message: &str) -> String {
+            let report = r#"printf '\033]7501;state=%s:app=claude-code:title=%s:msg=%s\007' "$1" "$(printf %s "$2" | base64)" "$(printf %s "$3" | base64)"; exec sleep 600"#;
+            let out = Command::new(&self.binary)
+                .args(["start", "--json", "--session-name", session, "--", "/bin/sh", "-c", report, "sh", state, title, message])
+                .current_dir(folder)
+                .env("NERDR_CORE_SOCKET", &self.socket)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            reply["id"].as_str().expect("an id from start").to_string()
+        }
+
+        /// As the app does when you have been in it.
+        fn mark_seen(&self, id: &str) {
+            let later = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() + 60_000;
+            let ok = Command::new(&self.binary)
+                .args(["label", id])
+                .arg(format!("nerdr.sett={later}"))
+                .env("NERDR_CORE_SOCKET", &self.socket)
+                .stdout(Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "label {id}");
+        }
+
         /// A terminal whose screen stays the same, so the picture does too.
         fn start_terminal(&self, folder: &Path) -> String {
             let out = Command::new(&self.binary)
@@ -236,6 +265,59 @@ mod mac {
         }
         let file = folder.join("forside.png");
         cx.capture_screenshot(front.into()).unwrap().save(&file).unwrap();
+        println!("{}", file.display());
+
+        // The agent list with a card in each state, and one that waits while its shells run.
+        let cards = Core::start("-liste");
+        let repo = cards.make_repo();
+        let current = cards.start_claude(&repo, "skisse", "Skisse av agentlista", "working", "Leser agents.rs");
+        cards.start_claude(&repo, "spør", "Trekk ut useDocumentUpload", "blocked", "Vil du fortsette?");
+        cards.start_claude(&repo, "ferdig", "Fiks feilende test i RRH-løypa", "done", "");
+        cards.start_claude(&repo, "server", "Dev-server for kundefronten", "working", "1 shell still running");
+        let read = cards.start_claude(&repo, "lest", "Oppdater tekstene på forsiden", "done", "");
+        cards.mark_seen(&read);
+        cards.start_claude(&repo, "jobber", "Kommentar-API i FileDiffView", "working", "Kjører cargo test");
+        std::thread::sleep(Duration::from_millis(500));
+        let mut link = Some(connect_at(&cards.socket, &cards.binary).unwrap());
+        let work = Saved::with("groups=inbox\n");
+        let list = cx
+            .open_offscreen_window(size(px(1310.0), px(720.0)), |window, cx| {
+                nerdr_app::build_view(link.take().unwrap(), Target::Existing(current.clone().into()), &work, window, cx)
+            })
+            .unwrap();
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(25));
+            cx.run_until_parked();
+        }
+        let file = folder.join("agentliste.png");
+        cx.capture_screenshot(list.into()).unwrap().save(&file).unwrap();
+        println!("{}", file.display());
+
+        list.update(&mut cx, |view, window, cx| window.focus(&view.focus_handle(cx), cx)).unwrap();
+        list.update(&mut cx, |view, _, cx| view.toggle_settings(cx)).unwrap();
+        // To Inndeling, as for innstillinger-agentliste.png.
+        for _ in 0..9 {
+            let key = gpui::Keystroke::parse("down").unwrap();
+            list.update(&mut cx, |view, window, cx| view.settings_key(&key, window, cx)).unwrap();
+        }
+        cx.run_until_parked();
+        let file = folder.join("innstillinger-innboks.png");
+        cx.capture_screenshot(list.into()).unwrap().save(&file).unwrap();
+        println!("{}", file.display());
+
+        let mut link = Some(connect_at(&cards.socket, &cards.binary).unwrap());
+        let below = Saved::with("groups=inbox\ninbox=bottom\n");
+        let list = cx
+            .open_offscreen_window(size(px(1310.0), px(720.0)), |window, cx| {
+                nerdr_app::build_view(link.take().unwrap(), Target::Existing(current.clone().into()), &below, window, cx)
+            })
+            .unwrap();
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(25));
+            cx.run_until_parked();
+        }
+        let file = folder.join("agentliste-innboks-nederst.png");
+        cx.capture_screenshot(list.into()).unwrap().save(&file).unwrap();
         println!("{}", file.display());
     }
 }

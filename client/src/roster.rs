@@ -62,7 +62,13 @@ impl Roster {
     /// From `terminal.list` or `events.subscribe`.
     pub fn replace(&mut self, list: &ListResult, registry: &impl Registry) {
         self.sessions = list.sessions.clone();
+        let before = std::mem::take(&mut self.terminals);
         self.terminals = list.terminals.iter().map(|t| Terminal::from_core(t, &self.sessions)).collect();
+        for t in &mut self.terminals {
+            if let Some(old) = before.iter().find(|o| o.id == t.id) {
+                t.keep_since(old);
+            }
+        }
         self.terminals.sort_by(|a, b| a.id.cmp(&b.id));
         self.registered.clear();
         for i in 0..self.terminals.len() {
@@ -129,7 +135,7 @@ impl Roster {
             }
             Event::Labels { id, labels } => self.change(id, |t| t.set_labels(labels.clone())),
             Event::Size { id, cols, rows } => self.change(id, |t| (t.cols, t.rows) = (*cols, *rows)),
-            Event::Screen(_) | Event::Bell(_) | Event::Other { .. } => Change::Nothing,
+            Event::Screen(_) | Event::Bell(_) | Event::Clipboard { .. } | Event::Other { .. } => Change::Nothing,
         }
     }
 
@@ -258,6 +264,17 @@ mod tests {
         assert_eq!(roster.apply(&Event::Size { id: t("t1"), cols: 80, rows: 24 }, &nobody), Change::Nothing);
         assert_eq!(roster.apply(&Event::Title { id: t("t9"), title: "x".into() }, &nobody), Change::Nothing);
         assert_eq!(roster.apply(&Event::Bell(t("t1")), &nobody), Change::Nothing);
+    }
+
+    #[test]
+    fn fewer_shells_running_in_the_background_is_not_news() {
+        let mut roster = roster_with(&["t1"]);
+        let running = |message: &str, changed| Some(Status { message: Some(message.into()), changed, ..status(State::Working) });
+        roster.apply(&Event::Status { id: t("t1"), status: running("2 shells still running", 10) }, &nobody);
+        roster.apply(&Event::Status { id: t("t1"), status: running("1 shell still running", 20) }, &nobody);
+        assert_eq!(roster.get(&t("t1")).unwrap().status().unwrap().changed, 10);
+        roster.apply(&Event::Status { id: t("t1"), status: running("Kjører cargo test", 30) }, &nobody);
+        assert_eq!(roster.get(&t("t1")).unwrap().status().unwrap().changed, 30, "back at work");
     }
 
     #[test]

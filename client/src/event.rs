@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use nerdr_core_protocol::methods::{
-    EventBell, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved, EventSession, EventSessionRemoved,
+    EventBell, EventClipboard, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved, EventSession, EventSessionRemoved,
     EventSize, EventStarted, EventStatus, EventTitle, TerminalScreen,
 };
+pub use nerdr_core_protocol::events::Clipboard;
 use nerdr_core_protocol::rpc::Notification;
 use nerdr_core_protocol::screen::ScreenParams;
 use nerdr_core_protocol::terminal::{self as proto, Exit, Status};
@@ -35,6 +36,7 @@ pub enum Event {
     Session { id: SessionId, name: String },
     SessionRemoved(SessionId),
     Bell(TerminalId),
+    Clipboard { id: TerminalId, clipboard: Clipboard, text: String },
     /// From a newer core, or with params this client cannot read. Both are
     /// ignored, as the core may add notifications.
     Other { method: String, params: Value },
@@ -89,6 +91,10 @@ impl Event {
             }
             EventSessionRemoved::NAME => Event::SessionRemoved(SessionId::from(read::<EventSessionRemoved>(n)?.id)),
             EventBell::NAME => Event::Bell(id(&read::<EventBell>(n)?.id)),
+            EventClipboard::NAME => {
+                let e = read::<EventClipboard>(n)?;
+                Event::Clipboard { id: id(&e.id), clipboard: e.clipboard, text: e.text }
+            }
             _ => return None,
         })
     }
@@ -152,6 +158,10 @@ mod tests {
         );
         assert_eq!(parse("events.session_removed", json!({ "id": "s2" })), Event::SessionRemoved(SessionId::from("s2")));
         assert_eq!(parse("events.bell", json!({ "id": "t1" })), Event::Bell(t1()));
+        assert_eq!(
+            parse("events.clipboard", json!({ "id": "t1", "clipboard": "primary", "text": "ord" })),
+            Event::Clipboard { id: t1(), clipboard: Clipboard::Primary, text: "ord".into() }
+        );
         assert!(matches!(
             parse("terminal.screen", json!({ "id": "t1", "cols": 80, "rows": 24, "top": 0 })),
             Event::Screen(s) if s.id == "t1"

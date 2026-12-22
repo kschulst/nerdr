@@ -31,7 +31,7 @@ Si fra til brukeren, og bruk ikke tmux.
   viser diffen i nerdr-app i terminalen din, og kommentarene brukeren skriver
   der, kommer til deg som meldinger. Bruk den når brukeren vil se over
   endringene eller reviewe en PR sammen med deg.
-- **Vente på svar:** `nerdr-core wait <terminal> --status idle --since-input --timeout 600`,
+- **Vente på svar:** `nerdr-core wait <terminal> --status idle,done --since-input --timeout 600`,
   og les så svaret.
 
 Den andre Claude-en vet bare det du skriver til den, så ta med konteksten den

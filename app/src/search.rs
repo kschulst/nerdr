@@ -215,7 +215,7 @@ impl TerminalView {
                         self.news = None;
                         self.search = Some(AgentSearch { field: TextField::new(typed), in_messages, chosen: 0 });
                         self.read_summaries(cx);
-                        self.leave_list();
+                        self.leave_list(window, cx);
                         // The keys come here, also from the diff.
                         self.focus.focus(window, cx);
                     }

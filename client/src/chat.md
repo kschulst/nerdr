@@ -29,7 +29,7 @@ Du er terminal `$NERDR_CORE_TERMINAL`.
   for et linjeskift sender meldingen. Mottakeren ser `[nerdr from <din terminal>]`
   foran teksten, også på oppgaven fra `nerdr ny`. Det gjør `/kommandoer` til
   vanlige meldinger, så de virker ikke.
-- **Vente på svar:** `nerdr-core wait <terminal> --status idle --since-input --timeout 600`,
+- **Vente på svar:** `nerdr-core wait <terminal> --status idle,done --since-input --timeout 600`,
   og les så svaret.
 
 En Claude du starter, vet bare det du skriver til den. Ta med konteksten den

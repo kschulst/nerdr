@@ -10,7 +10,7 @@ use nerdr_core_protocol::terminal::{IdParams, StartParams};
 use nerdr_client::claude_code::last_reply;
 use nerdr_client::id::{ConversationId, SessionId, TerminalId};
 use nerdr_client::link::Message;
-use nerdr_client::list::{Card, Pins};
+use nerdr_client::list::{Card, Layout, Pins};
 use nerdr_client::roster::Roster;
 use nerdr_client::search::{ROOTS_VARIABLE, Roots, Search};
 use nerdr_client::launch::{self, Launch};
@@ -135,10 +135,13 @@ pub struct TerminalView {
     pub list_hidden: bool,
     /// The keys move between the rows in the list instead of going to the terminal.
     pub in_list: bool,
-    /// Grouped by what the Claude is doing instead of active and done.
-    pub by_state: bool,
+    pub layout: Layout,
     /// The first line of what the Claude last said, under the title.
     pub replies_shown: bool,
+    pub animations: bool,
+    /// What waits for you, under the list in the inbox layout instead of over it.
+    pub inbox_below: bool,
+    pub motion: crate::glide::Shared,
     /// Purple and teal behind the window instead of the flat panel.
     /// How strong the glows behind the list are, from 0 for none to 100.
     pub colors: u8,
@@ -263,11 +266,14 @@ impl TerminalView {
             list_width: agents::WIDTH,
             list_hidden: false,
             in_list: false,
-            by_state: saved.by_state(),
+            layout: saved.layout(),
             colors,
             colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
             project_roots: saved.get("project_roots").map(|v| v.split(':').filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).collect()),
             replies_shown: saved.get("said") == Some("on"),
+            animations: saved.animations(),
+            inbox_below: saved.inbox_below(),
+            motion: Default::default(),
             active: true,
             breath: 0,
             resizing: false,
@@ -310,6 +316,9 @@ impl TerminalView {
                 cx.background_executor().timer(agents::PULSE).await;
                 let alive = this.update_in(cx, |v, window, cx| {
                     v.mark_dwelled();
+                    if v.pins.let_go(nerdr_client::time::Timestamp::now()) {
+                        v.rebuild_cards(window, cx);
+                    }
                     if v.active && v.terminals.iter().any(agents::pulses) {
                         let breath = agents::breath(nerdr_client::time::Timestamp::now().millis(), window.scale_factor());
                         if breath != v.breath {
@@ -353,7 +362,7 @@ impl TerminalView {
             view.active = window.is_window_active();
             // Cmd let go in another app never reaches us.
             if !view.active {
-                view.leave_list();
+                view.leave_list(window, cx);
             }
             let focused = view.active;
             view.send(vec![InputEvent::Focus { focused }]);
@@ -702,8 +711,23 @@ impl TerminalView {
         }
     }
 
-    pub(crate) fn leave_list(&mut self) {
+    pub(crate) fn leave_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.in_list = false;
+        self.place_held(window, cx);
+    }
+
+    /// The cards that moved while you aimed at one, go to their places now.
+    fn place_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.holds_cards() && self.pins.release() {
+            self.rebuild_cards(window, cx);
+        }
+    }
+
+    /// While you step through the list with Cmd, none of the cards move under you. Under
+    /// the pointer they move at once, since a card that turned blue and moved later looked
+    /// made up. The other layouts move as they did.
+    pub(crate) fn holds_cards(&self) -> bool {
+        self.layout == Layout::Inbox && self.in_list
     }
 
     /// The row above or under, which the window shows at once.
@@ -741,8 +765,8 @@ impl TerminalView {
         self.focus.focus(window, cx);
     }
 
-    pub fn toggle_groups(&mut self) {
-        self.by_state = !self.by_state;
+    pub fn choose_layout(&mut self, layout: Layout) {
+        self.layout = layout;
         self.save_settings();
     }
 
@@ -815,7 +839,11 @@ impl TerminalView {
     }
 
     pub fn save_settings(&self) {
-        let groups = if self.by_state { "state" } else { "done" };
+        let groups = match self.layout {
+            Layout::Inbox => "inbox",
+            Layout::ByState => "state",
+            Layout::ActiveDone => "done",
+        };
         // Versions before the scale read only `look`.
         let look = if self.colors > 0 { "color" } else { "flat" };
         let said = if self.replies_shown { "on" } else { "off" };
@@ -830,6 +858,12 @@ impl TerminalView {
         text += &format!("restore={}\n", if self.restore { "on" } else { "off" });
         if !self.fullscreen_hint {
             text += "fullscreen_hint=off\n";
+        }
+        if !self.animations {
+            text += "animations=off\n";
+        }
+        if self.inbox_below {
+            text += "inbox=bottom\n";
         }
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");

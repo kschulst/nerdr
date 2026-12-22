@@ -1,7 +1,7 @@
 //! The terminal view, and the screen without a terminal.
 
 use gpui::{
-    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div,
+    Context, ExternalPaths, FileDropEvent, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div, svg,
     prelude::*, relative,
 };
 use nerdr_core_protocol::input::MouseAction;
@@ -101,9 +101,9 @@ impl Render for TerminalView {
             // jetdiff's keys have no Alt, so the diff would take Alt+D as d.
             .capture_key_down(cx.listener(Self::shortcut_key))
             .on_key_down(cx.listener(Self::key_down))
-            .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, _, cx| {
+            .on_modifiers_changed(cx.listener(|v, e: &ModifiersChangedEvent, w, cx| {
                 if !shortcuts::holds_list(&e.modifiers) {
-                    v.leave_list();
+                    v.leave_list(w, cx);
                 }
                 cx.notify();
             }))
@@ -283,8 +283,11 @@ impl TerminalView {
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
                 cx.stop_propagation();
                 v.focus.focus(w, cx);
-                v.leave_list();
-                v.focus_pane(i, w);
+                v.leave_list(w, cx);
+                // A focus event only when focus moves, as other terminals send it, not before every press.
+                if i != v.focused {
+                    v.focus_pane(i, w);
+                }
                 if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
                     cx.open_url(&link.url);
                     return;
@@ -294,12 +297,6 @@ impl TerminalView {
                 }
                 if v.to_program(i, &e.modifiers) {
                     v.mouse(i, MouseAction::Press, Some(e.button), e.position, &e.modifiers);
-                    // Word and line as in the shells. The program still gets the whole click,
-                    // so its own selection and copy follow along.
-                    if e.click_count >= 2 {
-                        v.mouse(i, MouseAction::Release, Some(e.button), e.position, &e.modifiers);
-                        v.select(i, e.position, e.click_count);
-                    }
                 } else {
                     v.select(i, e.position, e.click_count);
                 }
@@ -326,10 +323,15 @@ impl TerminalView {
                 if shortcuts::opens_links(&e.modifiers) || v.link.is_some() {
                     cx.notify();
                 }
-                if e.pressed_button.is_none() || v.splitting || cx.has_active_drag() {
+                if v.splitting || cx.has_active_drag() {
                     return;
                 }
-                if !v.panes.get(i).is_some_and(|p| p.selecting) {
+                // Also without a button, for hover in Claude Code (1003). The encoder sends only what the mode asks for.
+                if e.pressed_button.is_none() {
+                    if v.to_program(i, &e.modifiers) {
+                        v.mouse(i, MouseAction::Motion, None, e.position, &e.modifiers);
+                    }
+                } else if !v.panes.get(i).is_some_and(|p| p.selecting) {
                     v.mouse(i, MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
                 }
             }))
@@ -367,7 +369,7 @@ impl TerminalView {
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
                 v.on_title = true;
                 v.focus.focus(w, cx);
-                v.leave_list();
+                v.leave_list(w, cx);
                 v.focus_pane(i, w);
                 cx.notify();
             }))
@@ -382,7 +384,7 @@ impl TerminalView {
             })
     }
 
-    /// There while the mouse is on the card, as on the rows in the list.
+    /// Always there on the card you are in, and on the others while the mouse is on them.
     fn title_buttons(&self, i: usize, cx: &mut Context<Self>) -> gpui::Div {
         let id = self.panes[i].id.clone();
         let dim = hsla(self.theme.dim());
@@ -410,9 +412,14 @@ impl TerminalView {
             cx.notify();
         }));
         let whole = self.zoomed && i == self.focused;
-        let square = div().size(px(9.0)).rounded(px(2.0)).border_1().border_color(dim).when(whole, |d| d.bg(dim));
         let zoom = self.split_panes().then(|| {
-            button("zoom-pane", "").child(square).on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
+            let group = format!("zoom-pane-{i}");
+            let arrows = svg()
+                .path(if whole { "pane-unzoom.svg" } else { "pane-zoom.svg" })
+                .size(px(12.0))
+                .text_color(dim)
+                .group_hover(group.clone(), move |s| s.text_color(bright));
+            button("zoom-pane", "").group(group).child(arrows).on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
                 v.zoom_pane(i, w);
                 cx.stop_propagation();
                 cx.notify();
@@ -423,13 +430,14 @@ impl TerminalView {
             cx.stop_propagation();
             cx.notify();
         }));
+        let here = i == self.focused && !self.in_list;
         div()
             .absolute()
             .top(px(6.0))
             .right(px(8.0))
             .flex()
             .gap(px(2.0))
-            .opacity(0.0)
+            .when(!here, |d| d.opacity(0.0))
             .group_hover(pane_group(i), |s| s.opacity(1.0))
             .child(new)
             .children(zoom)

@@ -14,12 +14,14 @@ use crate::waits::{holds, Waits};
 use ghostty_sys::GhosttyColorRgb;
 use nerdr_core_protocol::display::{DisplaySetParams, Rgb};
 use nerdr_core_protocol::events::{
-    CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent, TitleEvent,
+    ClipboardEvent, CwdEvent, ExitedEvent, ForegroundEvent, LabelsEvent, SizeEvent, StatusEvent,
+    TitleEvent,
 };
 use nerdr_core_protocol::input::InputParams;
 use nerdr_core_protocol::methods::{
-    Empty, EventBell, EventCwd, EventExited, EventForeground, EventLabels, EventRemoved,
-    EventSession, EventSessionRemoved, EventSize, EventStarted, EventStatus, EventTitle,
+    Empty, EventBell, EventClipboard, EventCwd, EventExited, EventForeground, EventLabels,
+    EventRemoved, EventSession, EventSessionRemoved, EventSize, EventStarted, EventStatus,
+    EventTitle,
 };
 use nerdr_core_protocol::restore::Previous;
 use nerdr_core_protocol::screen::{ScrollbackParams, MAX_SCROLLBACK_ROWS};
@@ -625,6 +627,13 @@ impl Terminals {
             Event::Bell => {
                 self.subscribers.emit::<EventBell>(&IdParams {
                     id: entry.info.id.clone(),
+                });
+            }
+            Event::Clipboard(clipboard, text) => {
+                self.subscribers.emit::<EventClipboard>(&ClipboardEvent {
+                    id: entry.info.id.clone(),
+                    clipboard,
+                    text,
                 });
             }
             Event::Title(title) => {

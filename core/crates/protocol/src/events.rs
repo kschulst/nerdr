@@ -54,3 +54,20 @@ pub struct SizeEvent {
     pub cols: u16,
     pub rows: u16,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Clipboard {
+    Standard,
+    /// The selection clipboard on Linux. Clients without one ignore it.
+    Primary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ClipboardEvent {
+    pub id: String,
+    pub clipboard: Clipboard,
+    pub text: String,
+}
