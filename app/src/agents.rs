@@ -210,7 +210,7 @@ fn batch_name(b: &Batch) -> String {
     b.name.clone().unwrap_or_else(|| format!("Startet fra {}", b.id))
 }
 
-fn title_of(section: Section) -> &'static str {
+pub(crate) fn title_of(section: Section) -> &'static str {
     match section {
         Section::Active => "Aktive",
         Section::Done => "Ferdige",
@@ -307,6 +307,9 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         let folded = folded(view, kind);
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
+        if view.layout != Layout::Inbox {
+            order.push(heading_id(key));
+        }
         let count: usize = entries.iter().map(|e| e.cards().len()).sum();
         for e in entries.iter().filter(|e| shown(view, kind, e)) {
             let (id, parts) = match e {
@@ -314,7 +317,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 Entry::Batch(b) => (format!("batch-{}", b.id), batch_rows(view, b, kind, hovered, &look, now, cx)),
             };
             order.push(id.clone());
-            rows = rows.child(glide(id, &view.motion, glides(view), div().flex().flex_col().gap(px(2.0)).children(parts)));
+            rows = rows.child(glide(id, &view.motion, view.animations, div().flex().flex_col().gap(px(2.0)).children(parts)));
         }
         match (view.layout, kind) {
             (Layout::Inbox, Section::Waiting) if view.inbox_below => inbox_rows = Some(rows),
@@ -325,14 +328,14 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 // Also with nothing under, so the line always tells where the inbox ends.
                 if kind == Section::Waiting {
                     order.push(DIVIDER.to_string());
-                    run = run.child(glide(DIVIDER, &view.motion, glides(view), divider(&look)));
+                    run = run.child(glide(DIVIDER, &view.motion, view.animations, divider(&look)));
                 }
                 work = Some(run);
             }
             _ => {
                 // Open, the rows show how many there are; folded, the count stands in for them.
                 let label = if folded { format!("{count} {}", title.to_lowercase()) } else { title.to_string() };
-                list = list.child(section(key, label, rows, hovered, &look, cx));
+                list = list.child(section(view, key, label, rows, hovered, &look, cx));
             }
         }
     }
@@ -854,7 +857,12 @@ pub fn hits<'a>(cards: &'a [Card], query: &str) -> Vec<&'a Card> {
 
 /// A divider that folds the rows under it, lit with them while the mouse is on it so it
 /// shows what a click folds.
-fn section(key: &'static str, label: String, rows: Div, hovered: bool, l: &Look, cx: &mut Context<TerminalView>) -> Div {
+fn heading_id(key: &str) -> String {
+    format!("heading-{key}")
+}
+
+/// The heading glides with the cards, so they are not drawn over it while they move.
+fn section(view: &TerminalView, key: &'static str, label: String, rows: Div, hovered: bool, l: &Look, cx: &mut Context<TerminalView>) -> Div {
     let divider = heading(label, l)
         .id(key)
         .pt(px(6.0))
@@ -876,15 +884,10 @@ fn section(key: &'static str, label: String, rows: Div, hovered: bool, l: &Look,
                 cx.notify();
             }),
         );
-    div().rounded(px(10.0)).when(hovered, |d| d.bg(l.glass(0.04))).child(divider).child(rows)
+    div().rounded(px(10.0)).when(hovered, |d| d.bg(l.glass(0.04))).child(glide(heading_id(key), &view.motion, view.animations, divider)).child(rows)
 }
 
 const DIVIDER: &str = "divider";
-
-/// Only the inbox layout, so the others look as they did.
-fn glides(view: &TerminalView) -> bool {
-    view.animations && view.layout == Layout::Inbox
-}
 
 /// Between what waits for you and the rest.
 fn divider(l: &Look) -> Div {
@@ -1176,10 +1179,10 @@ mod tests {
     fn the_list_of_the_fixture_is_the_same_as_the_fasit() {
         let mut out = String::new();
         for (name, current, layout) in [
-            ("active", None, Layout::ActiveDone),
             ("state", None, Layout::ByState),
-            ("active-in-t2", Some("t2"), Layout::ActiveDone),
+            ("inbox", None, Layout::Inbox),
             ("state-in-t2", Some("t2"), Layout::ByState),
+            ("inbox-in-t2", Some("t2"), Layout::Inbox),
         ] {
             out += &format!("# {name}\n{}\n", fixture_list(name, current, layout));
         }
@@ -1217,7 +1220,7 @@ mod tests {
     #[test]
     fn the_card_you_are_in_is_never_unread() {
         let badge = |current| {
-            fixture_list("unread", current, Layout::ActiveDone).lines().find(|l| l.trim_start().starts_with("t2 ")).unwrap().to_string()
+            fixture_list("unread", current, Layout::ByState).lines().find(|l| l.trim_start().starts_with("t2 ")).unwrap().to_string()
         };
         assert!(badge(None).contains("Some(Ulest)"));
         assert!(badge(Some("t2")).contains("Some(Sett)"));
@@ -1225,14 +1228,14 @@ mod tests {
 
     #[test]
     fn the_sections_are_titled_in_norwegian() {
-        let titles: Vec<&str> = [Layout::ActiveDone, Layout::ByState]
+        let titles: Vec<&str> = [Layout::ByState, Layout::Inbox]
             .into_iter()
             .flat_map(|layout| {
                 let (_, _, cards) = fixture("titles", None);
                 arrange(&cards, layout).into_iter().map(|(s, _)| title_of(s)).collect::<Vec<_>>()
             })
             .collect();
-        assert_eq!(titles, ["Aktive", "Ferdige", "Venter", "Jobber", "Ledige"]);
+        assert_eq!(titles, ["Venter", "Jobber", "Ledige", "Venter", "Nylig"]);
     }
 
     #[test]

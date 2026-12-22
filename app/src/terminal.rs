@@ -139,6 +139,7 @@ pub struct TerminalView {
     /// The first line of what the Claude last said, under the title.
     pub replies_shown: bool,
     pub animations: bool,
+    pub linger: bool,
     /// What waits for you, under the list in the inbox layout instead of over it.
     pub inbox_below: bool,
     pub motion: crate::glide::Shared,
@@ -280,6 +281,7 @@ impl TerminalView {
             project_roots: saved.get("project_roots").map(|v| v.split(':').filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).collect()),
             replies_shown: saved.get("said") == Some("on"),
             animations: saved.animations(),
+            linger: saved.linger(),
             inbox_below: saved.inbox_below(),
             motion: Default::default(),
             active: false,
@@ -769,9 +771,9 @@ impl TerminalView {
 
     /// While you step through the list with Cmd, none of the cards move under you. Under
     /// the pointer they move at once, since a card that turned blue and moved later looked
-    /// made up. The other layouts move as they did.
+    /// made up.
     pub(crate) fn holds_cards(&self) -> bool {
-        self.layout == Layout::Inbox && self.in_list
+        self.in_list
     }
 
     /// The row above or under, which the window shows at once.
@@ -897,7 +899,7 @@ impl TerminalView {
         let groups = match self.layout {
             Layout::Inbox => "inbox",
             Layout::ByState => "state",
-            Layout::ActiveDone => "done",
+            Layout::ActiveDone => "active",
         };
         // Versions before the scale read only `look`.
         let look = if self.colors > 0 { "color" } else { "flat" };
@@ -914,8 +916,11 @@ impl TerminalView {
         if !self.fullscreen_hint {
             text += "fullscreen_hint=off\n";
         }
-        if !self.animations {
-            text += "animations=off\n";
+        if self.animations {
+            text += "animations=on\n";
+        }
+        if !self.linger {
+            text += "linger=off\n";
         }
         if self.inbox_below {
             text += "inbox=bottom\n";

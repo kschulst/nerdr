@@ -208,6 +208,7 @@ impl TerminalView {
         }
         let current = self.current().cloned();
         self.pins.inbox = self.layout == nerdr_client::list::Layout::Inbox;
+        self.pins.linger = self.linger;
         if self.holds_cards() {
             self.pins.hold(&self.terminals);
         } else {

@@ -73,6 +73,32 @@ pub struct Card {
 }
 
 impl Card {
+    /// A card without a terminal behind it, for showing how the layouts place cards.
+    pub fn sample(id: &str, title: &str, badge: Badge, since: Timestamp, active: Timestamp) -> Card {
+        let mut card = Card {
+            id: TerminalId::from(id),
+            session: SessionId::from(id),
+            title: title.to_string(),
+            badge: Some(badge),
+            since,
+            project: String::new(),
+            branch: None,
+            folder: PathBuf::new(),
+            claude_pid: None,
+            diff: None,
+            tabs: Vec::new(),
+            said: None,
+            background: false,
+            active,
+            parent: None,
+            batch: None,
+            listed: Place { activity: Activity::Idle, since, badge: None, active },
+            batch_place: None,
+        };
+        card.listed = card.place();
+        card
+    }
+
     /// Claudes you have seen, and terminals that are not Claudes.
     pub fn activity(&self) -> Activity {
         self.badge.map_or(Activity::Idle, Badge::activity)
@@ -104,8 +130,10 @@ pub struct Pins {
     /// The places of those in the batch you are in, since the inbox layout places a batch
     /// by its members.
     members: HashMap<TerminalId, Place>,
-    /// The inbox layout. The others move as they did before it.
+    /// The inbox layout, which alone places a batch by its members.
     pub inbox: bool,
+    /// The card you leave keeps its place for `LEFT_FOR_MS`.
+    pub linger: bool,
     held: Option<HashMap<TerminalId, Place>>,
     states: HashMap<TerminalId, (Option<Badge>, Timestamp)>,
 }
@@ -123,7 +151,7 @@ impl Pins {
                 _ => shown(c),
             };
             let left = self.card.replace((c.id.clone(), place));
-            self.left = left.filter(|_| self.inbox).map(|(id, p)| (id, p, now));
+            self.left = left.filter(|_| self.linger).map(|(id, p)| (id, p, now));
         }
         match &c.batch {
             Some(b) if self.batch.as_ref().is_none_or(|(id, _)| id != b) => {
@@ -436,13 +464,15 @@ fn inbox_section(p: &Place) -> Section {
     }
 }
 
-/// What a section is sorted by in the inbox layout: waiting oldest first as in the others,
-/// and the rest by when they last did something, so one you have just read is the first
-/// under those that wait.
-fn inbox_key(section: Section, places: &[Place]) -> Timestamp {
-    match section {
-        Section::Waiting => places.iter().filter(|p| inbox_section(p) == Section::Waiting).map(|p| p.since).min().unwrap_or_default(),
-        _ => places.iter().map(|p| p.active).max().unwrap_or_default(),
+/// What a section is sorted by: waiting oldest first, and the rest by when they last
+/// changed state, so one you have just read is the first of them. The inbox layout places
+/// a batch by its members, the others by the place of the batch.
+fn sort_key(section: Section, layout: Layout, place: Place, places: &[Place]) -> Timestamp {
+    match (section, layout) {
+        (Section::Waiting, Layout::Inbox) => places.iter().filter(|p| inbox_section(p) == Section::Waiting).map(|p| p.since).min().unwrap_or_default(),
+        (_, Layout::Inbox) => places.iter().map(|p| p.active).max().unwrap_or_default(),
+        (Section::Waiting, _) => place.since,
+        _ => place.active,
     }
 }
 
@@ -460,7 +490,7 @@ pub fn arrange(cards: &[Card], layout: Layout) -> Vec<(Section, Vec<Entry<'_>>)>
     for c in cards {
         let Some(id) = c.batch.as_ref() else {
             let section = section_of(c, layout);
-            let key = if layout == Layout::Inbox { inbox_key(section, &[c.listed]) } else { c.listed.since };
+            let key = sort_key(section, layout, c.listed, &[c.listed]);
             all.push((section, key, Entry::Card(c)));
             continue;
         };
@@ -480,7 +510,7 @@ pub fn arrange(cards: &[Card], layout: Layout) -> Vec<(Section, Vec<Entry<'_>>)>
             (Layout::ByState, Activity::Active) => Section::Working,
             (layout, activity) => Section::of(activity, None, layout),
         };
-        let key = if layout == Layout::Inbox { inbox_key(section, &places) } else { place.since };
+        let key = sort_key(section, layout, place, &places);
         let titles: Vec<&str> = members.iter().map(|c| c.title.as_str()).collect();
         let name = common_start(&titles);
         all.push((section, key, Entry::Batch(Batch { id: id.clone(), lead, name, cards: members })));
@@ -536,7 +566,7 @@ mod tests {
     /// A card with the badge and time of the test, and the place that follows from them.
     fn card_at(id: &str, parent: Option<&str>, badge: Badge, since: u64) -> Card {
         let t = Terminal { labels: Labels { parent: parent.map(TerminalId::from), ..Labels::default() }, ..terminal(id, id, true, "claude") };
-        let mut c = Card { badge: Some(badge), since: ms(since), ..card_of(&t) };
+        let mut c = Card { badge: Some(badge), since: ms(since), active: ms(since), ..card_of(&t) };
         c.listed = c.place();
         c
     }
@@ -715,6 +745,19 @@ mod tests {
     }
 
     #[test]
+    fn the_other_layouts_also_put_the_one_you_just_read_first_of_the_rest() {
+        let mut cards = vec![
+            inbox_card("t1", Badge::Seen, 900, 100),
+            inbox_card("t2", Badge::Seen, 100, 800),
+            inbox_card("t3", Badge::Asking, 300, 0),
+            inbox_card("t4", Badge::Asking, 200, 0),
+        ];
+        place_cards(&mut cards, None, &mut Pins::default(), ms(0));
+        assert_eq!(order(&cards, Layout::ActiveDone), ["active:t3", "active:t4", "done:t2", "done:t1"]);
+        assert_eq!(order(&cards, Layout::ByState), ["waiting:t4", "waiting:t3", "idle:t2", "idle:t1"]);
+    }
+
+    #[test]
     fn the_card_you_leave_is_first_under_those_that_wait() {
         let list = |current: Option<&str>, t1: Card, pins: &mut Pins| {
             let mut cards = vec![t1, inbox_card("t2", Badge::Asking, 100, 0), inbox_card("t3", Badge::Working, 900, 300)];
@@ -736,7 +779,7 @@ mod tests {
             place_cards(&mut cards, Some(current), pins, ms(now));
             inbox_order(&cards)
         };
-        let mut pins = Pins { inbox: true, ..Pins::default() };
+        let mut pins = Pins { inbox: true, linger: true, ..Pins::default() };
         assert_eq!(list(Badge::Unread, "t1", &mut pins, 1000), ["waiting:t1", "waiting:t2"]);
         assert_eq!(list(Badge::Seen, "t2", &mut pins, 2000), ["waiting:t1", "waiting:t2"]);
         assert!(!pins.let_go(ms(2000 + LEFT_FOR_MS - 1)));
@@ -809,6 +852,14 @@ mod tests {
         place_cards(&mut changed, None, &mut pins, ms(0));
         assert_eq!(inbox_order(&changed), ["waiting:t2", "recent:t1"]);
         assert!(!pins.release());
+    }
+
+    #[test]
+    fn an_idle_batch_is_placed_by_the_one_of_it_read_last() {
+        let child = |id: &str, active| Card { active: ms(active), ..card_at(id, Some("t1"), Badge::Seen, 100) };
+        let mut cards = vec![inbox_card("t1", Badge::Seen, 100, 100), child("t2", 900), inbox_card("t3", Badge::Seen, 500, 500)];
+        place_cards(&mut cards, None, &mut Pins::default(), ms(0));
+        assert_eq!(order(&cards, Layout::ByState), ["idle:[t1]", "  t2", "idle:t3"]);
     }
 
     #[test]
@@ -902,10 +953,10 @@ mod tests {
     fn the_list_of_the_fixture_is_the_same_as_the_apps_fasit() {
         let mut out = String::new();
         for (name, current, layout) in [
-            ("active", None, Layout::ActiveDone),
             ("state", None, Layout::ByState),
-            ("active-in-t2", Some("t2"), Layout::ActiveDone),
+            ("inbox", None, Layout::Inbox),
             ("state-in-t2", Some("t2"), Layout::ByState),
+            ("inbox-in-t2", Some("t2"), Layout::Inbox),
         ] {
             out += &format!("# {name}\n{}\n", fixture_list(current, layout));
         }
