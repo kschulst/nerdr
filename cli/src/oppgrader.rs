@@ -19,7 +19,7 @@ use nerdr_client::id::ConversationId;
 use nerdr_client::launch::{self, Launch};
 use nerdr_client::link::{Core, IfDown, bundled_binary, connect_blocking};
 use nerdr_core_protocol::CORE_VERSION;
-use nerdr_client::terminal::Terminal;
+use nerdr_client::terminal::{Labels, Terminal};
 use nerdr_client::text::with_tilde;
 use serde_json::json;
 
@@ -32,6 +32,7 @@ struct Flytt {
     samtale: ConversationId,
     mappe: PathBuf,
     navn: String,
+    navngitt: bool,
     opptatt: bool,
 }
 
@@ -148,7 +149,7 @@ fn planlegg(kjerne: &Core, navn: String, claude_code: &ClaudeCode) -> io::Result
         let tilstand = Claude::of(t, registrert).state;
         // Det som kjører i bakgrunnen, stoppes også når Claude-en startes på nytt.
         let opptatt = matches!(tilstand, Some(ClaudeState::Working | ClaudeState::Asking)) || t.status().is_some_and(nerdr_client::agent::in_background);
-        flytt.push(Flytt { samtale, mappe, navn, opptatt });
+        flytt.push(Flytt { samtale, mappe, navn, navngitt: t.labels.named, opptatt });
     }
     stoppes.extend(levende.iter().filter(|t| !t.claude).map(|t| format!("{}  {}  {}", t.id, t.tab_name(), with_tilde(&t.folder))));
     Ok(Some((Plan { kjerne: kjerne.clone(), navn, flytt, stoppes }, kjører)))
@@ -259,7 +260,11 @@ fn bytt(kjerne: &Core, binær: &Path, flytt: &[Flytt]) -> io::Result<()> {
     for f in flytt {
         // Uten `-n`, som ville gitt samtalen sesjonsnavnet som tittel.
         let valg = Launch { conversation: Some(&f.samtale), ..Launch::default() };
-        let params = StartParams { session_name: Some(f.navn.clone()), ..launch::with_links_from_settings(launch::claude(&f.mappe, valg)) };
+        let params = StartParams {
+            session_name: Some(f.navn.clone()),
+            labels: Labels::for_claude_start(None, f.navngitt),
+            ..launch::with_links_from_settings(launch::claude(&f.mappe, valg))
+        };
         match c.request("terminal.start", json!(params)) {
             Ok(_) => skriv(&format!("Startet {} på nytt.\n", f.navn))?,
             Err(e) => {
@@ -299,7 +304,7 @@ mod tester {
         let plan = Plan {
             kjerne: Core::at(Path::new("/tmp/x/fagdag.sock")),
             navn: "fagdag".into(),
-            flytt: vec![Flytt { samtale: ConversationId::parse("abc").unwrap(), mappe: "/tmp/p".into(), navn: "api".into(), opptatt: true }],
+            flytt: vec![Flytt { samtale: ConversationId::parse("abc").unwrap(), mappe: "/tmp/p".into(), navn: "api".into(), navngitt: false, opptatt: true }],
             stoppes: vec!["t4  zsh  /tmp/p".into()],
         };
         assert_eq!(

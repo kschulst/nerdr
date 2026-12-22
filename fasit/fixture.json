@@ -31,7 +31,7 @@
       {
         "id": "t3", "session": "s3", "command": ["claude"], "cwd": "$ROT/nerdr/app", "start_cwd": "$ROT/nerdr",
         "pid": 103, "cols": 80, "rows": 24, "started": 1700000000000,
-        "labels": { "nerdr.startet": "1", "nerdr.claude": "1", "nerdr.forelder": "t1" },
+        "labels": { "nerdr.startet": "1", "nerdr.claude": "1", "nerdr.forelder": "t1", "nerdr.navngitt": "1" },
         "title": "⠐ Koble til på nytt",
         "foreground": { "pid": 1003, "name": "claude" },
         "status": { "state": "working", "app": "claude-code", "changed": 1700000004000 }

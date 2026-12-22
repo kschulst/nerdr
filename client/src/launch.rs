@@ -171,7 +171,7 @@ pub fn claude(folder: &Path, launch: Launch) -> StartParams {
     StartParams {
         command: command(launch),
         cwd: folder.display().to_string(),
-        labels: Labels::for_claude_start(launch.parent),
+        labels: Labels::for_claude_start(launch.parent, launch.name.is_some()),
         session_name: Some(launch.name.map_or_else(|| session_name(folder), String::from)),
         env: Some(own_env()),
         ..StartParams::default()
@@ -264,9 +264,10 @@ mod tests {
     fn claude_gets_its_own_session_and_the_shell_one_that_exists() {
         let c = claude(Path::new("/h/nerdr"), Launch::default());
         assert_eq!((c.cwd.as_str(), c.session_name.as_deref(), c.session.as_deref()), ("/h/nerdr", Some("nerdr"), None));
-        assert_eq!(c.labels, Labels::for_claude_start(None));
+        assert_eq!(c.labels, Labels::for_claude_start(None, false));
         let named = claude(Path::new("/h/nerdr"), Launch { name: Some("ticket 11"), ..Launch::default() });
         assert_eq!(named.session_name.as_deref(), Some("ticket 11"));
+        assert!(Labels::parse(&named.labels).named);
 
         let s = shell(Path::new("/h/nerdr"), Some(&SessionId::from("s2")));
         assert_eq!((s.session.as_deref(), s.session_name.as_deref()), (Some("s2"), None));

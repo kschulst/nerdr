@@ -229,10 +229,12 @@ sjekk "med musen over kortet står × i toppkanten i stedet for tiden" linje_har
 beveg 60 8
 sjekk "og tiden er tilbake når musen går" linje_har 5 '<1m ─╮'
 sjekk "så oppgaven" linje_har 6 '^│ Fiks testene +│'
+kjerne label "$ALFA" nerdr.navngitt=1 > /dev/null
 kjerne rename "$ALFA" "Ny oppgave" > /dev/null
-sjekk "et navn på sesjonen går foran oppgaven" linje_har 6 '^│ Ny oppgave +│'
+sjekk "et navn noen ga sesjonen, går foran oppgaven" linje_har 6 '^│ Ny oppgave +│'
+kjerne label "$ALFA" --remove nerdr.navngitt > /dev/null
+sjekk "og navnet kjernen ga, gjør det ikke" linje_har 6 '^│ Fiks testene +│'
 kjerne rename "$ALFA" "$ALFA_NAVN" > /dev/null
-sjekk "og mappenavnet gjør det ikke" linje_har 6 '^│ Fiks testene +│'
 sjekk "og branchen" linje_har 7 '^│ main +│'
 sjekk "gamma står under alfa, og uten oppgave er sesjonen tittelen" linje_har 10 '^│ nerdr +│'
 sjekk "◐ til gamma er grønn" gronn_glyf 9

@@ -80,7 +80,7 @@ fn the_roster_after_the_events_equals_terminal_list() {
     let list: ListResult = serde_json::from_value(client.call("events.subscribe", json!({}))).unwrap();
     client.roster.replace(&list, &|_| None);
 
-    let labels = Labels::for_claude_start(None);
+    let labels = Labels::for_claude_start(None, false);
     let started = client.call("terminal.start", json!({ "command": ["sleep", "60"], "cwd": "/tmp", "labels": labels }));
     let first = TerminalId::from(started["id"].as_str().unwrap());
     let session = started["session"].as_str().unwrap().to_string();
