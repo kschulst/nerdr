@@ -302,6 +302,8 @@ impl Button {
             .items_center()
             .justify_center()
             .size(px(BUTTON))
+            // Under the middle of the bar, since the hover looked too high there.
+            .mt(px(2.0))
             .rounded(px(7.0))
             .hover(|s| s.bg(self.hover))
             .active(|s| s.bg(self.pressed))

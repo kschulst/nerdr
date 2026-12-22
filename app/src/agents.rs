@@ -362,10 +362,10 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 .gap(px(6.0))
                 .mx(px(8.0))
                 .pt(px(6.0))
-                .pb(px(14.0))
+                .pb(px(16.0))
                 .border_b_1()
                 .border_color(look.glass(0.26))
-                .child(start_buttons(view, &look, cx)),
+                .child(start_buttons(&look, cx)),
         )
         .child(
             div()
@@ -419,56 +419,45 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         )
 }
 
-/// The way into the popup for those who do not know the keys. A new Claude is wide, since it is
-/// started more often than the sessions are searched.
-fn start_buttons(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Div {
-    let button = |id: &'static str| {
+/// The way into the popup for those who do not know the keys. A new Claude is the widest,
+/// since it is what the app is for.
+fn start_buttons(l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    type Act = fn(&mut TerminalView, &mut Window, &mut Context<TerminalView>);
+    let button = |id: &'static str, icon: &'static str, text: &'static str, command: Command, act: Act| {
         div()
             .id(id)
             .flex()
+            .flex_1()
+            .min_w_0()
             .items_center()
+            .gap(px(8.0))
             .h(px(36.0))
+            .px(px(12.0))
             .rounded(px(9.0))
             .bg(l.glass(0.06))
             .border_1()
             .border_color(l.glass(0.10))
             .cursor_pointer()
             .hover(|s| s.bg(l.glass(0.10)))
+            .text_size(px(13.0))
+            .text_color(l.bright)
+            .child(svg().path(icon).flex_none().size(px(13.0)).text_color(l.dim))
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text))
+            .child(div().flex_none().text_size(px(10.5)).text_color(l.quiet).child(shortcuts::label(command)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                    view.workspaces.menu = false;
+                    act(view, window, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
     };
-    let new = button("new-claude")
-        .flex_1()
-        .min_w_0()
-        .gap(px(8.0))
-        .px(px(12.0))
-        .text_size(px(13.0))
-        .text_color(l.bright)
-        .child(svg().path("new.svg").flex_none().size(px(13.0)).text_color(l.dim))
-        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child("Ny Claude"))
-        .child(div().flex_none().text_size(px(10.5)).text_color(l.quiet).child(shortcuts::label(Command::New)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.open_tab(crate::popup::Tab::New, window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        );
-    let search = button("search")
-        .flex_none()
-        .justify_center()
-        .w(px(36.0))
-        .tooltip(crate::topbar::tip(view.theme, "Søk", Command::Sessions))
-        .child(svg().path("search.svg").flex_none().size(px(15.0)).text_color(l.dim))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.workspaces.menu = false;
-                view.open_tab(crate::popup::Tab::Sessions, window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        );
-    div().flex().gap(px(8.0)).child(new).child(search)
+    let new = button("new-claude", "new.svg", "Ny Claude", Command::New, |v, w, cx| v.open_tab(crate::popup::Tab::New, w, cx));
+    let search = button("search", "search.svg", "Søk", Command::Sessions, |v, w, cx| v.open_tab(crate::popup::Tab::Sessions, w, cx));
+    let resume = button("resume", "list.svg", "Samtaler", Command::Resume, |v, w, cx| v.open_tab(crate::popup::Tab::Resume, w, cx));
+    div().flex().flex_col().gap(px(8.0)).child(new).child(div().flex().gap(px(8.0)).child(search).child(resume))
 }
 
 const SPACE_BAR: f32 = 36.0;
