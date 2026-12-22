@@ -1,6 +1,6 @@
 //! The bar along the top of the window: the traffic lights, the buttons for the list, a new
 //! Claude, zoom, the settings and the help, the name, and the title of the terminal you are in.
-//! Over the list it keeps only what is used all the time, and the rest is in the `footer`.
+//! Over the list, a new Claude and the search are buttons at the top of the list instead.
 //! On Linux it is the window's title bar too, with the buttons for the window.
 
 use std::borrow::Cow;
@@ -57,7 +57,6 @@ impl AssetSource for Icons {
             "window-maximize.svg" => include_bytes!("../icons/window-maximize.svg"),
             "window-restore.svg" => include_bytes!("../icons/window-restore.svg"),
             "window-close.svg" => include_bytes!("../icons/window-close.svg"),
-            "glasses.svg" => include_bytes!("../icons/glasses.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -128,30 +127,19 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
                 cx.notify();
             }),
         );
-    let new = look.button("new", "new.svg").tooltip(tip(theme, "Ny Claude", Command::New)).on_mouse_down(
-        MouseButton::Left,
-        cx.listener(|view, _: &MouseDownEvent, window, cx| {
-            match &view.picker {
-                Some(_) => view.picker = None,
-                _ => view.open_tab(Tab::New, window, cx),
-            }
-            cx.stop_propagation();
-            cx.notify();
-        }),
-    );
-    // The field over the list was the way into the sessions for those who do not know ⌘E.
-    let search = over_list.then(|| {
-        look.button("search", "search.svg").tooltip(tip(theme, "Søk eller start", Command::Sessions)).on_mouse_down(
+    let new = (!over_list).then(|| {
+        look.button("new", "new.svg").tooltip(tip(theme, "Ny Claude", Command::New)).on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.workspaces.menu = false;
-                view.open_tab(Tab::Sessions, window, cx);
+                match &view.picker {
+                    Some(_) => view.picker = None,
+                    _ => view.open_tab(Tab::New, window, cx),
+                }
                 cx.stop_propagation();
                 cx.notify();
             }),
         )
     });
-    let (settings, help) = if over_list { (None, None) } else { (Some(settings_button(view, cx)), Some(help_button(view, cx))) };
     // Shows only the card with the keys, or all of them again.
     let zoom = (view.split_panes()).then(|| {
         let text = if view.zoomed() { "Alle kortene" } else { "Bare dette kortet" };
@@ -167,7 +155,6 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
     let lights = lights(window);
     let z = view.zoom();
     let left = if lights { LIGHTS_WIDTH / z } else { RIGHT };
-    let logo = (!over_list).then(|| logo(theme));
     // The bar grows with the text, and its middle moves away from the traffic lights.
     let off_middle = HEIGHT * z / 2.0 - LIGHTS_MIDDLE;
     div()
@@ -185,11 +172,11 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         .text_size(px(12.5))
         .child(toggle)
         .children(zoom)
-        .when(over_list, |d| d.child(div().flex_1()).children(search))
-        .child(new)
-        .children(settings)
-        .children(help)
-        .children(logo)
+        .when(over_list, |d| d.child(div().flex_1()))
+        .children(new)
+        .child(settings_button(view, cx))
+        .child(help_button(view, cx))
+        .child(logo(theme))
         .when(over_list, |d| d.w(px(view.list_width)))
         .when(!over_list, |d| {
             d.child(
@@ -208,32 +195,8 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         })
 }
 
-/// Under the list: the glasses from the icon, the version, the settings and the help. It has
-/// no line over it, since the one under the bar at the top is enough to frame the list.
-pub fn footer(view: &TerminalView, cx: &mut Context<TerminalView>) -> Div {
-    let theme = view.theme;
-    let quiet = hsla(theme.on_list(0.35));
-    let version = build_tag(view).unwrap_or_else(|| {
-        div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11.0)).child(concat!("nerdr ", env!("CARGO_PKG_VERSION")))
-    });
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(GAP))
-        .pl(px(14.0))
-        .pr(px(RIGHT))
-        .py(px(6.0))
-        .font_family(UI_FONT)
-        .text_color(quiet)
-        .child(svg().path("glasses.svg").flex_none().w(px(22.0)).h(px(13.0)).text_color(quiet))
-        .child(div().flex_1().min_w_0().pl(px(6.0)).flex().child(version.flex_shrink(1.0)))
-        .child(settings_button(view, cx))
-        .child(help_button(view, cx))
-}
-
 /// What a button does and its keys, so the keys are learned from the button.
-fn tip(theme: &'static Theme, text: &'static str, command: Command) -> impl Fn(&mut Window, &mut App) -> AnyView {
+pub fn tip(theme: &'static Theme, text: &'static str, command: Command) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |_, cx| cx.new(|_| Tip { theme, text, command }).into()
 }
 

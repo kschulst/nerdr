@@ -11,8 +11,8 @@ use nerdr_client::id::TerminalId;
 use nerdr_client::time::Timestamp;
 use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
 
-use crate::terminal::{BORDER, INSET, TerminalView};
-use crate::topbar;
+use crate::shortcuts::{self, Command};
+use crate::terminal::TerminalView;
 use crate::glide::glide;
 use crate::theme::{UI_FONT, hsla};
 
@@ -345,8 +345,6 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
     }
     let list = list.children(work);
     let named = view.workspaces.labels.len() > 1;
-    let scrolled = view.list_scroll.offset().y < gpui::px(0.0);
-    let level = !named && !crate::topbar::own_frame(window);
     view.motion.borrow_mut().begin(order);
     div()
         .flex()
@@ -356,22 +354,22 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         .w(px(view.list_width))
         .font_family(UI_FONT)
         .text_size(px(13.0))
-        // The line shows only when cards are under the bar, as the bars in macOS do, and lies
-        // level with the one under the title of the card beside.
         .child(
             div()
                 .flex_none()
                 .flex()
-                .px(px(8.0))
-                .when(level, |d| d.pt(px(INSET + BORDER + topbar::TITLE_HEIGHT - 1.0 - topbar::HEIGHT)))
+                .flex_col()
+                .gap(px(6.0))
+                .mx(px(8.0))
+                .pb(px(10.0))
                 .border_b_1()
-                .border_color(if scrolled { look.glass(0.16) } else { gpui::transparent_black() })
-                .when(named, |d| d.pb(px(6.0)).child(space_chip(view, &look, cx))),
+                .border_color(look.glass(0.16))
+                .when(named, |d| d.child(div().flex().child(space_chip(view, &look, cx))))
+                .child(start_buttons(view, &look, cx)),
         )
         .child(
             div()
                 .id("cards")
-                .track_scroll(&view.list_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -418,6 +416,58 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                     }),
                 ),
         )
+}
+
+/// The way into the popup for those who do not know the keys. A new Claude is wide, since it is
+/// started more often than the sessions are searched.
+fn start_buttons(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    let button = |id: &'static str| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .h(px(30.0))
+            .rounded(px(8.0))
+            .bg(l.glass(0.06))
+            .border_1()
+            .border_color(l.glass(0.10))
+            .cursor_pointer()
+            .hover(|s| s.bg(l.glass(0.10)))
+    };
+    let new = button("new-claude")
+        .flex_1()
+        .min_w_0()
+        .gap(px(8.0))
+        .px(px(10.0))
+        .text_size(px(12.5))
+        .text_color(l.bright)
+        .child(svg().path("new.svg").flex_none().size(px(13.0)).text_color(l.dim))
+        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child("Ny Claude"))
+        .child(div().flex_none().text_size(px(10.5)).text_color(l.quiet).child(shortcuts::label(Command::New)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                view.open_tab(crate::popup::Tab::New, window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+    let search = button("search")
+        .flex_none()
+        .justify_center()
+        .w(px(34.0))
+        .tooltip(crate::topbar::tip(view.theme, "Søk", Command::Sessions))
+        .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.dim))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                view.workspaces.menu = false;
+                view.open_tab(crate::popup::Tab::Sessions, window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+    div().flex().gap(px(6.0)).child(new).child(search)
 }
 
 /// The name of the space you are in, over the line at the top, with two or more. The first
