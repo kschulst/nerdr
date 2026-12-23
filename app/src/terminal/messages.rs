@@ -1,10 +1,11 @@
 //! Messages from the core, and the list and connection they drive.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use gpui::{ClipboardItem, Context, Window};
 use nerdr_core_protocol::input::{InputEvent, InputParams};
-use nerdr_core_protocol::methods::{Empty, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
+use nerdr_core_protocol::methods::{DisplaySet, Empty, EventsSubscribe, TerminalAttach, TerminalDetach, TerminalInput, TerminalList, TerminalLabel, TerminalStop};
 use nerdr_core_protocol::screen::ScrollbackResult;
 use nerdr_core_protocol::terminal::{AttachParams, IdParams, ListResult, Role, Terminal};
 use nerdr_client::agent::Unseen;
@@ -16,7 +17,11 @@ use nerdr_client::list::cards;
 use nerdr_client::terminal::mark_seen;
 use nerdr_client::time::Timestamp;
 
-use crate::core::Pending;
+use crate::core::{Core, Pending};
+
+use super::paint::display;
+
+const FIND_CORE_AGAIN: Duration = Duration::from_secs(5);
 
 use super::{Space, TerminalView};
 use super::pane::{Edge, Pane};
@@ -43,8 +48,12 @@ impl TerminalView {
                         }
                         Err(e) => self.error = Some(format!("Uventet svar på terminal.start: {e}")),
                     },
-                    (Some(Pending::Attach), Ok(v)) => {
+                    (Some(Pending::Attach(was)), Ok(v)) => {
                         let Ok(t) = serde_json::from_value::<Terminal>(v) else { continue };
+                        if was.is_some_and(|pid| pid != t.pid) {
+                            self.error = Some(close_text(&CloseReason::CoreClosed));
+                            continue;
+                        }
                         // A reply to an attach we have since switched away from.
                         let Some(i) = self.pane_of(&TerminalId::from(t.id)) else { continue };
                         self.panes[i].attached = true;
@@ -82,7 +91,7 @@ impl TerminalView {
                     (Some(p), Err(e)) => {
                         let what = match p {
                             Pending::Start => "startet terminalen",
-                            Pending::Attach => "koblet til terminalen",
+                            Pending::Attach(_) => "koblet til terminalen",
                             Pending::List | Pending::Subscribe => "hentet terminalene",
                             Pending::Scrollback(_) => unreachable!("matched above"),
                         };
@@ -93,7 +102,7 @@ impl TerminalView {
                 },
                 Message::Event(event) => self.notification(event, window, cx),
                 Message::Invalid(line) => eprintln!("nerdr-app: {line}"),
-                Message::Closed(why) => self.error = Some(close_text(&why)),
+                Message::Closed(why) => self.core_closed(why, window, cx),
             }
         }
         if self.cards_stale {
@@ -101,6 +110,48 @@ impl TerminalView {
         }
         self.read_disk(window, cx);
         cx.notify();
+    }
+
+    /// A core that upgraded itself closes every connection and listens again on the same
+    /// socket within milliseconds, with the same terminals.
+    fn core_closed(&mut self, why: CloseReason, window: &mut Window, cx: &mut Context<Self>) {
+        let again = self.core.again();
+        cx.spawn_in(window, async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let end = Instant::now() + FIND_CORE_AGAIN;
+                    loop {
+                        match again.connect() {
+                            Ok(Some(core)) => return Some(core),
+                            _ if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+                            _ => return None,
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                match found {
+                    Some(core) => view.connected_again(core, window),
+                    None => view.error = Some(close_text(&why)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn connected_again(&mut self, core: Core, window: &mut Window) {
+        self.core = core;
+        self.listing = false;
+        self.error = None;
+        self.core.call::<DisplaySet>(display(self.theme, &self.metrics, window), None);
+        self.core.call::<EventsSubscribe>(Empty {}, Some(Pending::Subscribe));
+        for pane in &mut self.panes {
+            pane.attached = false;
+            let was = self.roster.get(&pane.id).map(|t| t.pid);
+            self.core.call::<TerminalAttach>(AttachParams { id: pane.id.to_string(), role: Role::Control }, Some(Pending::Attach(was)));
+        }
     }
 
     pub(super) fn notification(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -208,6 +259,7 @@ impl TerminalView {
         }
         let current = self.current().cloned();
         self.pins.inbox = self.layout == nerdr_client::list::Layout::Inbox;
+        self.pins.linger = self.linger;
         if self.holds_cards() {
             self.pins.hold(&self.terminals);
         } else {
@@ -407,7 +459,7 @@ impl TerminalView {
             let pane = match old.iter().position(|p| p.id == *id) {
                 Some(at) => old.swap_remove(at),
                 None => {
-                    self.core.call::<TerminalAttach>(AttachParams { id: id.to_string(), role: Role::Control }, Some(Pending::Attach));
+                    self.core.call::<TerminalAttach>(AttachParams { id: id.to_string(), role: Role::Control }, Some(Pending::Attach(None)));
                     // In the place of one that goes, it takes its place in the column too.
                     let stacked = places.get(k).is_some_and(|(was, stacked)| *stacked && !ids.contains(was));
                     Pane { stacked, ..Pane::new(id.clone()) }

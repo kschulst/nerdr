@@ -49,6 +49,7 @@ const BORDER: f32 = 1.0;
 const SEEN_AFTER: Duration = Duration::from_millis(1500);
 /// The glows as they were before they could be turned up.
 pub const DEFAULT_COLORS: u8 = 50;
+pub const MAX_COLORS: u8 = 200;
 const COLORS_STEP: u8 = 10;
 
 /// What a session had on the screen when you left it, so it is there when you come back.
@@ -70,6 +71,11 @@ pub struct TerminalView {
     pub metrics: Metrics,
     pub theme: &'static Theme,
     pub follows_system: bool,
+    /// The steps of the front page that are done, since older versions wrote the settings they
+    /// ask for without anyone choosing them.
+    pub asked: Vec<String>,
+    /// A step of the front page opened by hand, instead of the first not done.
+    pub front_step: Option<crate::front::Step>,
     /// The terminals shown side by side, which are the rows marked in the list.
     panes: Vec<Pane>,
     focused: usize,
@@ -139,6 +145,7 @@ pub struct TerminalView {
     /// The first line of what the Claude last said, under the title.
     pub replies_shown: bool,
     pub animations: bool,
+    pub linger: bool,
     /// What waits for you, under the list in the inbox layout instead of over it.
     pub inbox_below: bool,
     pub motion: crate::glide::Shared,
@@ -147,6 +154,11 @@ pub struct TerminalView {
     pub colors: u8,
     /// What Cmd+G turns the glows back on to.
     pub colors_on: u8,
+    /// Which pair of glows, as the settings file says it. None until it is chosen.
+    pub glow: Option<String>,
+    /// How far the list is tinted toward the glows, from 0 to 100. Only in the settings file,
+    /// to try more color with.
+    pub tint: u8,
     /// The folders the picker looks for projects in, when set in the settings. `NERDR_MAPPER`
     /// is then not read, so the two do not have to agree.
     pub project_roots: Option<Vec<String>>,
@@ -231,6 +243,8 @@ impl TerminalView {
             metrics,
             theme,
             follows_system: saved.get("theme") == Some(crate::theme::SYSTEM),
+            asked: saved.asked(),
+            front_step: None,
             panes: Vec::new(),
             focused: 0,
             split: 0.5,
@@ -277,9 +291,12 @@ impl TerminalView {
             layout: saved.layout(),
             colors,
             colors_on: if colors > 0 { colors } else { DEFAULT_COLORS },
+            glow: saved.get("glow").map(str::to_string),
+            tint: saved.tint(),
             project_roots: saved.get("project_roots").map(|v| v.split(':').filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).collect()),
             replies_shown: saved.get("said") == Some("on"),
             animations: saved.animations(),
+            linger: saved.linger(),
             inbox_below: saved.inbox_below(),
             motion: Default::default(),
             active: false,
@@ -379,6 +396,8 @@ impl TerminalView {
             // Cmd let go in another app never reaches us.
             if !view.active {
                 view.leave_list(window, cx);
+            } else {
+                view.reread_settings(cx);
             }
             let focused = view.active;
             view.send(vec![InputEvent::Focus { focused }]);
@@ -402,7 +421,9 @@ impl TerminalView {
             })
             .detach();
         }
-        if !shown {
+        if shown {
+            self.reread_settings(cx);
+        } else {
             self.leave_list(window, cx);
             let bar = &mut self.workspaces;
             (bar.naming, bar.menu, bar.closing) = (None, false, false);
@@ -709,10 +730,10 @@ impl TerminalView {
     }
 
     fn fits(&self, viewport: Size<Pixels>) -> (u16, u16) {
-        let (left, above) = if self.list_hidden { (INSET, topbar::HEIGHT) } else { (0.0, topbar::HEIGHT + topbar::TITLE_HEIGHT) };
+        let (left, title) = if self.list_hidden { (INSET, 0.0) } else { (0.0, topbar::TITLE_HEIGHT) };
         let z = self.zoom();
         let w = f32::from(viewport.width) - z * (self.shown_list_width() + left + INSET + 2.0 * BORDER + 2.0 * PADDING_SIDE);
-        let h = f32::from(viewport.height) - z * (above + INSET + 2.0 * BORDER + PADDING_TOP + PADDING_BOTTOM);
+        let h = f32::from(viewport.height) - topbar::HEIGHT - z * (title + INSET + 2.0 * BORDER + PADDING_TOP + PADDING_BOTTOM);
         self.metrics.cells_in(w, h)
     }
 
@@ -769,9 +790,9 @@ impl TerminalView {
 
     /// While you step through the list with Cmd, none of the cards move under you. Under
     /// the pointer they move at once, since a card that turned blue and moved later looked
-    /// made up. The other layouts move as they did.
+    /// made up.
     pub(crate) fn holds_cards(&self) -> bool {
-        self.layout == Layout::Inbox && self.in_list
+        self.in_list
     }
 
     /// The row above or under, which the window shows at once.
@@ -819,8 +840,35 @@ impl TerminalView {
         self.save_settings();
     }
 
+    /// Read again when the window or the space comes forward: the colors so they can be tried
+    /// in the file while nerdr runs, and what the front page asks for, since each space has its
+    /// own view and would otherwise write back what it read when it was made.
+    fn reread_settings(&mut self, cx: &mut Context<Self>) {
+        let read = cx.background_executor().spawn(async { crate::settings::Saved::load() });
+        cx.spawn(async move |this, cx| {
+            let saved = read.await;
+            this.update(cx, |view, cx| {
+                let fresh = (saved.get("glow").map(str::to_string), saved.colors(), saved.tint(), saved.asked(), saved.get("restore") == Some("on"), saved.get("updates").map(|v| v == "on"));
+                let now = (view.glow.clone(), view.colors, view.tint, view.asked.clone(), view.restore, view.updates);
+                if fresh != now {
+                    (view.glow, view.colors, view.tint, view.asked, view.restore, view.updates) = fresh;
+                    cx.notify();
+                }
+            })
+        })
+        .detach();
+    }
+
+    pub fn shows_front(&self) -> bool {
+        self.error.is_none() && self.panes.is_empty() && !self.choosing
+    }
+
+    pub fn glows(&self) -> [nerdr_core_protocol::display::Rgb; 2] {
+        crate::theme::glows(self.glow.as_deref())
+    }
+
     pub fn step_colors(&mut self, step: i32) {
-        self.colors = (self.colors as i32 + step * COLORS_STEP as i32).clamp(0, 100) as u8;
+        self.colors = (self.colors as i32 + step * COLORS_STEP as i32).clamp(0, MAX_COLORS as i32) as u8;
         if self.colors > 0 {
             self.colors_on = self.colors;
         }
@@ -897,7 +945,7 @@ impl TerminalView {
         let groups = match self.layout {
             Layout::Inbox => "inbox",
             Layout::ByState => "state",
-            Layout::ActiveDone => "done",
+            Layout::ActiveDone => "active",
         };
         // Versions before the scale read only `look`.
         let look = if self.colors > 0 { "color" } else { "flat" };
@@ -907,15 +955,24 @@ impl TerminalView {
         folded.sort();
         let theme = if self.follows_system { crate::theme::SYSTEM } else { self.theme.name };
         let mut text = format!("theme={}\ngroups={groups}\nlook={look}\ncolors={}\nsaid={said}\nbatches={batches}\nfolded={}\n", theme, self.colors, folded.join(","));
+        if !self.asked.is_empty() {
+            text += &format!("asked={}\n", self.asked.join(","));
+        }
         if let Some(on) = self.updates {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
+        }
+        if let Some(glow) = &self.glow {
+            text += &format!("glow={glow}\n");
         }
         text += &format!("restore={}\n", if self.restore { "on" } else { "off" });
         if !self.fullscreen_hint {
             text += "fullscreen_hint=off\n";
         }
-        if !self.animations {
-            text += "animations=off\n";
+        if self.animations {
+            text += "animations=on\n";
+        }
+        if !self.linger {
+            text += "linger=off\n";
         }
         if self.inbox_below {
             text += "inbox=bottom\n";

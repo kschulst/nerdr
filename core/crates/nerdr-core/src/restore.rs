@@ -68,6 +68,18 @@ impl Saver {
         }
     }
 
+    /// For a core that took over the terminals of the one before: they still run, so there is
+    /// no previous list to give.
+    pub fn resume(dir: &Path) -> Saver {
+        Saver {
+            dir: Some(dir.to_path_buf()),
+            previous: None,
+            departed: Vec::new(),
+            unsaved: true,
+            resave_at: None,
+        }
+    }
+
     pub fn take(&mut self) -> Option<Previous> {
         let previous = self.previous.take();
         if let (Some(_), Some(dir)) = (&previous, &self.dir) {

@@ -379,7 +379,12 @@ fn swap_core(view: &mut TerminalView, cx: &mut Context<TerminalView>) {
         Mock::No => {
             let mut c = Command::new(nerdr_beside(std::env::current_exe().ok().as_deref()));
             c.args(["oppgrader", "--ja", "--fra", &from]);
-            run(cx, c, "oppgrader.log", |view, cx| relaunch(view, cx, "Kjernen er byttet!"));
+            // The view finds the core again by itself. A core from before `core.upgrade` is
+            // stopped and started over, which can take longer than the view waits.
+            run(cx, c, "oppgrader.log", |view, cx| match view.error {
+                Some(_) => relaunch(view, cx, "Kjernen er byttet!"),
+                None => done(view, cx, "Kjernen er byttet".into()),
+            });
         }
         _ => later(cx, 3, move |view, cx| done(view, cx, format!("Kjernen er byttet, og {n} Claude-er er startet igjen"))),
     }
@@ -433,6 +438,9 @@ fn detail(text: impl Into<SharedString>, l: &Look) -> Div {
 
 pub fn render(view: &TerminalView, cx: &mut Context<TerminalView>) -> Option<Div> {
     let update = view.update.as_ref()?;
+    if matches!(update, Update::Ask) && crate::front::asks_updates(view) {
+        return None;
+    }
     let t = view.theme;
     let l = Look {
         theme: t,

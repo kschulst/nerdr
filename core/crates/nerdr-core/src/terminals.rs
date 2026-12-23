@@ -37,6 +37,8 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod hand_over;
+
 const DEFAULT_SIZE: (u16, u16) = (80, 24);
 
 /// Far above any screen. Without a limit libghostty would allocate for 65535 x 65535 cells.

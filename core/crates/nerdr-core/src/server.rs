@@ -1,5 +1,6 @@
 use crate::dirs;
 use crate::env;
+use crate::handover::{self, Kept};
 use crate::hub::{ConnId, Hub, HubMsg, Outgoing};
 use crate::log;
 use crate::outlet::{flush, Sent, Slots};
@@ -10,7 +11,7 @@ use serde_json::Value;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::Shutdown;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,8 +26,8 @@ const MAX_LINE_BYTES: u64 = 16 * 1024 * 1024;
 /// On macOS, std creates the pipe that reports a failed exec without close-on-exec
 /// atomically. A thread that spawns at the same moment leaks that pipe's write end
 /// into the core, and the spawning client then waits for it forever.
-fn close_inherited_fds() {
-    for fd in 3..1024 {
+fn close_inherited_fds(except: &[RawFd]) {
+    for fd in (3..1024).filter(|fd| !except.contains(fd)) {
         // SAFETY: nothing is open yet that the core owns beyond stdio.
         unsafe { libc::close(fd) };
     }
@@ -76,8 +77,10 @@ pub fn lock_path(socket: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
-pub fn run() -> Result<(), String> {
-    close_inherited_fds();
+/// `take_over` is set when a core before this one ran this binary in its own process.
+pub fn run(take_over: Option<&Path>) -> Result<(), String> {
+    let taken = take_over.map(handover::read).transpose()?;
+    close_inherited_fds(&taken.as_ref().map(|(h, _)| h.fds()).unwrap_or_default());
     let (hub_tx, hub_rx) = channel();
     let signals = hub_tx.clone();
     on_stop_signal(move |signal| signals.send(HubMsg::Signal(signal)).is_ok())?;
@@ -91,22 +94,22 @@ pub fn run() -> Result<(), String> {
     dirs::check_private_dir(socket_dir, dirs::uid())?;
     dirs::create_private_dir(&state)?;
 
-    // Before the log is rotated, so a second core cannot take the log of the first.
-    let lock =
-        File::create(lock_path(&socket)).map_err(|e| format!("cannot open the lock file: {e}"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            return Err(format!("already running on {}", socket.display()))
-        }
-        Err(TryLockError::Error(e)) => return Err(format!("cannot lock: {e}")),
-    }
+    let lock = match &taken {
+        // SAFETY: the core before held the lock on this descriptor and gave it on.
+        Some((h, _)) => unsafe { File::from_raw_fd(h.lock) },
+        None => take_lock(&socket)?,
+    };
+    handover::set_cloexec(lock.as_raw_fd(), true);
 
-    redirect_output_to_log(&state)?;
+    // The log is already where stdout and stderr go.
+    if taken.is_none() {
+        redirect_output_to_log(&state)?;
+    }
     log::line(format!(
-        "nerdr-core {} pid {} session {session}",
+        "nerdr-core {} pid {} session {session}{}",
         env!("CARGO_PKG_VERSION"),
-        std::process::id()
+        std::process::id(),
+        if taken.is_some() { ", taking over" } else { "" },
     ));
     let removed = env::clean();
     if !removed.is_empty() {
@@ -114,15 +117,20 @@ pub fn run() -> Result<(), String> {
         log::line(format!("removed from the environment: {}", names.join(" ")));
     }
 
-    match fs::remove_file(&socket) {
-        Ok(()) => log::line("removed a stale socket"),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("cannot remove {}: {e}", socket.display())),
-    }
-    let listener = UnixListener::bind(&socket)
-        .map_err(|e| format!("cannot bind {}: {e}", socket.display()))?;
-    log::line(format!("listening on {}", socket.display()));
-
+    let listener = match &taken {
+        // SAFETY: the core before listened on this descriptor, so a client that connected
+        // during the exec waits in its queue.
+        Some((h, _)) => unsafe { UnixListener::from_raw_fd(h.listener) },
+        None => bind(&socket)?,
+    };
+    handover::set_cloexec(listener.as_raw_fd(), true);
+    let kept = Kept {
+        listener: listener.as_raw_fd(),
+        lock: lock.as_raw_fd(),
+        state: state.clone(),
+        session: session.clone(),
+        socket: socket.clone(),
+    };
     thread::Builder::new()
         .name("accept".into())
         .spawn({
@@ -131,10 +139,20 @@ pub fn run() -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?;
 
-    // After the lock, so a second core cannot move the first one's list.
-    let saver = Saver::open(&state);
     let identity = crate::identity::Identity::load(session.clone(), Some(state.clone()));
-    let mut hub = Hub::new(socket.clone(), hub_tx, saver, identity);
+    let mut hub = match taken {
+        Some((handover, screens)) => Hub::taken_over(
+            socket.clone(),
+            hub_tx,
+            Saver::resume(&state),
+            identity,
+            handover,
+            screens,
+        ),
+        // After the lock, so a second core cannot move the first one's list.
+        None => Hub::new(socket.clone(), hub_tx, Saver::open(&state), identity),
+    };
+    hub.keep_for_upgrade(kept);
     loop {
         let msg = match hub.next_deadline() {
             None => hub_rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -155,6 +173,29 @@ pub fn run() -> Result<(), String> {
     log::line("stopped");
     drop(lock);
     Ok(())
+}
+
+/// Before the log is rotated, so a second core cannot take the log of the first.
+fn take_lock(socket: &Path) -> Result<File, String> {
+    let lock =
+        File::create(lock_path(socket)).map_err(|e| format!("cannot open the lock file: {e}"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => Err(format!("already running on {}", socket.display())),
+        Err(TryLockError::Error(e)) => Err(format!("cannot lock: {e}")),
+    }
+}
+
+fn bind(socket: &Path) -> Result<UnixListener, String> {
+    match fs::remove_file(socket) {
+        Ok(()) => log::line("removed a stale socket"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot remove {}: {e}", socket.display())),
+    }
+    let listener =
+        UnixListener::bind(socket).map_err(|e| format!("cannot bind {}: {e}", socket.display()))?;
+    log::line(format!("listening on {}", socket.display()));
+    Ok(listener)
 }
 
 fn redirect_output_to_log(state: &Path) -> Result<(), String> {

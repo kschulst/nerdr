@@ -1,6 +1,7 @@
 //! `nerdr oppgrader`: bytter til kjernen som kom med denne nerdr, i kjernen kommandoen
-//! gjelder og i de andre med navn som kjører en annen versjon. Terminalene kan ikke
-//! flyttes mellom kjerner, så Claude-ene startes på nytt med `--resume`, og resten stoppes.
+//! gjelder og i de andre med navn som kjører en annen versjon. Kjernen kjører den nye
+//! binæren i samme prosess, og terminalene lever videre. En kjerne fra før `core.upgrade`
+//! kan ikke det, og der startes Claude-ene på nytt med `--resume`, og resten stoppes.
 
 use std::fs::File;
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -18,7 +19,9 @@ use nerdr_client::dirs;
 use nerdr_client::id::ConversationId;
 use nerdr_client::launch::{self, Launch};
 use nerdr_client::link::{Core, IfDown, bundled_binary, connect_blocking};
-use nerdr_core_protocol::CORE_VERSION;
+use nerdr_core_protocol::methods::CoreUpgrade;
+use nerdr_core_protocol::restore::UpgradeParams;
+use nerdr_core_protocol::{CORE_VERSION, ErrorKind};
 use nerdr_client::terminal::{Labels, Terminal};
 use nerdr_client::text::with_tilde;
 use serde_json::json;
@@ -67,8 +70,7 @@ pub fn oppgrader(ja: bool, fra: Option<&str>) -> io::Result<()> {
             _låser.push(lås(&låsfil(k)?)?);
         }
     }
-    let claude_code = ClaudeCode::from_env();
-    let Some((hoved, kjører)) = planlegg(&kjerne, navn, &claude_code)? else {
+    let Some(kjører) = versjon(&kjerne)? else {
         return skriv("Ingen kjerne kjører, så det er ingenting å oppgradere.\n");
     };
     if let Some(fra) = fra
@@ -76,21 +78,37 @@ pub fn oppgrader(ja: bool, fra: Option<&str>) -> io::Result<()> {
     {
         return skriv(&format!("Kjernen er byttet siden, og er nå {kjører}. Ingenting er endret.\n"));
     }
-    let mut planer = Vec::new();
+    let binær = bundled_binary();
+    let mut gamle = Vec::new();
     for (k, navn) in andre {
-        if let Some((plan, versjon)) = planlegg(&k, navn, &claude_code)?
-            && versjon != CORE_VERSION
-        {
+        if versjon(&k)?.is_some_and(|v| v != CORE_VERSION) && !bytt_på_stedet(&k, &navn, &binær)? {
+            gamle.push((k, navn));
+        }
+    }
+    let hoved_byttet = bytt_på_stedet(&kjerne, &navn, &binær)?;
+    if hoved_byttet && gamle.is_empty() {
+        return Ok(());
+    }
+
+    let claude_code = ClaudeCode::from_env();
+    let mut planer = Vec::new();
+    for (k, navn) in gamle {
+        if let Some((plan, _)) = planlegg(&k, navn, &claude_code)? {
             planer.push(plan);
         }
     }
+    let hoved = if hoved_byttet { None } else { planlegg(&kjerne, navn, &claude_code)?.map(|(plan, _)| plan) };
+    let alle: Vec<&Plan> = planer.iter().chain(hoved.iter()).collect();
+    if alle.is_empty() {
+        return Ok(());
+    }
 
-    let binær = bundled_binary();
-    let mut ut = format!("Den nye kjernen er {}.\n", binær.display());
-    if planer.is_empty() {
-        ut += &plan_ut(&hoved, "");
+    let mut ut = String::from("\nEn kjerne fra før nerdr kunne bytte kjernen uten å stoppe noe, må startes på nytt denne ene gangen.\n");
+    ut += &format!("Den nye kjernen er {}.\n", binær.display());
+    if let [plan] = alle.as_slice() {
+        ut += &plan_ut(plan, "");
     } else {
-        for plan in planer.iter().chain(std::iter::once(&hoved)) {
+        for plan in &alle {
             ut += &format!("\nKjernen {}:\n", plan.navn);
             ut += &plan_ut(plan, "  ");
         }
@@ -102,13 +120,50 @@ pub fn oppgrader(ja: bool, fra: Option<&str>) -> io::Result<()> {
     }
     // Kommandoen kjører i en terminal i kjernen den skal stoppe, og ville dø med den.
     if i_kjernen {
-        return fortsett_løsrevet(fra);
+        // Den som er byttet alt, har den nye versjonen, og byttet i bakgrunnen gjelder fortsatt.
+        return fortsett_løsrevet(if hoved_byttet { Some(CORE_VERSION) } else { fra });
     }
     // Den kommandoen gjelder til slutt, som den eneste før det fantes flere.
-    for plan in planer.iter().chain(std::iter::once(&hoved)) {
+    for plan in alle {
         bytt(&plan.kjerne, &binær, &plan.flytt)?;
     }
     Ok(())
+}
+
+/// `None` når kjernen ikke kjører.
+fn versjon(kjerne: &Core) -> io::Result<Option<String>> {
+    let tilkoblet = connect_blocking(kjerne, IfDown::Leave).map_err(norsk_tilkoblingsfeil)?;
+    Ok(tilkoblet.map(|(_, ulik)| ulik.map_or_else(|| CORE_VERSION.to_string(), |u| u.core)))
+}
+
+/// Usant når kjernen er fra før `core.upgrade` og må startes på nytt.
+fn bytt_på_stedet(kjerne: &Core, navn: &str, binær: &Path) -> io::Result<bool> {
+    let Some((mut c, _)) = connect_blocking(kjerne, IfDown::Leave).map_err(norsk_tilkoblingsfeil)? else {
+        return Ok(true);
+    };
+    let params = UpgradeParams { binary: binær.to_string_lossy().into_owned() };
+    match c.call::<CoreUpgrade>(&params) {
+        // Kjernen lukker tilkoblingen når den kjører den nye binæren.
+        Err(nerdr_core_protocol::Error::Closed | nerdr_core_protocol::Error::Io(_)) => {}
+        Err(nerdr_core_protocol::Error::Rpc(e)) if e.data.kind == ErrorKind::MethodNotFound => return Ok(false),
+        Err(feil) => return Err(kjernefeil(feil)),
+        Ok(_) => return Err(io::Error::other("kjernen svarte uten å bytte")),
+    }
+    let frist = Instant::now() + Duration::from_secs(5);
+    loop {
+        match connect_blocking(kjerne, IfDown::Leave) {
+            Ok(Some((_, None))) => {
+                skriv(&format!("Kjernen {navn} er byttet til {CORE_VERSION}. Terminalene kjører videre.\n"))?;
+                return Ok(true);
+            }
+            Ok(Some((_, Some(ulik)))) => {
+                return Err(io::Error::other(format!("kjernen {navn} er fortsatt {}, ikke {}", ulik.core, ulik.bundled)));
+            }
+            Ok(None) | Err(_) if Instant::now() < frist => thread::sleep(Duration::from_millis(50)),
+            Ok(None) => return Err(io::Error::other(format!("kjernen {navn} svarer ikke etter byttet"))),
+            Err(e) => return Err(norsk_tilkoblingsfeil(e)),
+        }
+    }
 }
 
 /// De andre kjernene med navn som kjører. En kjerne uten navn er startet for en test, og

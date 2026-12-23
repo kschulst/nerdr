@@ -36,12 +36,12 @@ impl Render for TerminalView {
             .mr(px(INSET))
             .mb(px(INSET))
             // The buttons GNOME would put in the frame stand above the cards.
-            .when(side, |d| d.mt(px(if topbar::own_frame(window) { topbar::HEIGHT } else { INSET })))
+            .when(side, |d| if topbar::own_frame(window) { d.mt(gpui::px(topbar::HEIGHT)) } else { d.mt(px(INSET)) })
             .when(!side, |d| d.ml(px(INSET)));
         let lone = |view: &Self| view.card(hsla(view.terminal_bg()), false).when(side, |d| d.child(topbar::title(view, "")));
         let cards = if let Some(error) = &self.error {
             cards.child(lone(self).child(Self::padded(div().child(error.clone()))))
-        } else if self.panes.is_empty() && !self.choosing {
+        } else if self.shows_front() {
             cards.child(lone(self).child(Self::padded(div().size_full().child(crate::front::render(self, cx)))))
         } else if self.panes.is_empty() {
             cards.child(lone(self))
@@ -78,7 +78,7 @@ impl Render for TerminalView {
                         .w(px(self.list_width))
                         .child(topbar::render(self, true, window, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
-                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink(1.0)))),
+                        .children(topbar::build_tag(self).map(|tag| div().flex().flex_none().px(px(14.0)).py(px(8.0)).child(tag.flex_shrink(1.0)))),
                 )
                 .child(cards)
         } else {
@@ -183,15 +183,15 @@ impl Render for TerminalView {
             // The bar ends at the list, and the buttons stand above the cards.
             .when(side, |d| {
                 d.children(
-                    topbar::window_buttons(self, window).map(|b| b.absolute().top_0().right(px(topbar::RIGHT)).h(px(topbar::HEIGHT))),
+                    topbar::window_buttons(self, window).map(|b| b.absolute().top_0().right(gpui::px(topbar::RIGHT)).h(gpui::px(topbar::HEIGHT))),
                 )
             })
             .children(agents::space_menu_outside(self, cx))
             .children(self.picker.as_ref().map(|v| picker::render(self, v, cx)))
             .children(self.task.as_ref().map(|t| crate::task::render_popup(self, t, cx)))
             .children(self.search.as_ref().map(|s| crate::search::render(self, s, window, cx)))
-            .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, cx)))
-            .children(self.help.as_ref().map(|h| crate::help::render(self, h, cx)))
+            .children(self.settings.as_ref().map(|p| crate::settings::render(self, p, window.scale_factor(), cx)))
+            .children(self.help.as_ref().map(|h| crate::help::render(self, h, window.scale_factor(), cx)))
             .children(self.news.as_ref().and_then(|n| crate::news::render(self, n, cx)))
             .children(self.menu.as_ref().map(|m| crate::menu::render(self, m, cx)))
             .children(self.preview.as_ref().and_then(|(path, at)| crate::preview::render(self, path, *at, window, cx)))
@@ -213,7 +213,7 @@ impl TerminalView {
     }
 
     fn in_bar(&self, e: &MouseDownEvent, window: &Window) -> bool {
-        f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT * self.zoom()
+        f32::from(e.position.y - frame::inset(window).top) < topbar::HEIGHT
     }
 
     /// Whether holding a title moves the card. When not, it moves the window.

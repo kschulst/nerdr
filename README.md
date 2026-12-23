@@ -17,7 +17,7 @@ curl -fsSL https://github.com/nicolayro/nerdr/releases/latest/download/installer
 Du trenger macOS eller Linux og [Claude Code](https://claude.com/claude-code). Kjør den samme
 kommandoen for å oppdatere, eller si ja til varselet i appen, som gjør det for deg.
 Er kjernen en annen versjon etterpå, bytter `nerdr oppgrader` eller «Bytt kjerne» i
-appen til den nye. Claude-ene fortsetter samtalen sin.
+appen til den nye. Terminalene kjører videre, også det som holder på.
 
 På Linux trenger appen disse pakkene. `mesa-vulkan-drivers` er Vulkan-driveren for Intel
 og AMD.

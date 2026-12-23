@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::mpsc;
 
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use nerdr_client::id::TerminalId;
 use nerdr_core_protocol::Method;
 use nerdr_client::link::{self, CallId, ConnectError, Link, Message, VersionMismatch};
@@ -11,7 +11,9 @@ use nerdr_client::link::{self, CallId, ConnectError, Link, Message, VersionMisma
 #[derive(Debug, Clone)]
 pub enum Pending {
     Start,
-    Attach,
+    /// With the pid it had when the view connects again, which a core that started over
+    /// does not have.
+    Attach(Option<u32>),
     List,
     /// The list at the moment the subscription starts.
     Subscribe,
@@ -24,6 +26,8 @@ pub struct Core {
     address: link::Core,
     link: Link,
     pending: HashMap<CallId, Pending>,
+    /// The view reads one stream, so the link of a core that takes over writes to it too.
+    batches: UnboundedSender<Vec<Message>>,
 }
 
 /// The client's errors are English, and the text in the window and on stderr is Norwegian.
@@ -47,10 +51,31 @@ fn norwegian_error(error: ConnectError) -> io::Error {
 pub fn connect(address: &link::Core) -> io::Result<(Core, UnboundedReceiver<Vec<Message>>)> {
     let (link, messages) = link::connect(address).map_err(norwegian_error)?;
     let (tx, rx) = unbounded();
+    let core = Core { address: address.clone(), link, pending: HashMap::new(), batches: tx.clone() };
     std::thread::Builder::new()
         .name("core-batches".into())
         .spawn(move || forward(messages, tx))?;
-    Ok((Core { address: address.clone(), link, pending: HashMap::new() }, rx))
+    Ok((core, rx))
+}
+
+/// Where a view finds its core again after the connection closed.
+pub struct Again {
+    address: link::Core,
+    batches: UnboundedSender<Vec<Message>>,
+}
+
+impl Again {
+    /// `None` while no core listens.
+    pub fn connect(&self) -> io::Result<Option<Core>> {
+        let Some((link, messages)) = link::connect_if_up(&self.address).map_err(norwegian_error)? else {
+            return Ok(None);
+        };
+        let tx = self.batches.clone();
+        std::thread::Builder::new()
+            .name("core-batches".into())
+            .spawn(move || forward(messages, tx))?;
+        Ok(Some(Core { address: self.address.clone(), link, pending: HashMap::new(), batches: self.batches.clone() }))
+    }
 }
 
 fn forward(messages: mpsc::Receiver<Message>, tx: futures::channel::mpsc::UnboundedSender<Vec<Message>>) {
@@ -77,6 +102,10 @@ impl Core {
             }
             Err(e) => eprintln!("nerdr-app: {} failed: {e}", M::NAME),
         }
+    }
+
+    pub fn again(&self) -> Again {
+        Again { address: self.address.clone(), batches: self.batches.clone() }
     }
 
     pub fn address(&self) -> &link::Core {

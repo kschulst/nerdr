@@ -1683,6 +1683,18 @@
         ],
         "type": "string"
       },
+      "UpgradeParams": {
+        "properties": {
+          "binary": {
+            "description": "Absolute path to the nerdr-core to run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binary"
+        ],
+        "type": "object"
+      },
       "WaitParams": {
         "properties": {
           "id": {
@@ -2350,6 +2362,27 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/CoreInfo"
+        }
+      }
+    },
+    {
+      "description": "Replace this core with the one at `binary`, in the same process, so every program keeps running with its screen. Replies only with an error, and then this core goes on as before. Otherwise the connection closes, and the new core is behind the same socket.",
+      "name": "core.upgrade",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "binary",
+          "required": true,
+          "schema": {
+            "description": "Absolute path to the nerdr-core to run.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Empty"
         }
       }
     }

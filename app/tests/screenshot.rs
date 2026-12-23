@@ -270,7 +270,7 @@ mod mac {
                 cx.notify();
             })
             .unwrap();
-        for (name, down) in [("sesjoner", 0), ("agentliste", 1), ("terminal", 1), ("vindu", 1), ("diff", 1), ("for-claude", 1)] {
+        for (name, down) in [("tilstander", 0), ("sesjoner", 1), ("agentliste", 1), ("terminal", 1), ("vindu", 1), ("diff", 1), ("for-claude", 1)] {
             for _ in 0..down {
                 let key = gpui::Keystroke::parse("down").unwrap();
                 window

@@ -429,9 +429,9 @@ impl Vt {
 
     pub fn text(&self, lines: Option<u32>) -> String {
         match lines {
-            None => self.format(Some(self.active_selection()), false),
+            None => self.format(Some(self.active_selection()), None),
             Some(n) => {
-                let text = self.format(None, false);
+                let text = self.format(None, None);
                 let all: Vec<&str> = text.lines().collect();
                 all[all.len().saturating_sub(n as usize)..].join("\n")
             }
@@ -462,10 +462,33 @@ impl Vt {
     /// whatever width that terminal has. No extras: the palette and modes are the new
     /// terminal's own.
     pub fn dump(&self) -> Vec<u8> {
-        self.format(None, true).into_bytes()
+        self.format(None, Some(GHOSTTY_FORMATTER_EXTRAS_NONE))
+            .into_bytes()
     }
 
-    fn format(&self, selection: Option<GhosttySelection>, vt: bool) -> String {
+    /// For a new core that goes on with the same program, so the modes it asked for come
+    /// along. The palette is the display's, which a client sets again.
+    pub fn dump_with_state(&mut self) -> Vec<u8> {
+        let extras = GHOSTTY_FORMATTER_EXTRAS_ALL & !GHOSTTY_FORMATTER_EXTRA_PALETTE;
+        let active = self.format(None, Some(extras)).into_bytes();
+        let screen: Option<GhosttyTerminalScreen> =
+            unsafe { terminal_get(self.term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) };
+        if screen != Some(GHOSTTY_TERMINAL_SCREEN_ALTERNATE) {
+            return active;
+        }
+        // The formatter sees only the active screen, and the program goes back to the
+        // primary one when it is done. Fed again, this vt is as the next core gets it.
+        let events = std::mem::take(&mut self.effects.events);
+        self.feed(b"\x1b[?1049l").clear();
+        let mut both = self.dump();
+        self.feed(&active).clear();
+        self.effects.events = events;
+        both.extend(active);
+        both
+    }
+
+    /// VT with `extras` when set, plain text otherwise.
+    fn format(&self, selection: Option<GhosttySelection>, vt: Option<u32>) -> String {
         let mut formatter: GhosttyFormatter = ptr::null_mut();
         unsafe {
             let r = ghostty_formatter_terminal_new(ptr::null(), &mut formatter, self.term);
@@ -478,9 +501,9 @@ impl Vt {
                 &unwrap as *const bool as *const std::ffi::c_void,
             );
             assert_eq!(r, GHOSTTY_SUCCESS, "formatter unwrap");
-            if vt {
+            if let Some(extras) = vt {
                 let emit: GhosttyFormatterFormat = GHOSTTY_FORMATTER_FORMAT_VT;
-                let extras: GhosttyFormatterExtras = 0;
+                let extras: GhosttyFormatterExtras = extras;
                 for (option, value) in [
                     (GHOSTTY_FORMATTER_OPT_EMIT, &emit as *const u32),
                     (GHOSTTY_FORMATTER_OPT_EXTRAS, &extras as *const u32),
@@ -524,6 +547,21 @@ mod tests {
             vt.feed(format!("line {i}\r\n").as_bytes());
         }
         vt
+    }
+
+    #[test]
+    fn the_dump_on_the_alternate_screen_has_the_primary_one_behind_it() {
+        let mut old = Vt::new(80, 24, &Display::default());
+        old.feed(b"main\r\n\x1b[?1049halt");
+        let before = old.text(None);
+        let dump = old.dump_with_state();
+        assert_eq!(old.text(None), before);
+
+        let mut new = Vt::new(80, 24, &Display::default());
+        new.feed(&dump);
+        assert_eq!(new.text(None), before);
+        new.feed(b"\x1b[?1049l");
+        assert_eq!(new.text(None), "main");
     }
 
     #[test]

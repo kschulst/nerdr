@@ -6,12 +6,12 @@ use gpui::{
 };
 
 use crate::scale::px;
-use crate::shortcuts::{self, Command};
 use nerdr_client::agent::{Activity, Badge};
 use nerdr_client::id::TerminalId;
 use nerdr_client::time::Timestamp;
 use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
 
+use crate::shortcuts::{self, Command};
 use crate::terminal::TerminalView;
 use crate::glide::glide;
 use crate::theme::{UI_FONT, hsla};
@@ -61,6 +61,7 @@ struct Look {
     dim: Hsla,
     panel_top: Hsla,
     panel_bottom: Hsla,
+    glows: [nerdr_core_protocol::display::Rgb; 2],
     hovered_more: Hsla,
     bright: Hsla,
     quiet: Hsla,
@@ -76,6 +77,8 @@ impl Look {
     fn new(view: &TerminalView, scale: f32) -> Look {
         let theme = view.theme;
         let panel = view.panel();
+        let glows = view.glows();
+        let tint = view.tint as f32 / 100.0;
         Look {
             theme,
             now: Timestamp::now().millis(),
@@ -83,8 +86,9 @@ impl Look {
             scale: scale * view.zoom(),
             zoom: view.zoom(),
             dim: hsla(theme.on_list(0.55)),
-            panel_top: hsla(theme.sink(panel, 0.45)),
-            panel_bottom: hsla(theme.sink(panel, 0.6)),
+            panel_top: hsla(crate::theme::mix(theme.sink(panel, 0.45), glows[0], tint)),
+            panel_bottom: hsla(crate::theme::mix(theme.sink(panel, 0.6), glows[1], tint)),
+            glows,
             hovered_more: hsla(theme.ink(theme.background, 0.16)),
             bright: hsla(theme.foreground),
             quiet: hsla(theme.on_list(0.35)),
@@ -210,7 +214,7 @@ fn batch_name(b: &Batch) -> String {
     b.name.clone().unwrap_or_else(|| format!("Startet fra {}", b.id))
 }
 
-fn title_of(section: Section) -> &'static str {
+pub(crate) fn title_of(section: Section) -> &'static str {
     match section {
         Section::Active => "Aktive",
         Section::Done => "Ferdige",
@@ -298,7 +302,7 @@ pub fn rows(view: &TerminalView) -> Vec<TerminalId> {
 pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let look = Look::new(view, window.scale_factor());
     let now = Timestamp::now().millis();
-    let mut list = div().flex().flex_col().px(px(8.0)).gap(px(10.0)).child(search_field(view, &look, cx));
+    let mut list = div().flex().flex_col().px(px(8.0)).pt(px(10.0)).gap(px(10.0));
     let mut work: Option<Div> = None;
     let mut order = Vec::new();
     let mut inbox_rows: Option<Div> = None;
@@ -307,6 +311,9 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         let folded = folded(view, kind);
         let hovered = view.hovered_section.as_deref() == Some(key);
         let mut rows = div().flex().flex_col().gap(px(2.0));
+        if view.layout != Layout::Inbox {
+            order.push(heading_id(key));
+        }
         let count: usize = entries.iter().map(|e| e.cards().len()).sum();
         for e in entries.iter().filter(|e| shown(view, kind, e)) {
             let (id, parts) = match e {
@@ -314,7 +321,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 Entry::Batch(b) => (format!("batch-{}", b.id), batch_rows(view, b, kind, hovered, &look, now, cx)),
             };
             order.push(id.clone());
-            rows = rows.child(glide(id, &view.motion, glides(view), div().flex().flex_col().gap(px(2.0)).children(parts)));
+            rows = rows.child(glide(id, &view.motion, view.animations, div().flex().flex_col().gap(px(2.0)).children(parts)));
         }
         match (view.layout, kind) {
             (Layout::Inbox, Section::Waiting) if view.inbox_below => inbox_rows = Some(rows),
@@ -325,18 +332,19 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 // Also with nothing under, so the line always tells where the inbox ends.
                 if kind == Section::Waiting {
                     order.push(DIVIDER.to_string());
-                    run = run.child(glide(DIVIDER, &view.motion, glides(view), divider(&look)));
+                    run = run.child(glide(DIVIDER, &view.motion, view.animations, divider(&look)));
                 }
                 work = Some(run);
             }
             _ => {
                 // Open, the rows show how many there are; folded, the count stands in for them.
                 let label = if folded { format!("{count} {}", title.to_lowercase()) } else { title.to_string() };
-                list = list.child(section(key, label, rows, hovered, &look, cx));
+                list = list.child(section(view, key, label, rows, hovered, &look, cx));
             }
         }
     }
     let list = list.children(work);
+    let named = view.workspaces.labels.len() > 1;
     view.motion.borrow_mut().begin(order);
     div()
         .flex()
@@ -346,6 +354,19 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         .w(px(view.list_width))
         .font_family(UI_FONT)
         .text_size(px(13.0))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .mx(px(8.0))
+                .pt(px(6.0))
+                .pb(px(16.0))
+                .border_b_1()
+                .border_color(look.glass(0.26))
+                .child(start_buttons(&look, cx)),
+        )
         .child(
             div()
                 .id("cards")
@@ -377,6 +398,7 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
                 .child(rows)
         }))
         .children(crate::update::render(view, cx))
+        .children(named.then(|| space_bar(view, &look, cx)))
         .children(space_menu(view, &look, cx))
         .child(
             div()
@@ -397,24 +419,66 @@ pub fn render(view: &TerminalView, window: &Window, cx: &mut Context<TerminalVie
         )
 }
 
-/// The name of the space you are in, in the field at the top, with two or more. The first
-/// one is made from the menu in the list.
-fn space_chip(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+/// The way into the popup for those who do not know the keys. A new Claude is the widest,
+/// since it is what the app is for.
+fn start_buttons(l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    type Act = fn(&mut TerminalView, &mut Window, &mut Context<TerminalView>);
+    let button = |id: &'static str, icon: &'static str, text: &'static str, command: Command, act: Act| {
+        div()
+            .id(id)
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(36.0))
+            .px(px(12.0))
+            .rounded(px(9.0))
+            .bg(l.glass(0.06))
+            .border_1()
+            .border_color(l.glass(0.10))
+            .cursor_pointer()
+            .hover(|s| s.bg(l.glass(0.10)))
+            .text_size(px(13.0))
+            .text_color(l.bright)
+            .child(svg().path(icon).flex_none().size(px(13.0)).text_color(l.dim))
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text))
+            .child(div().flex_none().text_size(px(10.5)).text_color(l.quiet).child(shortcuts::label(command)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                    view.workspaces.menu = false;
+                    act(view, window, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+    };
+    let new = button("new-claude", "new.svg", "Ny Claude", Command::New, |v, w, cx| v.open_tab(crate::popup::Tab::New, w, cx));
+    let search = button("search", "search.svg", "Søk", Command::Sessions, |v, w, cx| v.open_tab(crate::popup::Tab::Sessions, w, cx));
+    let resume = button("resume", "list.svg", "Samtaler", Command::Resume, |v, w, cx| v.open_tab(crate::popup::Tab::Resume, w, cx));
+    div().flex().flex_col().gap(px(8.0)).child(new).child(div().flex().gap(px(8.0)).child(search).child(resume))
+}
+
+const SPACE_BAR: f32 = 36.0;
+
+/// Under the list as in Arc, and only with two or more spaces, since most have one. The first
+/// is made from the menu in the list.
+fn space_bar(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Div {
+    let (dim, bright, quiet) = (l.dim, l.bright, l.quiet);
     let bar = &view.workspaces;
     let label = bar.labels.get(bar.active).cloned().unwrap_or_default();
-    let chip = div()
-        .id("space-chip")
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(4.0))
+    let open = bar.menu || bar.switching();
+    let name = div()
+        .id("space-name")
+        .max_w(px(160.0))
         .px(px(6.0))
-        .py(px(3.0))
-        .rounded(px(6.0))
-        .text_color(l.dim)
-        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
-        .when(bar.menu, |d| d.bg(l.glass(0.1)).text_color(l.bright))
-        .when(bar.switching(), |d| d.bg(l.glass(0.14)).text_color(l.bright))
+        .rounded(px(5.0))
+        .text_size(px(12.0))
+        .text_color(if open { bright } else { dim })
+        .cursor_pointer()
+        .hover(move |s| s.text_color(bright))
+        .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, _, cx| {
@@ -423,12 +487,37 @@ fn space_chip(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> 
                 cx.notify();
             }),
         );
-    chip.max_w(px(110.0))
-        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.0)).child(label))
-        .child(div().flex_none().text_size(px(11.0)).text_color(l.dim).child("▾"))
+    let dots = div().flex().items_center().gap(px(2.0)).children((0..bar.labels.len()).map(|i| {
+        let here = i == bar.active;
+        div()
+            .id(SharedString::from(format!("space-dot-{i}")))
+            .p(px(2.0))
+            .cursor_pointer()
+            .child(div().size(px(5.0)).rounded_full().bg(if here { bright } else { quiet }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                    view.workspaces.menu = false;
+                    cx.emit(crate::workspace::Event::Go(i));
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+    }));
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .h(px(SPACE_BAR))
+        .mx(px(8.0))
+        .mb(px(6.0))
+        .child(name)
+        .child(dots)
 }
 
-/// Under the field, over the list, and painted after `space_menu_outside`.
+/// Over the bar at the bottom, and painted after `space_menu_outside`.
 fn space_menu(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Option<impl IntoElement> {
     use crate::workspace::{Event, Naming};
     let bar = &view.workspaces;
@@ -588,7 +677,8 @@ fn space_menu(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> 
     let menu = div()
         .id("space-menu")
         .absolute()
-        .top(px(42.0))
+        // With one space there is no name over the line to open it under.
+        .bottom(px(if bar.labels.len() > 1 { SPACE_BAR + 10.0 } else { 10.0 }))
         .left(px(8.0))
         .right(px(8.0))
         .flex()
@@ -753,73 +843,14 @@ pub fn backdrop(view: &TerminalView, window: &Window) -> Div {
         .inset_0()
         .overflow_hidden()
         .bg(linear_gradient(180.0, linear_color_stop(look.panel_top, 0.0), linear_color_stop(look.panel_bottom, 1.0)))
-        .child(glow(look.theme.glows[0], 550.0, 0.065, view.colors).top_0().left(px(20.0)))
-        .child(glow(look.theme.glows[1], 410.0, 0.072, view.colors).bottom(px(10.0)).left(px(view.shown_list_width() - 30.0)))
+        .child(glow(look.glows[0], 550.0, 0.065, view.colors).top_0().left(px(20.0)))
+        .child(glow(look.glows[1], 410.0, 0.072, view.colors).bottom(px(10.0)).left(px(view.shown_list_width() - 30.0)))
 }
 
 /// `strength` is the alpha in the middle at the default colors, which more colors scale.
 fn glow(color: nerdr_core_protocol::display::Rgb, radius: f32, strength: f32, colors: u8) -> Div {
     let scale = colors as f32 / crate::terminal::DEFAULT_COLORS as f32;
     crate::glow::glow(crate::glow::Glow { color: hsla(color), radius, strength: strength * scale })
-}
-
-/// The way into the popup for those who do not know the keys: the field opens it on the
-/// sessions, and + on a new one. It searches also when the list is empty, since the page in
-/// the card shows how to start one then.
-fn search_field(view: &TerminalView, l: &Look, cx: &mut Context<TerminalView>) -> Stateful<Div> {
-    let named = view.workspaces.labels.len() > 1;
-    let new = div()
-        .id("new-session-button")
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(20.0))
-        .rounded(px(5.0))
-        .text_size(px(15.0))
-        .text_color(l.dim)
-        .hover(|s| s.bg(l.glass(0.1)).text_color(l.bright))
-        .child("+")
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.open_tab(crate::popup::Tab::New, window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        );
-    div()
-        .id("search")
-        .group("search")
-        .flex()
-        .items_center()
-        .gap(px(9.0))
-        .pl(px(if named { 4.0 } else { 10.0 }))
-        .pr(px(4.0))
-        .py(px(4.0))
-        .mt(px(2.0))
-        .mb(px(2.0))
-        .rounded(px(9.0))
-        .bg(l.glass(0.03))
-        .border_1()
-        .border_color(l.glass(0.07))
-        .text_color(l.quiet)
-        .cursor_pointer()
-        .hover(|s| s.bg(l.glass(0.06)))
-        .when(named, |d| d.child(space_chip(view, l, cx)).child(div().flex_none().w(px(1.0)).h(px(14.0)).bg(l.glass(0.12))))
-        .child(svg().path("search.svg").flex_none().size(px(13.0)).text_color(l.quiet))
-        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().py(px(3.0)).group_hover("search", |s| s.text_color(l.dim)).child("Søk eller start …"))
-        .child(div().flex_none().text_size(px(11.0)).child(shortcuts::label(Command::Sessions)))
-        .when(!named, |d| d.child(new))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.workspaces.menu = false;
-                view.open_tab(crate::popup::Tab::Sessions, window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        )
 }
 
 /// The dot a card has in the list, for a row outside it.
@@ -854,7 +885,12 @@ pub fn hits<'a>(cards: &'a [Card], query: &str) -> Vec<&'a Card> {
 
 /// A divider that folds the rows under it, lit with them while the mouse is on it so it
 /// shows what a click folds.
-fn section(key: &'static str, label: String, rows: Div, hovered: bool, l: &Look, cx: &mut Context<TerminalView>) -> Div {
+fn heading_id(key: &str) -> String {
+    format!("heading-{key}")
+}
+
+/// The heading glides with the cards, so they are not drawn over it while they move.
+fn section(view: &TerminalView, key: &'static str, label: String, rows: Div, hovered: bool, l: &Look, cx: &mut Context<TerminalView>) -> Div {
     let divider = heading(label, l)
         .id(key)
         .pt(px(6.0))
@@ -876,15 +912,10 @@ fn section(key: &'static str, label: String, rows: Div, hovered: bool, l: &Look,
                 cx.notify();
             }),
         );
-    div().rounded(px(10.0)).when(hovered, |d| d.bg(l.glass(0.04))).child(divider).child(rows)
+    div().rounded(px(10.0)).when(hovered, |d| d.bg(l.glass(0.04))).child(glide(heading_id(key), &view.motion, view.animations, divider)).child(rows)
 }
 
 const DIVIDER: &str = "divider";
-
-/// Only the inbox layout, so the others look as they did.
-fn glides(view: &TerminalView) -> bool {
-    view.animations && view.layout == Layout::Inbox
-}
 
 /// Between what waits for you and the rest.
 fn divider(l: &Look) -> Div {
@@ -1176,10 +1207,10 @@ mod tests {
     fn the_list_of_the_fixture_is_the_same_as_the_fasit() {
         let mut out = String::new();
         for (name, current, layout) in [
-            ("active", None, Layout::ActiveDone),
             ("state", None, Layout::ByState),
-            ("active-in-t2", Some("t2"), Layout::ActiveDone),
+            ("inbox", None, Layout::Inbox),
             ("state-in-t2", Some("t2"), Layout::ByState),
+            ("inbox-in-t2", Some("t2"), Layout::Inbox),
         ] {
             out += &format!("# {name}\n{}\n", fixture_list(name, current, layout));
         }
@@ -1217,7 +1248,7 @@ mod tests {
     #[test]
     fn the_card_you_are_in_is_never_unread() {
         let badge = |current| {
-            fixture_list("unread", current, Layout::ActiveDone).lines().find(|l| l.trim_start().starts_with("t2 ")).unwrap().to_string()
+            fixture_list("unread", current, Layout::ByState).lines().find(|l| l.trim_start().starts_with("t2 ")).unwrap().to_string()
         };
         assert!(badge(None).contains("Some(Ulest)"));
         assert!(badge(Some("t2")).contains("Some(Sett)"));
@@ -1225,14 +1256,14 @@ mod tests {
 
     #[test]
     fn the_sections_are_titled_in_norwegian() {
-        let titles: Vec<&str> = [Layout::ActiveDone, Layout::ByState]
+        let titles: Vec<&str> = [Layout::ByState, Layout::Inbox]
             .into_iter()
             .flat_map(|layout| {
                 let (_, _, cards) = fixture("titles", None);
                 arrange(&cards, layout).into_iter().map(|(s, _)| title_of(s)).collect::<Vec<_>>()
             })
             .collect();
-        assert_eq!(titles, ["Aktive", "Ferdige", "Venter", "Jobber", "Ledige"]);
+        assert_eq!(titles, ["Venter", "Jobber", "Ledige", "Venter", "Nylig"]);
     }
 
     #[test]

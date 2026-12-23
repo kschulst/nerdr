@@ -4,6 +4,7 @@
 
 use gpui::{Context, Div, Hsla, Stateful, Keystroke, MouseButton, MouseDownEvent, div, prelude::*, svg};
 
+use crate::marks::MARKS;
 use crate::popup::{self, Look};
 use crate::scale::px;
 use crate::shortcuts::{self, Command};
@@ -21,12 +22,27 @@ enum Keys {
     Plain(&'static [&'static str]),
     /// What the mouse does, or a command, so it does not look like a key.
     Word(&'static str),
+    /// One of `marks::MARKS`, drawn as the card draws it.
+    Mark(usize),
 }
 
 /// The name, the line under it, and the keys.
 type Row = (&'static str, &'static str, Keys);
 
-const SECTIONS: [(&str, &str, &[Row]); 6] = [
+const SECTIONS: [(&str, &str, &[Row]); 7] = [
+    (
+        "marks.svg",
+        "Tilstander",
+        &[
+            (MARKS[0].title, MARKS[0].line, Keys::Mark(0)),
+            (MARKS[1].title, MARKS[1].line, Keys::Mark(1)),
+            (MARKS[2].title, MARKS[2].line, Keys::Mark(2)),
+            (MARKS[3].title, MARKS[3].line, Keys::Mark(3)),
+            (MARKS[4].title, MARKS[4].line, Keys::Mark(4)),
+            (MARKS[5].title, MARKS[5].line, Keys::Mark(5)),
+            (MARKS[6].title, MARKS[6].line, Keys::Mark(6)),
+        ],
+    ),
     (
         "search.svg",
         "Sesjoner",
@@ -107,7 +123,7 @@ fn chips(keys: &Keys) -> Vec<&'static str> {
         Keys::Source if cfg!(target_os = "macos") => vec!["⌘", "↓"],
         Keys::Source => vec!["Ctrl", "↓"],
         Keys::Plain(keys) => keys.to_vec(),
-        Keys::Word(_) => Vec::new(),
+        Keys::Word(_) | Keys::Mark(_) => Vec::new(),
     }
 }
 
@@ -137,7 +153,7 @@ fn word(l: &Look, text: &'static str) -> Div {
     div().px(px(6.0)).rounded(px(5.0)).border_1().border_color(l.faint).text_size(px(11.5)).line_height(px(16.0)).text_color(l.dim).child(text)
 }
 
-fn rows(l: &Look, section: usize, hover: Hsla) -> Vec<Stateful<Div>> {
+fn rows(view: &TerminalView, l: &Look, scale: f32, section: usize, hover: Hsla) -> Vec<Stateful<Div>> {
     let (_, _, rows) = SECTIONS[section];
     rows.iter()
         .enumerate()
@@ -156,8 +172,9 @@ fn rows(l: &Look, section: usize, hover: Hsla) -> Vec<Stateful<Div>> {
                 .gap(px(4.0))
                 .children(chips(keys).into_iter().map(|k| l.key(k)))
                 .children(match keys {
-                    Keys::Word(w) => Some(word(l, w)),
-                    Keys::Link => Some(word(l, "klikk")),
+                    Keys::Word(w) => Some(word(l, w).into_any_element()),
+                    Keys::Link => Some(word(l, "klikk").into_any_element()),
+                    Keys::Mark(i) => Some(div().w(px(24.0)).flex().justify_center().child(crate::marks::dot(view, scale, MARKS[*i].badge, MARKS[*i].background)).into_any_element()),
                     _ => None,
                 });
             div()
@@ -208,7 +225,7 @@ impl TerminalView {
     }
 }
 
-pub fn render(view: &TerminalView, help: &Help, cx: &mut Context<TerminalView>) -> Div {
+pub fn render(view: &TerminalView, help: &Help, scale: f32, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let l = Look::new(theme);
     let hover = hsla(theme.ink(theme.raised, 0.07));
@@ -249,7 +266,7 @@ pub fn render(view: &TerminalView, help: &Help, cx: &mut Context<TerminalView>) 
         .overflow_y_scroll()
         .py(px(8.0))
         .child(div().px(px(16.0)).pt(px(4.0)).pb(px(6.0)).text_size(px(16.0)).child(SECTIONS[help.section].1))
-        .children(rows(&l, help.section, hover));
+        .children(rows(view, &l, scale, help.section, hover));
     let hints = vec![l.hint(&["↑", "↓"], "Del", false), l.hint(&["esc"], "Lukk", false)];
     let version = div().child(concat!("nerdr ", env!("CARGO_PKG_VERSION")));
     let panel = l.panel(theme).w(px(WIDTH)).child(div().flex().child(side).child(main)).child(l.meta(version, hints));

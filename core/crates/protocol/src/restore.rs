@@ -22,3 +22,10 @@ pub struct TakeResult {
     /// started a terminal.
     pub previous: Option<Previous>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct UpgradeParams {
+    /// Absolute path to the nerdr-core to run.
+    pub binary: String,
+}

@@ -56,17 +56,28 @@ impl Saved {
     /// is still off.
     pub fn colors(&self) -> u8 {
         match (self.get("colors").and_then(|v| v.parse::<u8>().ok()), self.get("look")) {
-            (Some(c), _) => c.min(100),
+            (Some(c), _) => c.min(crate::terminal::MAX_COLORS),
             (None, Some("flat")) => 0,
             (None, _) => crate::terminal::DEFAULT_COLORS,
         }
     }
 
-    /// Waiting, working and idle, unless another was chosen.
+    /// The steps of the front page that are done.
+    pub fn asked(&self) -> Vec<String> {
+        self.get("asked").unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect()
+    }
+
+    pub fn tint(&self) -> u8 {
+        self.get("tint").and_then(|v| v.parse::<u8>().ok()).map_or(0, |t| t.min(100))
+    }
+
+    /// Waiting, working and idle, unless another was chosen. `done` was written by the versions
+    /// where active and done was the default, mostly without anyone choosing it, so a choice
+    /// of it now is written as `active`.
     pub fn layout(&self) -> Layout {
         match self.get("groups") {
-            Some("done") => Layout::ActiveDone,
             Some("inbox") => Layout::Inbox,
+            Some("active") => Layout::ActiveDone,
             _ => Layout::ByState,
         }
     }
@@ -76,7 +87,11 @@ impl Saved {
     }
 
     pub fn animations(&self) -> bool {
-        self.get("animations") != Some("off")
+        self.get("animations") == Some("on")
+    }
+
+    pub fn linger(&self) -> bool {
+        self.get("linger") != Some("off")
     }
 
     pub fn batches(&self) -> bool {
@@ -114,7 +129,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 18] = ["theme", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "links", "image_preview", "skipped", "project_roots", "font", "font_size", "animations", "inbox"];
+const KEYS: [&str; 21] = ["theme", "glow", "asked", "groups", "look", "colors", "said", "batches", "folded", "updates", "restore", "fullscreen_hint", "links", "image_preview", "skipped", "project_roots", "font", "font_size", "animations", "linger", "inbox"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
@@ -172,6 +187,12 @@ pub struct Panel {
     copied: Option<Instant>,
     /// Which of the two buttons on the version row ↵ presses.
     version_button: usize,
+    /// The layout under the pointer, which the demo shows instead of the chosen one.
+    hovered_layout: Option<Layout>,
+    demo_started: Option<Instant>,
+    demo_motion: crate::glide::Shared,
+    /// Redraws the demo when it goes to the next step, while the list section is open.
+    demo_clock: Option<gpui::Task<()>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -201,8 +222,10 @@ enum Row {
     Font,
     Size,
     Glow,
+    Glows,
     Groups,
     Animations,
+    Linger,
     Placement,
     Batches,
     Replies,
@@ -216,32 +239,31 @@ impl Row {
     fn section(self) -> Section {
         match self {
             Row::Restore | Row::FullscreenHint | Row::Updates | Row::Version => Section::General,
-            Row::Theme | Row::Font | Row::Size | Row::Glow => Section::Look,
-            Row::Groups | Row::Animations | Row::Placement | Row::Batches | Row::Replies => Section::List,
+            Row::Theme | Row::Font | Row::Size | Row::Glow | Row::Glows => Section::Look,
+            Row::Groups | Row::Animations | Row::Linger | Row::Placement | Row::Batches | Row::Replies => Section::List,
             Row::Links | Row::ImagePreview | Row::Root(_) | Row::AddRoot => Section::ClaudeCode,
         }
     }
 }
 
-const LAYOUTS: [Layout; 3] = [Layout::ActiveDone, Layout::ByState, Layout::Inbox];
+const LAYOUTS: [Layout; 3] = [Layout::ByState, Layout::Inbox, Layout::ActiveDone];
 
 /// In the order of `LAYOUTS`. The last is whether it is marked new.
 const GROUPS: [(&str, &str, bool); 3] = [
-    ("Aktivitet", "Aktive og ferdige", false),
-    ("Tilstand", "Venter, jobber og ledige", false),
-    ("Innboks", "Venter, og resten etter siste endring", true),
+    ("Tilstand", "Venter, jobber og ledige.", false),
+    ("Innboks", "Det som venter på deg øverst, og resten etter siste endring.", true),
+    ("Aktivitet", "Aktive og ferdige.", false),
 ];
 
-const GLOWS: [u8; 3] = [0, crate::terminal::DEFAULT_COLORS, 100];
+const STRENGTHS: [u8; 4] = [0, crate::terminal::DEFAULT_COLORS, 100, crate::terminal::MAX_COLORS];
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 /// How many fonts the list shows around the chosen one.
 const FONTS_SHOWN: usize = 11;
 
 impl TerminalView {
     fn stops(&self) -> Vec<Row> {
-        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::Version, Row::Theme, Row::Font, Row::Size, Row::Glow, Row::Groups, Row::Animations, Row::Placement, Row::Batches, Row::Replies, Row::Links, Row::ImagePreview];
-        // They are about the inbox layout only.
-        rows.retain(|r| self.layout == Layout::Inbox || !matches!(r, Row::Animations | Row::Placement));
+        let mut rows = vec![Row::Restore, Row::FullscreenHint, Row::Updates, Row::Version, Row::Theme, Row::Font, Row::Size, Row::Glows, Row::Glow, Row::Groups, Row::Animations, Row::Linger, Row::Placement, Row::Batches, Row::Replies, Row::Links, Row::ImagePreview];
+        rows.retain(|r| self.layout == Layout::Inbox || *r != Row::Placement);
         rows.extend((0..self.roots_shown().len()).map(Row::Root));
         rows.push(Row::AddRoot);
         rows
@@ -268,7 +290,23 @@ impl TerminalView {
         self.search = None;
         self.help = None;
         self.news = None;
-        self.settings = Some(Panel::default());
+        self.settings = Some(Panel { demo_started: Some(Instant::now()), ..Panel::default() });
+        let clock = cx.spawn(async move |this, cx| loop {
+            let left = this.update(cx, |v, cx| {
+                let p = v.settings.as_ref()?;
+                if p.section == Section::List {
+                    cx.notify();
+                }
+                Some(crate::layout_demo::step_at(p.demo_started?.elapsed()).1)
+            });
+            match left {
+                Ok(Some(left)) => cx.background_executor().timer(left + Duration::from_millis(5)).await,
+                _ => break,
+            }
+        });
+        if let Some(p) = &mut self.settings {
+            p.demo_clock = Some(clock);
+        }
         if self.fonts.is_none() {
             self.fonts = Some(Vec::new());
             let text = cx.text_system().clone();
@@ -365,8 +403,13 @@ impl TerminalView {
                 self.choose_theme(next, window, cx);
             }
             Row::Glow => {
-                let next = (glow_index(self.colors) as i32 + step).clamp(0, 2) as usize;
+                let next = (glow_index(self.colors) as i32 + step).clamp(0, STRENGTHS.len() as i32 - 1) as usize;
                 self.choose_glow(next);
+            }
+            Row::Glows => {
+                let last = crate::theme::GLOWS.len() as i32 - 1;
+                let next = (self.glows_index().map_or(-1, |i| i as i32) + step).clamp(0, last) as usize;
+                self.choose_glows(next);
             }
             Row::Groups => {
                 let next = (layout_index(self.layout) as i32 + step).clamp(0, GROUPS.len() as i32 - 1) as usize;
@@ -375,6 +418,10 @@ impl TerminalView {
             Row::Replies => self.toggle_replies(),
             Row::Animations => {
                 self.animations = !self.animations;
+                self.save_settings();
+            }
+            Row::Linger => {
+                self.linger = !self.linger;
                 self.save_settings();
             }
             Row::Placement => self.set_inbox_below(!self.inbox_below),
@@ -414,22 +461,35 @@ impl TerminalView {
     }
 
     /// Mørk, Lys and then System, as the segment shows them.
-    fn theme_index(&self) -> usize {
+    pub(crate) fn theme_index(&self) -> usize {
         match self.follows_system {
             true => 2,
             false => crate::theme::THEMES.iter().position(|t| std::ptr::eq(*t, self.theme)).unwrap_or(0),
         }
     }
 
-    fn choose_theme(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn choose_theme(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.follows_system = i == 2;
         let theme = crate::theme::THEMES.get(i).copied().unwrap_or_else(|| crate::theme::of_system(window.appearance()));
         self.set_theme(theme, window, cx);
         self.save_settings();
     }
 
+    /// None for colors written in the settings file.
+    pub(crate) fn glows_index(&self) -> Option<usize> {
+        match &self.glow {
+            None => Some(0),
+            Some(name) => crate::theme::GLOWS.iter().position(|g| g.name == name),
+        }
+    }
+
+    pub(crate) fn choose_glows(&mut self, i: usize) {
+        self.glow = crate::theme::GLOWS.get(i).map(|g| g.name.to_string());
+        self.save_settings();
+    }
+
     fn choose_glow(&mut self, i: usize) {
-        self.colors = GLOWS[i];
+        self.colors = STRENGTHS[i];
         if self.colors > 0 {
             self.colors_on = self.colors;
         }
@@ -513,8 +573,10 @@ impl TerminalView {
             Row::Font => self.chosen_font.is_some(),
             Row::Size => self.base_size != DEFAULT_FONT_SIZE,
             Row::Glow => self.colors != crate::terminal::DEFAULT_COLORS,
+            Row::Glows => self.glows_index() != Some(0),
             Row::Groups => self.layout != Layout::ByState,
-            Row::Animations => !self.animations,
+            Row::Animations => self.animations,
+            Row::Linger => !self.linger,
             Row::Placement => self.inbox_below,
             Row::Batches => !self.batches,
             Row::Replies => self.replies_shown,
@@ -531,8 +593,7 @@ impl TerminalView {
 fn glow_index(colors: u8) -> usize {
     match colors {
         0 => 0,
-        c if c <= (GLOWS[1] + GLOWS[2]) / 2 => 1,
-        _ => 2,
+        c => (1..STRENGTHS.len()).min_by_key(|&i| STRENGTHS[i].abs_diff(c)).unwrap_or(1),
     }
 }
 
@@ -540,6 +601,8 @@ fn glow_index(colors: u8) -> usize {
 enum Control {
     Switch(bool),
     Segment(&'static [&'static str], usize),
+    /// The pairs of glows, and which is chosen if one of them is.
+    Swatches(Option<usize>),
     /// Under the name instead of to the right, since each option has a line of its own.
     Choices(&'static [(&'static str, &'static str, bool)], usize),
     Stepper(String),
@@ -560,9 +623,15 @@ fn texts(view: &TerminalView, row: Row) -> (SharedString, Option<&'static str>, 
         Row::Theme => ("Tema".into(), Some("System følger utseendet i operativsystemet."), None),
         Row::Font => ("Skrift".into(), Some("Brukes i terminalen. Bare skrifter med like brede tegn vises."), None),
         Row::Size => ("Størrelse".into(), Some("Tastene for større og mindre skrift endrer den også."), None),
-        Row::Glow => ("Bakgrunnslys".into(), Some("Lilla og turkis lys bak agentlista."), key(Command::Color)),
+        Row::Glow => ("Bakgrunnslys".into(), Some("Hvor sterkt lyset bak agentlista er."), key(Command::Color)),
+        Row::Glows => (
+            "Farger".into(),
+            Some(view.glows_index().and_then(|i| crate::theme::GLOWS.get(i)).map_or("Fra innstillingsfila.", |g| g.label)),
+            None,
+        ),
         Row::Groups => ("Inndeling".into(), None, None),
         Row::Animations => ("Animasjoner".into(), Some("Bevegelse på kortene når de bytter plass."), None),
+        Row::Linger => ("Forsinkelse".into(), Some("Kortet du går ut av, flytter seg først 0,2 s etter at du er på det neste."), None),
         Row::Placement => ("Plassering".into(), Some("Hvor innboksen står i agentlista."), None),
         Row::Batches => ("Samle startede agenter".into(), Some("Claude-er som en annen Claude har startet, legges under den."), None),
         Row::Replies => ("Siste svar".into(), Some("Viser det siste Claude svarte, under tittelen."), key(Command::Replies)),
@@ -586,9 +655,11 @@ fn control(view: &TerminalView, row: Row) -> Control {
         Row::Theme => Control::Segment(&["Mørk", "Lys", "System"], view.theme_index()),
         Row::Font => Control::Menu(view.metrics.regular.family.clone()),
         Row::Size => Control::Stepper(format!("{}", view.base_size)),
-        Row::Glow => Control::Segment(&["Av", "Svake", "Sterke"], glow_index(view.colors)),
+        Row::Glow => Control::Segment(&["Av", "Svake", "Sterke", "Kraftige"], glow_index(view.colors)),
+        Row::Glows => Control::Swatches(view.glows_index()),
         Row::Groups => Control::Choices(&GROUPS, layout_index(view.layout)),
         Row::Animations => Control::Switch(view.animations),
+        Row::Linger => Control::Switch(view.linger),
         Row::Placement => Control::Segment(&["Øverst", "Nederst"], usize::from(view.inbox_below)),
         Row::Batches => Control::Switch(view.batches),
         Row::Replies => Control::Switch(view.replies_shown),
@@ -605,6 +676,7 @@ fn choose(v: &mut TerminalView, row: Row, i: usize, window: &mut Window, cx: &mu
     match row {
         Row::Theme => v.choose_theme(i, window, cx),
         Row::Glow => v.choose_glow(i),
+        Row::Glows => v.choose_glows(i),
         Row::Groups => v.choose_layout(LAYOUTS[i]),
         Row::Placement => v.set_inbox_below(i == 1),
         _ => {}
@@ -669,6 +741,24 @@ fn render_control(view: &TerminalView, l: &Look, row: Row, selected: bool, cx: &
         Control::Switch(on) => switch(l, on, hsla(view.theme.lift)),
         Control::Segment(options, on) => segment(options, on, cx),
         Control::Choices(..) => return None,
+        Control::Swatches(on) => {
+            let dots = crate::theme::GLOWS.iter().enumerate().map(|(i, g)| {
+                div()
+                    .size(px(20.0))
+                    .p(px(2.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if on == Some(i) { l.accent } else { gpui::transparent_black() })
+                    .cursor_pointer()
+                    .child(div().size_full().rounded_full().bg(gpui::linear_gradient(
+                        135.0,
+                        gpui::linear_color_stop(hsla(g.colors[0]), 0.5),
+                        gpui::linear_color_stop(hsla(g.colors[1]), 0.5),
+                    )))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| choose(v, row, i, w, cx)))
+            });
+            div().flex().flex_none().gap(px(2.0)).children(dots.collect::<Vec<_>>())
+        }
         Control::Stepper(value) => bordered(div())
             .text_size(px(12.0))
             .child(step("−", -1, cx))
@@ -736,22 +826,40 @@ fn render_choices(l: &Look, row: Row, options: &'static [(&'static str, &'static
             .border_color(if chosen { l.accent } else { l.dim })
             .when(chosen, |d| d.child(div().size(px(6.0)).rounded_full().bg(l.accent)));
         let marked = chosen && selected;
+        let name_line = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(div().flex_none().child(name))
+            .when(new, |d| d.child(div().flex_none().px(px(5.0)).rounded(px(4.0)).bg(l.accent.opacity(0.15)).text_color(l.accent).text_size(px(10.5)).child("Ny")));
         div()
             .id(("settings-choice", i))
             .flex()
-            .items_center()
+            .items_start()
             .gap(px(9.0))
             .px(px(8.0))
-            .py(px(3.0))
+            .py(px(5.0))
             .rounded(px(6.0))
             .cursor_pointer()
             .when(marked, |d| d.bg(l.selected))
             .when(!marked, |d| d.hover(|d| d.bg(hover)))
-            .child(radio)
-            .child(div().flex_none().child(name))
-            .when(new, |d| d.child(div().flex_none().px(px(5.0)).rounded(px(4.0)).bg(l.accent.opacity(0.15)).text_color(l.accent).text_size(px(10.5)).child("Ny")))
-            .child(div().min_w_0().text_size(px(11.5)).text_color(l.dim).text_ellipsis().child(desc))
+            .child(radio.mt(px(3.0)))
+            .child(
+                div().flex_1().min_w_0().flex().flex_col().child(name_line).child(div().text_size(px(11.5)).line_height(px(16.0)).text_color(l.dim).child(desc)),
+            )
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| choose(v, row, i, w, cx)))
+            .when(row == Row::Groups, |d| {
+                d.on_hover(cx.listener(move |v, hovered: &bool, _, cx| {
+                    if let Some(p) = &mut v.settings {
+                        if *hovered {
+                            p.hovered_layout = Some(LAYOUTS[i]);
+                        } else if p.hovered_layout == Some(LAYOUTS[i]) {
+                            p.hovered_layout = None;
+                        }
+                    }
+                    cx.notify();
+                }))
+            })
     });
     div().flex().flex_col().gap(px(1.0)).ml(px(4.0)).children(options.collect::<Vec<_>>())
 }
@@ -760,7 +868,8 @@ fn heading(l: &Look, text: &str) -> Div {
     div().px(px(16.0)).pt(px(14.0)).pb(px(2.0)).text_size(px(11.0)).text_color(l.ghost).child(text.to_uppercase())
 }
 
-fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bool, hover: gpui::Hsla, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bool, cx: &mut Context<TerminalView>) -> Stateful<Div> {
+    let hover = hsla(view.theme.ink(view.theme.raised, 0.07));
     let (name, desc, key) = texts(view, row);
     let folder = matches!(row, Row::Root(_));
     let below = matches!(control(view, row), Control::Choices(..));
@@ -796,7 +905,18 @@ fn render_row(view: &TerminalView, l: &Look, row: Row, stop: usize, selected: bo
         .child(texts)
         .children(render_control(view, l, row, selected, cx))
         .children(match control(view, row) {
-            Control::Choices(options, on) => Some(render_choices(l, row, options, on, selected, hover, cx)),
+            Control::Choices(options, on) => {
+                let choices = render_choices(l, row, options, on, selected, hover, cx);
+                Some(match (row, view.settings.as_ref()) {
+                    (Row::Groups, Some(p)) => div().flex().items_start().gap(px(18.0)).child(choices.flex_1().min_w_0()).child(crate::layout_demo::render(
+                        p.hovered_layout.unwrap_or(view.layout),
+                        p.demo_started.unwrap_or_else(Instant::now),
+                        &p.demo_motion,
+                        view.theme,
+                    )),
+                    _ => choices,
+                })
+            }
             _ => None,
         })
         .on_mouse_down(
@@ -835,7 +955,7 @@ fn render_fonts(view: &TerminalView, l: &Look, chosen: usize, cx: &mut Context<T
 }
 
 /// The sections on the left, and the settings of the one with the chosen row on the right.
-pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>) -> Div {
+pub fn render(view: &TerminalView, panel: &Panel, scale: f32, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let l = Look::new(theme);
     let stops = view.stops();
@@ -890,7 +1010,11 @@ pub fn render(view: &TerminalView, panel: &Panel, cx: &mut Context<TerminalView>
                 ),
                 _ => {}
             }
-            body.push(render_row(view, &l, row, stop, Some(stop) == panel.stop, hover, cx).into_any_element());
+            body.push(render_row(view, &l, row, stop, Some(stop) == panel.stop, cx).into_any_element());
+        }
+        if section == Section::List {
+            body.push(heading(&l, "Tilstander").into_any_element());
+            body.push(crate::marks::legend(view, &l, scale).into_any_element());
         }
     }
     let main = div()
@@ -958,14 +1082,17 @@ mod tests {
         assert_eq!(new.colors(), crate::terminal::DEFAULT_COLORS);
         assert_eq!(new.layout(), Layout::ByState);
         assert!(new.batches());
+        assert!(new.linger());
+        assert!(!new.animations());
     }
 
     #[test]
     fn what_was_chosen_before_is_kept() {
         let old = Saved(parse("look=flat\ngroups=done\nbatches=off\n"));
         assert_eq!(old.colors(), 0);
-        assert_eq!(old.layout(), Layout::ActiveDone);
+        assert_eq!(old.layout(), Layout::ByState);
         assert_eq!(Saved(parse("groups=inbox\n")).layout(), Layout::Inbox);
+        assert_eq!(Saved(parse("groups=active\n")).layout(), Layout::ActiveDone);
         assert!(!old.batches());
         assert_eq!(Saved(parse("colors=70\nlook=color\n")).colors(), 70);
     }

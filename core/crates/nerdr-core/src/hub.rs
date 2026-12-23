@@ -1,3 +1,4 @@
+use crate::handover::{Handover, Kept};
 use crate::identity::Identity;
 use crate::log;
 use crate::outlet::{Outlet, Slots};
@@ -5,10 +6,10 @@ use crate::restore::Saver;
 use crate::terminal::Event;
 use crate::terminals::Terminals;
 use nerdr_core_protocol::methods::{
-    CoreGet, CoreRename, Discover, DisplaySet, Empty, EventsSubscribe, Hello, HelloResult, Method,
-    RestoreTake, SessionList, SessionRename, TerminalAttach, TerminalDetach, TerminalGet,
-    TerminalInput, TerminalLabel, TerminalList, TerminalRead, TerminalResize, TerminalScrollback,
-    TerminalStart, TerminalStop, TerminalWait, METHODS, PROTOCOL_VERSION,
+    CoreGet, CoreRename, CoreUpgrade, Discover, DisplaySet, Empty, EventsSubscribe, Hello,
+    HelloResult, Method, RestoreTake, SessionList, SessionRename, TerminalAttach, TerminalDetach,
+    TerminalGet, TerminalInput, TerminalLabel, TerminalList, TerminalRead, TerminalResize,
+    TerminalScrollback, TerminalStart, TerminalStop, TerminalWait, METHODS, PROTOCOL_VERSION,
 };
 use nerdr_core_protocol::restore::TakeResult;
 use nerdr_core_protocol::rpc::{JsonRpc, Outcome, Request, Response};
@@ -16,7 +17,7 @@ use nerdr_core_protocol::{ErrorKind, RpcError};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::Instant;
@@ -104,6 +105,8 @@ pub struct Hub {
     conns: HashMap<ConnId, Conn>,
     terminals: Terminals,
     identity: Identity,
+    /// None in tests, which have no socket to hand over.
+    kept: Option<Kept>,
 }
 
 impl Hub {
@@ -113,7 +116,28 @@ impl Hub {
             conns: HashMap::new(),
             terminals: Terminals::new(socket, tx, saver),
             identity,
+            kept: None,
         }
+    }
+
+    pub fn taken_over(
+        socket: PathBuf,
+        tx: Sender<HubMsg>,
+        saver: Saver,
+        identity: Identity,
+        handover: Handover,
+        screens: Vec<Vec<u8>>,
+    ) -> Hub {
+        Hub {
+            conns: HashMap::new(),
+            terminals: Terminals::taken_over(socket, tx, saver, handover, screens),
+            identity,
+            kept: None,
+        }
+    }
+
+    pub fn keep_for_upgrade(&mut self, kept: Kept) {
+        self.kept = Some(kept);
     }
 
     pub fn handle(&mut self, msg: HubMsg) {
@@ -254,6 +278,16 @@ impl Hub {
             TerminalStop::NAME => {
                 let p = params_or_reply!(TerminalStop, params, reply);
                 self.terminals.stop(p, reply)
+            }
+            CoreUpgrade::NAME => {
+                let p = params_or_reply!(CoreUpgrade, params, reply);
+                let Some(kept) = &self.kept else {
+                    return reply.fail(RpcError::new(
+                        ErrorKind::Internal,
+                        "this core has nothing to hand over",
+                    ));
+                };
+                reply.fail(self.terminals.hand_over(Path::new(&p.binary), kept))
             }
             _ => reply.fail(RpcError::new(
                 ErrorKind::Internal,
