@@ -59,8 +59,9 @@ nerdr-fork oppgrader    # alt: henter, merger, pusher, bygger, bytter kjernen og
 4. Bygger. Bygget kjøres fra worktreet, så `rust-toolchain.toml` velger toolchain uansett hvor kommandoen startes.
 5. Kjører en kjerne en annen versjon enn bygget (`nerdr kjerner --json`), kjøres `nerdr oppgrader --ja` fra
    bygget, og `oppgrader` venter til kjernen er byttet. Terminalene og Claude-ene kjører videre.
-6. Er `nerdr-app` bygget på nytt og `nerdr-fork.app` åpen, avsluttes appen og åpnes igjen. Terminalene ligger i
-   kjernen, så ingenting går tapt, og `oppgrader` kan kjøres fra en terminal i appen.
+6. Ble `nerdr-fork.app` startet før `nerdr-app` sist ble bygget, også av `nerdr-fork bygg`, avsluttes appen og
+   åpnes igjen. Terminalene ligger i kjernen, så ingenting går tapt, og `oppgrader` kan kjøres fra en terminal i
+   appen.
 
 ## Ny feature
 

@@ -255,8 +255,35 @@ def bytt_kjerner() -> None:
         time.sleep(0.5)
 
 
+def app_prosesser() -> list[str]:
+    ut = subprocess.run(["pgrep", "-f", str(APPBYGG)], capture_output=True, text=True)
+    return ut.stdout.split()
+
+
 def appen_kjører() -> bool:
-    return subprocess.run(["pgrep", "-f", str(APPBYGG)], capture_output=True).returncode == 0
+    return bool(app_prosesser())
+
+
+def sekunder(etime: str) -> int:
+    """`ps -o etime` er [[dd-]tt:]mm:ss."""
+    dager, _, klokke = etime.strip().rpartition("-")
+    deler = [int(d) for d in klokke.split(":")]
+    while len(deler) < 3:
+        deler.insert(0, 0)
+    timer, minutter, sek = deler
+    return int(dager or 0) * 86400 + timer * 3600 + minutter * 60 + sek
+
+
+def appen_kjører_eldre_bygg() -> bool:
+    """Appen ble startet før nerdr-app sist ble bygget, også av nerdr-fork bygg."""
+    bygget = endret(APPBYGG)
+    if bygget is None:
+        return False
+    for pid in app_prosesser():
+        ut = subprocess.run(["ps", "-o", "etime=", "-p", pid], capture_output=True, text=True)
+        if ut.returncode == 0 and ut.stdout.strip() and time.time() - sekunder(ut.stdout) < bygget:
+            return True
+    return False
 
 
 def start_appen_på_nytt() -> None:
@@ -276,7 +303,6 @@ def oppgrader() -> None:
     ren(WORKTREE)
     ren(JETDIFF)
     hent()
-    app_før = endret(APPBYGG)
     # origin/fork først, så endringer pushet fra en annen maskin kommer med og pushen blir fast-forward.
     if git("rev-list", "--count", f"{GREN}..origin/{GREN}") != "0":
         print(f"Tar inn origin/{GREN} …")
@@ -300,10 +326,10 @@ def oppgrader() -> None:
         git("push", "--quiet", "origin", GREN)
     bygg()
     bytt_kjerner()
-    if endret(APPBYGG) == app_før:
-        print("Appen er ikke bygget på nytt.")
-    elif appen_kjører():
+    if appen_kjører_eldre_bygg():
         start_appen_på_nytt()
+    elif appen_kjører():
+        print(f"{APPNAVN} kjører allerede det siste bygget.")
     else:
         print(f"{APPNAVN} får bygget neste gang den startes.")
 
