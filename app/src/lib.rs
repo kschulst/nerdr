@@ -3,6 +3,7 @@ mod core;
 mod diff;
 mod element;
 mod field;
+mod fork;
 mod frame;
 mod glide;
 mod glow;

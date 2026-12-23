@@ -1081,13 +1081,7 @@ impl TerminalView {
         let Some((source, _)) = self.diffs.get(terminal) else { return };
         let path = std::path::Path::new(&e.path);
         let path = path.strip_prefix(&source.folder).unwrap_or(path);
-        let version = match e.side {
-            jetdiff_viewmodel::Side::Left => "gammel kode",
-            jetdiff_viewmodel::Side::Right => "ny kode",
-        };
-        let pr = source.pr.as_deref().and_then(crate::diff::pr_number);
-        let pr = pr.map(|n| format!("PR #{n}, ")).unwrap_or_default();
-        let text = format!("Kommentar på {pr}{}:{} ({version}), `{}`:\n{}", path.display(), e.line, e.code.trim(), e.text);
+        let text = crate::fork::comment_text(e, path, source.pr.as_deref().and_then(crate::diff::pr_number));
         // In a question, Enter would pick what is selected, often Yes.
         if agents::asks(card) {
             self.queued_comments.entry(terminal.clone()).or_default().push(text);
