@@ -19,15 +19,33 @@ til `nicolayro/nerdr`.
 - `nerdr-fork app` kjører upstream sin `scripts/app-dev.sh` og retter bundlen etterpå: bundle-ID-en
   `io.github.nicolayro.nerdr.fork` og `NERDR_APP_BUNDLE` i startscriptet. Med den starter appen seg på
   nytt som `nerdr-fork.app` etter kjernebytte og oppdatering (`relaunch_target()` i `app/src/update.rs`).
-  Forkens endringer utenfor `fork/` er bare den funksjonen og kallet til den i `relaunch`.
+  Forkens endringer utenfor `fork/` er den funksjonen og kallet til den i `relaunch`, `.cargo/config.toml`
+  og jetdiff-linjene i `Cargo.lock`.
+
+## jetdiff
+
+| Sti | Branch | Brukes til |
+| --- | --- | --- |
+| `~/git/jetdiff-fork` | `fork` | jetdiff som nerdr-fork bygger mot: den rev-en upstream nerdr peker på, pluss egne endringer |
+
+- `origin` er `kschulst/jetdiff`, `upstream` er `nicolayro/jetdiff` og `akemkers` er `akemkers/jetdiff`.
+  Push til `upstream` og `akemkers` er slått av.
+- `.cargo/config.toml` har `[patch."https://github.com/nicolayro/jetdiff"]`, som gir jetdiff-kratene fra
+  `kschulst/jetdiff` branch `fork`. `app/Cargo.toml` står som upstream.
+- `oppdater` merger den jetdiff-rev-en upstream sin `app/Cargo.toml` peker på inn i `fork` i jetdiff, pusher,
+  og låser `Cargo.lock` til toppen av `fork`. Er `Cargo.lock` den eneste konflikten i nerdr, lages den på nytt
+  fra upstream sin. Andre konflikter, også i jetdiff, stopper `oppdater` som før.
+- En endring i jetdiff committes og pushes på `fork` i `~/git/jetdiff-fork`. Deretter tar `nerdr-fork oppdater`
+  den inn i `Cargo.lock` og bygger.
+- PR til Andreas lages eksplisitt: `gh pr create --repo akemkers/jetdiff --head kschulst:<branch>`.
 
 ## Ta inn nye endringer fra Nicolai
 
 `.zshrc` kjører `nerdr-fork varsle`, som skriver én linje når det finnes en nyere release upstream.
 
 ```
-nerdr-fork status      # hva er nytt upstream, og hva er egne commits
-nerdr-fork oppdater    # merger origin/fork og upstream/main inn i fork, bygger og pusher
+nerdr-fork status      # hva er nytt upstream, og hva er egne commits, også i jetdiff
+nerdr-fork oppdater    # merger origin/fork og upstream/main inn i fork, også i jetdiff, bygger og pusher
 ```
 
 `oppdater` tar inn `origin/fork` før upstream, så endringer pushet fra en annen maskin kommer med. Er `nerdr-fork` selv endret der, fortsetter den nye versjonen.

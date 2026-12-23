@@ -2,14 +2,18 @@
 """Holder fork-bygget av nerdr i takt med nicolayro/nerdr.
 
     nerdr-fork              det samme som status
-    nerdr-fork status       nye versjoner og commits upstream, og egne commits på fork
-    nerdr-fork oppdater     merger origin/fork og upstream/main inn i fork, bygger og pusher
+    nerdr-fork status       nye versjoner og commits upstream, og egne commits på fork, også for jetdiff
+    nerdr-fork oppdater     merger origin/fork og upstream/main inn i fork, også for jetdiff, bygger og pusher
     nerdr-fork bygg         bygger fork-worktreet uten å hente noe
     nerdr-fork app          lager ~/Applications/nerdr-fork.app med fork/ikon.png
     nerdr-fork varsle       én linje hvis upstream har en nyere versjon, til .zshrc
 
 Worktreet med branchen fork er det `nerdr` i ~/.local/bin peker på. Klonen med main
 og feature-branchene er ~/git/nerdr.
+
+jetdiff hentes fra kschulst/jetdiff, branchen fork, via [patch] i .cargo/config.toml. Klonen er
+~/git/jetdiff-fork. oppdater merger den jetdiff-rev-en upstream sin app/Cargo.toml peker på inn i
+fork der, så jetdiff følger nerdr.
 """
 
 import os
@@ -31,11 +35,15 @@ LSREGISTER = (
     "LaunchServices.framework/Support/lsregister"
 )
 HENT_HVER = 6 * 3600
+JETDIFF = Path.home() / "git" / "jetdiff-fork"
+JETDIFF_KRATER = ("jetdiff-app", "jetdiff-git", "jetdiff-ui", "jetdiff-viewmodel")
+# Git-avhengighetene hentes med git-CLI-en, som følger insteadOf til ssh og ssh-agenten.
+os.environ.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
 
 
-def git(*args: str, check: bool = True) -> str:
+def git(*args: str, check: bool = True, repo: Path = WORKTREE) -> str:
     resultat = subprocess.run(
-        ["git", "-C", str(WORKTREE), *args], capture_output=True, text=True
+        ["git", "-C", str(repo), *args], capture_output=True, text=True
     )
     if check and resultat.returncode != 0:
         sys.exit(f"nerdr-fork: git {' '.join(args)} feilet:\n{resultat.stderr.strip()}")
@@ -45,6 +53,8 @@ def git(*args: str, check: bool = True) -> str:
 def hent() -> None:
     git("fetch", "--quiet", "--tags", "upstream")
     git("fetch", "--quiet", "origin")
+    git("fetch", "--quiet", "upstream", repo=JETDIFF)
+    git("fetch", "--quiet", "origin", repo=JETDIFF)
     STEMPEL.parent.mkdir(parents=True, exist_ok=True)
     STEMPEL.touch()
 
@@ -58,9 +68,31 @@ def siste_tag(ref: str) -> str | None:
     return max(tags, key=versjon) if tags else None
 
 
-def logg(område: str) -> list[str]:
-    ut = git("log", "--oneline", "--no-merges", område)
+def logg(område: str, repo: Path = WORKTREE) -> list[str]:
+    ut = git("log", "--oneline", "--no-merges", område, repo=repo)
     return ut.splitlines() if ut else []
+
+
+def har_commit(repo: Path, rev: str) -> bool:
+    return subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{rev}^{{commit}}"]).returncode == 0
+
+
+def jetdiff_rev(ref: str) -> str:
+    """Rev-en av nicolayro/jetdiff som app/Cargo.toml på ref bygger mot."""
+    funn = re.search(r'nicolayro/jetdiff", rev = "([0-9a-f]{40})"', git("show", f"{ref}:app/Cargo.toml"))
+    if not funn:
+        sys.exit(f"nerdr-fork: fant ikke jetdiff-rev-en i app/Cargo.toml på {ref}")
+    if not har_commit(JETDIFF, funn.group(1)):
+        sys.exit(f"nerdr-fork: {funn.group(1)[:7]} finnes ikke i {JETDIFF} etter git fetch upstream")
+    return funn.group(1)
+
+
+def vis(tittel: str, commits: list[str]) -> None:
+    if commits:
+        print(f"\n{len(commits)} {tittel}:")
+        print("\n".join(f"  {c}" for c in commits[:15]))
+        if len(commits) > 15:
+            print(f"  … og {len(commits) - 15} til")
 
 
 def status() -> None:
@@ -84,6 +116,11 @@ def status() -> None:
         print(f"\n{len(egne)} egne commits på fork:")
         print("\n".join(f"  {c}" for c in egne))
 
+    rev = jetdiff_rev(UPSTREAM)
+    print(f"\njetdiff: upstream/main bygger mot nicolayro/jetdiff {rev[:7]}.")
+    vis("commits i den som fork i jetdiff ikke har", logg(f"{GREN}..{rev}", JETDIFF))
+    vis("egne commits på fork i jetdiff", logg(f"{rev}..{GREN}", JETDIFF))
+
 
 def kjerneversjon() -> str:
     toml = (WORKTREE / "core" / "crates" / "nerdr-core" / "Cargo.toml").read_text()
@@ -91,16 +128,23 @@ def kjerneversjon() -> str:
     return funn.group(1) if funn else "?"
 
 
+def cargo(*args: str) -> int:
+    # cwd avgjør hvilken toolchain rustup velger, så rust-toolchain.toml gjelder uansett hvor skriptet startes.
+    return subprocess.run(
+        ["cargo", *args, "--quiet", "--manifest-path", str(WORKTREE / "Cargo.toml")], cwd=WORKTREE
+    ).returncode
+
+
+def lås_jetdiff() -> None:
+    """Låser jetdiff-kratene til toppen av fork i kschulst/jetdiff, som [patch] peker på."""
+    if cargo("update", *(a for krat in JETDIFF_KRATER for a in ("-p", krat))):
+        sys.exit("nerdr-fork: cargo update av jetdiff feilet")
+
+
 def bygg() -> None:
-    manifest = str(WORKTREE / "Cargo.toml")
-    # Git-avhengighetene hentes med git-CLI-en, som følger insteadOf til ssh og ssh-agenten.
-    os.environ.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
     for ekstra in ([], ["-p", "nerdr-app"]):
         print(f"Bygger {' '.join(ekstra) or 'nerdr og nerdr-core'} …")
-        # cwd avgjør hvilken toolchain rustup velger, så rust-toolchain.toml gjelder uansett hvor skriptet startes.
-        if subprocess.run(
-            ["cargo", "build", "--release", "--quiet", "--manifest-path", manifest, *ekstra], cwd=WORKTREE
-        ).returncode:
+        if cargo("build", "--release", *ekstra):
             sys.exit("nerdr-fork: bygget feilet")
     print(f"Bygget {git('log', '--oneline', '-1')}")
 
@@ -125,24 +169,53 @@ def app() -> None:
     print(f"Rettet {APP}: {BUNDLE_ID} og NERDR_APP_BUNDLE.")
 
 
-def flett(ref: str) -> None:
+def flett(ref: str, repo: Path = WORKTREE, melding: str | None = None) -> None:
     merge = subprocess.run(
-        ["git", "-C", str(WORKTREE), "merge", "--no-edit", ref],
+        ["git", "-C", str(repo), "merge", "--no-edit", *(["-m", melding] if melding else []), ref],
         capture_output=True, text=True,
     )
-    if merge.returncode:
-        print(merge.stdout + merge.stderr)
-        sys.exit(
-            f"nerdr-fork: konflikt med {ref}. Løs den i {WORKTREE}, commit, og kjør "
-            "nerdr-fork oppdater igjen. Eller avbryt med git merge --abort."
-        )
+    if not merge.returncode:
+        return
+    # [patch] gir jetdiff-kratene en annen kilde i Cargo.lock enn upstream har, så låsen kolliderer
+    # når upstream endrer de samme linjene. Den lages på nytt fra upstream sin.
+    if repo == WORKTREE and git("diff", "--name-only", "--diff-filter=U").splitlines() == ["Cargo.lock"]:
+        print("Konflikt bare i Cargo.lock, lager den på nytt fra upstream sin …")
+        git("checkout", "--theirs", "Cargo.lock")
+        lås_jetdiff()
+        git("add", "Cargo.lock")
+        git("commit", "--quiet", "--no-edit")
+        return
+    print(merge.stdout + merge.stderr)
+    sys.exit(
+        f"nerdr-fork: konflikt med {ref}. Løs den i {repo}, commit, og kjør "
+        "nerdr-fork oppdater igjen. Eller avbryt med git merge --abort."
+    )
+
+
+def ren(repo: Path) -> None:
+    if git("branch", "--show-current", repo=repo) != GREN:
+        sys.exit(f"nerdr-fork: {repo} står ikke på {GREN}")
+    if git("status", "--porcelain", repo=repo):
+        sys.exit(f"nerdr-fork: {repo} har endringer som ikke er committet")
+
+
+def oppdater_jetdiff(rev: str) -> None:
+    """Fork i jetdiff får origin/fork og rev-en upstream nerdr bygger mot, og pushes."""
+    if git("rev-list", "--count", f"{GREN}..origin/{GREN}", repo=JETDIFF) != "0":
+        print(f"jetdiff: tar inn origin/{GREN} …")
+        flett(f"origin/{GREN}", JETDIFF)
+    if subprocess.run(["git", "-C", str(JETDIFF), "merge-base", "--is-ancestor", rev, GREN]).returncode:
+        print(f"jetdiff: tar inn nicolayro/jetdiff {rev[:7]} …")
+        flett(rev, JETDIFF, f"Merge nicolayro/jetdiff {rev[:7]} into {GREN}")
+    else:
+        print(f"jetdiff: fork har allerede {rev[:7]}.")
+    if git("rev-list", "--count", f"origin/{GREN}..{GREN}", repo=JETDIFF) != "0":
+        git("push", "--quiet", "origin", GREN, repo=JETDIFF)
 
 
 def oppdater() -> None:
-    if git("branch", "--show-current") != GREN:
-        sys.exit(f"nerdr-fork: {WORKTREE} står ikke på {GREN}")
-    if git("status", "--porcelain"):
-        sys.exit(f"nerdr-fork: {WORKTREE} har endringer som ikke er committet")
+    ren(WORKTREE)
+    ren(JETDIFF)
     hent()
     kjerne_før = kjerneversjon()
     # origin/fork først, så endringer pushet fra en annen maskin kommer med og pushen blir fast-forward.
@@ -154,10 +227,16 @@ def oppdater() -> None:
             # Skriptet selv kom med fra en annen maskin: resten kjøres av den nye versjonen.
             print("nerdr-fork er endret, fortsetter med den nye versjonen …")
             os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    # jetdiff før nerdr, så låsen som lages ved en konflikt i Cargo.lock har den nye rev-en.
+    oppdater_jetdiff(jetdiff_rev(UPSTREAM))
     if not logg(f"{GREN}..{UPSTREAM}"):
         print("Ingenting nytt på upstream/main.")
     else:
         flett(UPSTREAM)
+    lås_jetdiff()
+    if git("status", "--porcelain", "Cargo.lock"):
+        sha = git("rev-parse", "--short", GREN, repo=JETDIFF)
+        git("commit", "--quiet", "-m", f"Fork: jetdiff fra kschulst/jetdiff {sha}", "Cargo.lock")
     if git("rev-list", "--count", f"origin/{GREN}..{GREN}") != "0":
         git("push", "--quiet", "origin", GREN)
     bygg()

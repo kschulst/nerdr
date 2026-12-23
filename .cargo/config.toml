@@ -1,0 +1,8 @@
+# Fork: jetdiff hentes fra kschulst/jetdiff, branchen fork, i stedet for rev-en i app/Cargo.toml.
+# Fila finnes bare på fork, så app/Cargo.toml står som upstream. nerdr-fork oppdater merger rev-en
+# upstream peker på inn i fork i jetdiff, se fork/README.md.
+[patch."https://github.com/nicolayro/jetdiff"]
+jetdiff-app = { git = "https://github.com/kschulst/jetdiff", branch = "fork" }
+jetdiff-git = { git = "https://github.com/kschulst/jetdiff", branch = "fork" }
+jetdiff-ui = { git = "https://github.com/kschulst/jetdiff", branch = "fork" }
+jetdiff-viewmodel = { git = "https://github.com/kschulst/jetdiff", branch = "fork" }
