@@ -3,7 +3,8 @@
 
     nerdr-fork              det samme som status
     nerdr-fork status       nye versjoner og commits upstream, og egne commits på fork, også for jetdiff
-    nerdr-fork oppdater     merger origin/fork og upstream/main inn i fork, også for jetdiff, bygger og pusher
+    nerdr-fork oppgrader    merger origin/fork og upstream/main inn i fork, også for jetdiff, pusher og bygger,
+                            bytter kjernen når den har en annen versjon og starter appen på nytt
     nerdr-fork bygg         bygger fork-worktreet uten å hente noe
     nerdr-fork app          lager ~/Applications/nerdr-fork.app med fork/ikon.png
     nerdr-fork varsle       én linje hvis upstream har en nyere versjon, til .zshrc
@@ -12,10 +13,11 @@ Worktreet med branchen fork er det `nerdr` i ~/.local/bin peker på. Klonen med 
 og feature-branchene er ~/git/nerdr.
 
 jetdiff hentes fra kschulst/jetdiff, branchen fork, via [patch] i .cargo/config.toml. Klonen er
-~/git/jetdiff-fork. oppdater merger den jetdiff-rev-en upstream sin app/Cargo.toml peker på inn i
+~/git/jetdiff-fork. oppgrader merger den jetdiff-rev-en upstream sin app/Cargo.toml peker på inn i
 fork der, så jetdiff følger nerdr.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -35,6 +37,10 @@ LSREGISTER = (
     "LaunchServices.framework/Support/lsregister"
 )
 HENT_HVER = 6 * 3600
+NERDR = WORKTREE / "target" / "release" / "nerdr"
+APPBYGG = WORKTREE / "target" / "release" / "nerdr-app"
+VENT_PÅ_KJERNEN = 30
+VENT_PÅ_APPEN = 10
 JETDIFF = Path.home() / "git" / "jetdiff-fork"
 JETDIFF_KRATER = ("jetdiff-app", "jetdiff-git", "jetdiff-ui", "jetdiff-viewmodel")
 # Git-avhengighetene hentes med git-CLI-en, som følger insteadOf til ssh og ssh-agenten.
@@ -111,7 +117,7 @@ def status() -> None:
         print("\n".join(f"  {c}" for c in nye[:15]))
         if len(nye) > 15:
             print(f"  … og {len(nye) - 15} til")
-        print("\nTa dem inn med: nerdr-fork oppdater")
+        print("\nTa dem inn med: nerdr-fork oppgrader")
     if egne:
         print(f"\n{len(egne)} egne commits på fork:")
         print("\n".join(f"  {c}" for c in egne))
@@ -120,6 +126,13 @@ def status() -> None:
     print(f"\njetdiff: upstream/main bygger mot nicolayro/jetdiff {rev[:7]}.")
     vis("commits i den som fork i jetdiff ikke har", logg(f"{GREN}..{rev}", JETDIFF))
     vis("egne commits på fork i jetdiff", logg(f"{rev}..{GREN}", JETDIFF))
+
+
+def endret(fil: Path) -> float | None:
+    try:
+        return fil.stat().st_mtime
+    except FileNotFoundError:
+        return None
 
 
 def kjerneversjon() -> str:
@@ -188,7 +201,7 @@ def flett(ref: str, repo: Path = WORKTREE, melding: str | None = None) -> None:
     print(merge.stdout + merge.stderr)
     sys.exit(
         f"nerdr-fork: konflikt med {ref}. Løs den i {repo}, commit, og kjør "
-        "nerdr-fork oppdater igjen. Eller avbryt med git merge --abort."
+        "nerdr-fork oppgrader igjen. Eller avbryt med git merge --abort."
     )
 
 
@@ -213,11 +226,57 @@ def oppdater_jetdiff(rev: str) -> None:
         git("push", "--quiet", "origin", GREN, repo=JETDIFF)
 
 
-def oppdater() -> None:
+def kjerner_med_annen_versjon() -> list[str]:
+    """Kjernene som kjører en annen versjon enn bygget, som «navn versjon»."""
+    ut = subprocess.run([str(NERDR), "kjerner", "--json"], capture_output=True, text=True)
+    if ut.returncode:
+        sys.exit(f"nerdr-fork: nerdr kjerner feilet:\n{ut.stderr.strip()}")
+    ny = kjerneversjon()
+    return [
+        f"{k.get('navn') or k['id']} {k.get('kjerneversjon')}"
+        for k in json.loads(ut.stdout).get("kjerner", [])
+        if k.get("kjører") and k.get("kjerneversjon") != ny
+    ]
+
+
+def bytt_kjerner() -> None:
+    """`nerdr oppgrader` fra bygget, bare når en kjerne trenger det, og til byttet er ferdig."""
+    gamle = kjerner_med_annen_versjon()
+    if not gamle:
+        return
+    print(f"Bytter til kjernen {kjerneversjon()} (kjører nå: {', '.join(gamle)}) …")
+    if subprocess.run([str(NERDR), "oppgrader", "--ja"]).returncode:
+        sys.exit("nerdr-fork: nerdr oppgrader feilet")
+    # I en terminal i kjernen bytter nerdr oppgrader i bakgrunnen, og appen skal ikke starte før det er gjort.
+    frist = time.monotonic() + VENT_PÅ_KJERNEN
+    while kjerner_med_annen_versjon():
+        if time.monotonic() > frist:
+            sys.exit("nerdr-fork: kjernen er ikke byttet ennå. Se nerdr kjerner, og start appen på nytt selv.")
+        time.sleep(0.5)
+
+
+def appen_kjører() -> bool:
+    return subprocess.run(["pgrep", "-f", str(APPBYGG)], capture_output=True).returncode == 0
+
+
+def start_appen_på_nytt() -> None:
+    """Terminalene ligger i kjernen, så vinduet kan gå og komme tilbake uten dem, som når appen oppdaterer seg selv."""
+    print(f"Starter {APPNAVN} på nytt …")
+    subprocess.run(["osascript", "-e", f'quit app id "{BUNDLE_ID}"'], capture_output=True)
+    frist = time.monotonic() + VENT_PÅ_APPEN
+    while appen_kjører():
+        if time.monotonic() > frist:
+            print(f"{APPNAVN} ble ikke avsluttet. Start den på nytt selv for å bruke bygget.")
+            return
+        time.sleep(0.2)
+    subprocess.run(["open", str(APP)], check=True)
+
+
+def oppgrader() -> None:
     ren(WORKTREE)
     ren(JETDIFF)
     hent()
-    kjerne_før = kjerneversjon()
+    app_før = endret(APPBYGG)
     # origin/fork først, så endringer pushet fra en annen maskin kommer med og pushen blir fast-forward.
     if git("rev-list", "--count", f"{GREN}..origin/{GREN}") != "0":
         print(f"Tar inn origin/{GREN} …")
@@ -240,12 +299,13 @@ def oppdater() -> None:
     if git("rev-list", "--count", f"origin/{GREN}..{GREN}") != "0":
         git("push", "--quiet", "origin", GREN)
     bygg()
-    if kjerneversjon() != kjerne_før:
-        print(
-            f"\nKjernen er ny ({kjerne_før} → {kjerneversjon()}). Kjør `nerdr oppgrader` "
-            "når det passer. Claude-ene startes på nytt og fortsetter samtalen."
-        )
-    print("Start nerdr på nytt for å bruke bygget. «nerdr-fork.app» får det ved neste oppstart.")
+    bytt_kjerner()
+    if endret(APPBYGG) == app_før:
+        print("Appen er ikke bygget på nytt.")
+    elif appen_kjører():
+        start_appen_på_nytt()
+    else:
+        print(f"{APPNAVN} får bygget neste gang den startes.")
 
 
 def varsle() -> None:
@@ -263,10 +323,10 @@ def varsle() -> None:
         )
     upstream_tag, fork_tag = siste_tag(UPSTREAM), siste_tag(GREN)
     if upstream_tag and upstream_tag != fork_tag:
-        print(f"nerdr {upstream_tag} er ute (fork har {fork_tag}). Se nerdr-fork status, ta inn med nerdr-fork oppdater.")
+        print(f"nerdr {upstream_tag} er ute (fork har {fork_tag}). Se nerdr-fork status, ta inn med nerdr-fork oppgrader.")
 
 
-KOMMANDOER = {"status": status, "oppdater": oppdater, "bygg": bygg, "app": app, "varsle": varsle}
+KOMMANDOER = {"status": status, "oppgrader": oppgrader, "bygg": bygg, "app": app, "varsle": varsle}
 
 if __name__ == "__main__":
     navn = sys.argv[1] if len(sys.argv) > 1 else "status"

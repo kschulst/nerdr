@@ -32,11 +32,13 @@ til `nicolayro/nerdr`.
   Push til `upstream` og `akemkers` er slått av.
 - `.cargo/config.toml` har `[patch."https://github.com/nicolayro/jetdiff"]`, som gir jetdiff-kratene fra
   `kschulst/jetdiff` branch `fork`. `app/Cargo.toml` står som upstream.
-- `oppdater` merger den jetdiff-rev-en upstream sin `app/Cargo.toml` peker på inn i `fork` i jetdiff, pusher,
+- `oppgrader` merger den jetdiff-rev-en upstream sin `app/Cargo.toml` peker på inn i `fork` i jetdiff, pusher,
   og låser `Cargo.lock` til toppen av `fork`. Er `Cargo.lock` den eneste konflikten i nerdr, lages den på nytt
-  fra upstream sin. Andre konflikter, også i jetdiff, stopper `oppdater` som før.
-- En endring i jetdiff committes og pushes på `fork` i `~/git/jetdiff-fork`. Deretter tar `nerdr-fork oppdater`
+  fra upstream sin. Andre konflikter, også i jetdiff, stopper `oppgrader`.
+- En endring i jetdiff committes og pushes på `fork` i `~/git/jetdiff-fork`. Deretter tar `nerdr-fork oppgrader`
   den inn i `Cargo.lock` og bygger.
+- cargo i `~/git/jetdiff-fork` BØR kjøres med jetdiff-mappa som arbeidsmappe. Fra `~/git/nerdr-fork` leses
+  `.cargo/config.toml` der, og cargo legger `[[patch.unused]]` inn i `Cargo.lock` i jetdiff.
 - PR til Andreas lages eksplisitt: `gh pr create --repo akemkers/jetdiff --head kschulst:<branch>`.
 
 ## Ta inn nye endringer fra Nicolai
@@ -44,14 +46,21 @@ til `nicolayro/nerdr`.
 `.zshrc` kjører `nerdr-fork varsle`, som skriver én linje når det finnes en nyere release upstream.
 
 ```
-nerdr-fork status      # hva er nytt upstream, og hva er egne commits, også i jetdiff
-nerdr-fork oppdater    # merger origin/fork og upstream/main inn i fork, også i jetdiff, bygger og pusher
+nerdr-fork status       # hva er nytt upstream, og hva er egne commits, også i jetdiff
+nerdr-fork oppgrader    # alt: henter, merger, pusher, bygger, bytter kjernen og starter appen på nytt
 ```
 
-`oppdater` tar inn `origin/fork` før upstream, så endringer pushet fra en annen maskin kommer med. Er `nerdr-fork` selv endret der, fortsetter den nye versjonen.
-Bygget kjøres fra worktreet, så `rust-toolchain.toml` velger toolchain uansett hvor kommandoen startes.
+`oppgrader` gjør dette, i rekkefølge:
 
-Har kjernen fått ny versjon, sier `oppdater` fra. Da startes kjernen på nytt med `nerdr oppgrader`.
+1. Tar inn `origin/fork`, så endringer pushet fra en annen maskin kommer med. Er `nerdr-fork` selv endret der,
+   fortsetter den nye versjonen.
+2. Merger jetdiff-rev-en upstream peker på inn i `fork` i jetdiff, og pusher.
+3. Merger `upstream/main` inn i `fork`, låser `Cargo.lock` til jetdiff-forken, og pusher.
+4. Bygger. Bygget kjøres fra worktreet, så `rust-toolchain.toml` velger toolchain uansett hvor kommandoen startes.
+5. Kjører en kjerne en annen versjon enn bygget (`nerdr kjerner --json`), kjøres `nerdr oppgrader --ja` fra
+   bygget, og `oppgrader` venter til kjernen er byttet. Terminalene og Claude-ene kjører videre.
+6. Er `nerdr-app` bygget på nytt og `nerdr-fork.app` åpen, avsluttes appen og åpnes igjen. Terminalene ligger i
+   kjernen, så ingenting går tapt, og `oppgrader` kan kjøres fra en terminal i appen.
 
 ## Ny feature
 
