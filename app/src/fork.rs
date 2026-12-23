@@ -50,6 +50,7 @@ mod tests {
             start,
             code: code.into(),
             text: "Hvorfor?".into(),
+            target: jetdiff_ui::CommentTarget::Embedder,
         }
     }
 
